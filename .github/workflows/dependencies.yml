@@ -1,0 +1,35 @@
+name: Dependency audit
+on:
+  push:
+    paths: [uv.lock, frontend/package-lock.json, .github/workflows/dependencies.yml]
+  pull_request:
+    paths: [uv.lock, frontend/package-lock.json, .github/workflows/dependencies.yml]
+  schedule:
+    - cron: '17 7 * * 1'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.13"
+          python-version: "3.14.10"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26.14.0"
+      - run: npm install --global npm@12.2.3 --no-audit --no-fund
+      - name: Audit the pinned runtime dependency list (not an empty tool environment)
+        run: |
+          mkdir -p .work
+          uv export --frozen --no-dev --no-hashes --no-emit-project -o .work/requirements-audit.txt
+          uv tool run pip-audit -r .work/requirements-audit.txt --no-deps --disable-pip -f json -o .work/audit.json
+          uv run --no-project --python 3.14.10 python -c 'import json; d=json.load(open(".work/audit.json")); assert len(d["dependencies"]) >= 30; assert not any(x.get("vulns") for x in d["dependencies"])'
+      - run: npm audit --audit-level=moderate
+        working-directory: frontend

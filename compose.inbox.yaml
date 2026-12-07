@@ -1,0 +1,18 @@
+# Optional: docker compose -f compose.yaml -f compose.inbox.yaml up --build -d
+services:
+  raypage:
+    environment:
+      INBOX_CONFIG_FILE: /app/inboxes.json
+    volumes:
+      - type: bind
+        source: ${INBOX_HOST_PATH:?Set INBOX_HOST_PATH to an existing scanner inbox directory}
+        target: /inbox
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./.inboxes.json
+        target: /app/inboxes.json
+        read_only: true
+        bind:
+          create_host_path: false

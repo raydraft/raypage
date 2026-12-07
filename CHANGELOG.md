@@ -1,0 +1,55 @@
+# Changelog
+
+## 0.1.0: candidate for public release
+
+### Added
+
+- Unified incoming jobs panel with folder status, visible errors, import origin, review counts and compact folder settings.
+
+- Small per-answer chat token display with provider-reported input/output counters and an explicit fallback for missing usage.
+
+- Optional temporary chats with saving enabled by default, plus confirmed deletion of all own saved conversations in the current workspace.
+
+- Optional read-only incoming folder per workspace, with operator grants, durable content deduplication, stability checks and background upload jobs. Source files are never modified.
+
+
+- Configurable OpenAI-compatible chat and embedding providers, including local services, example configuration and a fictional-data connection check.
+- Provider/model identity for embeddings, preventing comparisons across incompatible search indexes.
+- Optional SMTP invitation delivery with explicit user choice and link fallback.
+- Separate backend route modules and frontend components for authentication, documents, conversations and workspace coordination.
+
+- Docker application for hosting on your own server with local accounts, invitations, shared workspaces, and private conversations.
+- PDF/image uploads with byte progress, durable background jobs, local OCR, and OCR refresh.
+- Reusable QR separators, review of blank pages in duplex scans, resumable capture of individual documents, and optional AI metadata suggestions.
+- Document versions, hybrid text/vector retrieval, source citations, highlighted original pages, and confirmed deletion.
+- Raypage branding: “Out of mind, within reach.” Existing Fundstelle separator sheets and sessions remain compatible.
+- AGPL-3.0 licensing, bundled dependency notices, version display, and a source download in the app.
+- Offline backup/restore with integrity checks and restoration into a new archive.
+- CI, dependency checks, contributor/security documentation, and an explicit manifest for source releases.
+
+### Fixed for release
+
+- Recover background processing after transient failures and expose worker readiness in health checks.
+- Reject chat answers when uploads change their archive snapshot; retain access to unreviewed imports.
+- Preserve native PDF text during OCR refresh, report completed splits correctly and preserve callback error causes.
+- Restrict development origins, support explicit trusted proxies, scrub purged import metadata and cache inbox receipts across restarts.
+- Add offline orphan cleanup, a service-wide maintenance lock and restore tests that start the restored application.
+- Keep AI metadata suggestions working during unrelated uploads; retire an old capture review when a newer document version is uploaded.
+- Scrub historical failed jobs targeting purged documents during migration; keep processing available when staging cleanup fails.
+- Refresh worker availability in the interface, clear finished upload tracking and reject unrestricted proxy trust settings.
+
+### Dependency updates
+
+- Migrated to PyMuPDF 2.2, including the upstream fix for CVE-2026-82035 in CLI font extraction, and switched imports to the supported pymupdf module.
+- Updated Vite to 8.4, the React plugin to 6.3, TypeScript to 7.0 and Lucide to 1.88.
+- Updated the Docker base to Debian 13, uv to 0.13.13 and npm to 12.2.3.
+- Pinned Python 3.14.10 and Node.js 26.14.0 across local startup, Docker and CI, with checks against version drift.
+- Updated Pillow to 13.0.0 following dependency security advisories.
+- Migrated to RapidOCR 3.10 and ONNX Runtime 1.32 with bundled detection/orientation models and the existing Latin recognition model. OCR needs no runtime downloads.
+- Python 3.15 remains excluded until ONNX Runtime supplies compatible wheels.
+- Removed private diagnostic defaults and excluded local data and credentials from the release process.
+- Local startup now installs dependencies from the current npm lockfile on every launch.
+
+### Scope
+
+German UI; local/private deployment; one OCR worker; 25 MiB and 100 pages per file. No enterprise readiness claim. See the README for limits and the release checklist for verification. A GitHub tag/release is created only after the repository is selected and publication is authorized.

@@ -1,0 +1,24 @@
+name: Bug report
+description: Report a reproducible problem using fictional data.
+body:
+  - type: markdown
+    attributes:
+      value: Do not include real documents, tokens, backups, or unredacted logs. For security issues, read SECURITY.md first.
+  - type: input
+    id: version
+    attributes:
+      label: Raypage version and environment
+      placeholder: 0.1.0, Docker Desktop, macOS / Linux / Windows
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: Use fictional examples. What did you expect and what happened?
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Redacted error details or synthetic screenshot

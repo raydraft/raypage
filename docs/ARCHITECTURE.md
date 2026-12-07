@@ -1,0 +1,48 @@
+# Architecture
+
+```mermaid
+flowchart LR
+  B[Browser: React / TypeScript] --> A[FastAPI: sessions and workspace checks]
+  A --> D[(SQLite + original files)]
+  A --> Q[Durable upload/OCR job queue]
+  Q --> O[Local CPU OCR: RapidOCR + ONNX]
+  O --> D
+  A --> R[Workspace-scoped hybrid retrieval]
+  R --> D
+  R --> H[Configured local or hosted model APIs]
+  H --> V[Quote and source validation]
+  V --> B
+```
+
+The Docker image builds the client separately, installs locked Python dependencies, and runs a single Uvicorn process without root privileges. The backend serves the compiled client and API. SQLite and originals live in one persistent data volume. A worker thread serializes jobs; a file lock prevents multiple workers from processing the same archive simultaneously. Multiple web replicas against the same archive are not a supported deployment.
+
+OCR uses bundled recognition weights and RapidOCR's packaged detector/orientation models. PDF text is used directly where possible. Text chunks retain page coordinates for source highlights. Retrieval combines keyword ranking and embedding similarity using reciprocal rank fusion, after filtering workspace and version scope.
+
+The model produces structured answers and citations. The server verifies source IDs and quote text and checks numeric claims against source text or supported calculations. This does not prove semantic correctness or completeness. Document content can contain adversarial instructions; the model has no tools to browse, execute commands, or modify the archive.
+
+## Data compatibility
+
+Database initialization performs additive migrations, including personal workspaces for older archives. Take a full offline backup before upgrades. There is no general downgrade migration; rollback restores the old code and its matching backup together.
+
+Document paths are absolute in the database. The backup restore tool rewrites document paths when restoring into another data directory. Docker keeps `/app/data` stable. Do not copy only `app.db`: uploads and pending jobs are also required.
+
+The QR payload printed on separator sheets and session cookie keep their historical Fundstelle identifiers intentionally. Renaming Raypage does not invalidate printed sheets or sessions. The fixed original PDF is a regression fixture.
+
+## Limits
+
+- One process / one worker; vectors are compared in memory. No scale or throughput guarantees for large corporate archives.
+- 25 MiB, 100 pages per file; OCR performance depends on CPU capacity and may misread tables, handwriting or faint text.
+- Automatic splitting uses QR separators, not document semantics. The user can override the proposed exclusion of blank pages.
+- Metadata suggestions require review. New versions are assigned explicitly; a matching filename is not a version relationship.
+- Search uses a bounded selection of excerpts. Questions requiring a complete inventory or totals across an entire archive need separate completeness checks.
+- No billing, SSO, verified email, account recovery, audit ledger, or compliance certification.
+
+## Source layout
+
+- `backend/main.py`: application startup, middleware and static frontend.
+- `backend/api/`: authentication, documents, conversations, workspaces, public routes, request schemas and shared authorization dependencies.
+- `backend/inference.py`: provider configuration, credential boundaries and HTTP transport. `rag.py` handles retrieval and answer validation.
+- `backend/mailer.py`: optional SMTP invitation delivery.
+- `frontend/src/main.tsx`: application entry and session routing. `workspace.tsx` coordinates the active archive. Authentication, document viewer/library, upload dialog, conversations, shared UI and domain types have separate modules.
+
+Embedding identity includes endpoint, model and an optional operator-controlled revision. Legacy vectors without an identity and vectors from a previous model are excluded from semantic ranking. Stored text remains available to keyword retrieval.

@@ -1,0 +1,16 @@
+OCR recognition model: latin_PP-OCRv5_rec_mobile.onnx
+
+Upstream model: PaddleOCR / Baidu and the applicable PaddleOCR rights holders.
+ONNX conversion and packaging: RapidOCR Authors.
+Distributed unmodified by Raypage under Apache License 2.0; see LICENSE.
+
+Downloaded model (RapidOCR release v3.10.0):
+https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv5/rec/latin_PP-OCRv5_rec_mobile.onnx
+SHA-256: b20bd37c168a570f583afbc8cd7925603890efbcdc000a59e22c269d160b5f5a
+
+Model registry and provenance:
+https://github.com/RapidAI/RapidOCR/blob/main/python/rapidocr/default_models.yaml
+https://rapidai.github.io/RapidOCRDocs/main/en/model_licenses/
+https://github.com/PaddlePaddle/PaddleOCR
+
+The model is loaded locally. No runtime model download or cloud OCR is used.

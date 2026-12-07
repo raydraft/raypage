@@ -1,0 +1,66 @@
+# Raypage 0.1.0 release candidate
+
+## Latest verification: full review fixes, 2026-12-07
+
+The current full suite passes 356 backend tests and 24 offline browser tests. One browser test requiring paid inference remains deliberately skipped. Frontend typecheck, production build and the release manifest check pass. Earlier counts below record previous stages, not the current total.
+
+Regression coverage includes archive changes during chat generation, parallel title suggestions, recoverable worker/database failures, native PDF text preservation through an OCR job, capture recovery across versions, shared-workspace access, purged capture sources, metadata migration, trusted proxy chains and bounded multipart transfers. Provider responses use fictional fixtures; these runs did not send private documents or real email.
+
+A separate Docker Compose instance verified an actual incoming-folder polling cycle using a fictional eight-page scan with QR separators. The source mount rejected writes; two captured documents were saved, the split status was correct and source bytes were unchanged. A stopped backup was restored into a separate volume using the documented cutover override. The restored app passed login, original PDF retrieval, database integrity and worker health checks. A separate automated restore test also covers an archive with a SQLite WAL.
+
+The cutover rehearsal identified and corrected the setup helper's missing `CHOWN` capability. That capability is enabled only for the one-time ownership command, not the running service. A real SMB/CIFS scanner share remains untested because none is configured locally.
+
+Claude Fable 5.2 reviewed the fixes twice. The first follow-up identified regressions in parallel title suggestions and obsolete capture reviews, plus incomplete historical metadata cleanup. These were fixed and covered by tests. The final follow-up found no confirmed blocker in the supplied code. Its remaining documentation notes were incorporated. The production archive was still on schema 7 before deployment, so the complete schema 8 migration applies; no earlier incomplete schema 8 migration had run there. A read-only count found no dismissed capture jobs that would reappear. This model review is not an external security audit.
+
+The source ZIP was extracted into a clean directory; its full backend suite and Docker build passed. Compose configuration was validated for both the base service and optional inbox override. Hosted CI and an actual scanner/network-share test remain separate publication and operator checks.
+
+## Local release gates
+
+- [x] Backend tests, including workspace isolation, boundaries of the source download and backup/restore.
+- [x] Frontend typecheck/build and offline browser tests.
+- [x] Dependency audits against the actual lockfiles; no known findings left unresolved.
+- [x] License texts, dependency notices and OCR model checksum checked.
+- [x] Source manifest validation and local documentation link check.
+- [x] Source ZIP extracted into a clean directory and built/tested there.
+- [x] Docker smoke test without root privileges with a separate empty archive.
+- [x] Backup/restore rehearsal on fictional data.
+- [x] Desktop/mobile view and public screenshot checked; no private data in assets.
+
+Verified locally on 2026-12-07 after the runtime upgrade and provider/mail restructuring: 266 backend tests on Python 3.14.10, 20 offline browser tests on Node.js 26.14.0 (1 test requiring paid inference skipped), frontend build and container smoke test with a separate empty archive. The Docker image uses Debian 13 (trixie), Python 3.14.10 and PyMuPDF 2.2; its frontend build uses Node.js 26.14.0, npm 12.2.3, Vite 8.4.1 and TypeScript 7.0.2. Development and CI use the same pinned runtime versions with uv 0.13.13. Real OCR passed inside the nonroot, read-only container with network access disabled, including German spaces, umlauts, numbers, page coordinates and an empty page. The Python runtime audit covered 46 packages; both Python and npm audits reported no known vulnerabilities. The installed Python and frontend package lists reported no outdated versions. Python 3.15 remains excluded because ONNX Runtime 1.32.0 has no compatible wheels. These audits do not prove the absence of vulnerabilities. PyMuPDF was also checked against its upstream security fix for the CLI font-extraction vulnerability CVE-2026-82035, fixed since 2.0.
+
+The source package was extracted and built in a separate directory. Backup/restore with fictional data and desktop/mobile views were checked during the preceding 0.1 release preparation. Docker build and offline OCR passed on Linux/ARM64 and on Linux/AMD64 under Docker Desktop emulation; the application smoke test ran on ARM64. Hosted GitHub CI is still pending. Native startup through start.sh also passed using an isolated archive.
+
+Claude Fable 5.2 reviewed the runtime migration and found no confirmed release blocker. Its open checks for AMD64 binaries and the license files in the PyMuPDF 2.2 wheel were followed up locally. Dependency notices, runtime drift checks and changelog duplication were corrected. The review was performed by an AI model and is not an external security audit.
+
+## Steps on GitHub after publication is authorized
+
+- [ ] Select/create canonical repository and inspect staged source files.
+- [ ] Enable private vulnerability reporting, appropriate repository protections and dependency/secret alerts.
+- [ ] First GitHub CI and dependency workflows pass.
+- [ ] Create `v0.1.0` tag/release and attach source ZIP + checksum.
+
+This file records concrete verification. It does not claim that repository settings, hosted CI, publication, or an external security audit have happened.
+
+## Provider and mail integration verification
+
+Claude Fable 5.2 reviewed the provider, email and module changes. Confirmed findings concerning stale index status, preserving vectors on reindex failure, scan splitting, release path checks and SMTP headers were corrected and covered by tests. A follow-up review found no remaining blockers in the supplied files; configuration and mail-origin edge cases were subsequently tightened.
+
+- OpenAI-compatible requests, key isolation, local keyless operation, error redaction and embedding model changes are covered by fictional unit fixtures.
+- Embedding identity is preserved through scan splitting and OCR refresh. Failed reindexing retains a usable previous index, and stale identities expose the reindex action in document history.
+- SMTP STARTTLS/SSL, TLS refusal, explicit send selection, owner authorization, delivery failure fallback and the per-account quota are covered by test doubles. No real mail was sent.
+- The Ollama example starts through Compose without a real token. A fresh archive smoke test uses a deliberately unreachable local inference endpoint.
+- No real Ollama/LM Studio model was downloaded or benchmarked for this change. A successful synthetic protocol test is not a guarantee of document-answer quality. Operators should run the supplied provider check and verify their SMTP delivery.
+
+## Incoming folder verification
+
+The optional folder importer uses owner-specific operator grants and read-only source access. Backend tests cover workspace isolation, stability checks, restart and rename deduplication, source preservation, existing uploads, permission revocation, pausing, invalid files and additive migration. A browser test covers assignment, pause and disconnect. A separate Docker Compose instance with fictional documents verified the real polling loop, completed background import and permanent archive deletion without changing source bytes. Its incoming mount rejected write access. No real scanner folder was used; scanner configuration remains operator-specific.
+
+The inbox review by Claude Fable 5.2 led to explicit retry of unsaved failures, fsync before publishing file records, reserved manual-upload queue capacity, reclaiming revoked grants, bounded restart scans and cleanup of orphaned staging copies. Email grants refer to normalized, existing accounts in the invitation-only account model. Native metadata access timestamps require a read-only mount for strict preservation.
+
+Validation after the inbox changes: 290 backend tests passed in the full suite, followed by three additional hostile-entry/source-boundary tests; frontend build and four affected browser tests passed.
+
+## Chat storage controls
+
+319 backend tests passed after adding optional temporary chats, confirmed deletion of all own saved conversations in the current workspace and per-answer token feedback. Tests cover no message/conversation writes in temporary mode, bounded follow-up context, unavailable source handling, access rechecks, strict confirmation and user/workspace isolation. Browser checks cover the default-enabled switch, temporary follow-ups, mode changes, reload, cancellation, deletion failures and clearing the active conversation.
+
+Token feedback is tested with complete, partial, missing and malformed provider counters, including no-chat requests and answers rejected by source validation. Browser checks cover formatting, missing usage and clearing stale counters. Shared-workspace tests explicitly cover owner/member access in both directions. No live model requests were needed for this change.

@@ -1,0 +1,80 @@
+import React, { useEffect, useRef } from "react";
+
+import { Layers3, LoaderCircle, X } from "lucide-react";
+import { version as appVersion } from "../package.json";
+import { api } from "./api";
+
+
+export function Brand() {
+  return (
+    <div className="brand" title="Raypage. Out of mind, within reach.">
+      <div className="brand-icon">
+        <Layers3 size={23} />
+      </div>
+      <div className="brand-copy">
+        <span className="brand-name">Raypage</span>
+        <span className="brand-tagline">Out of mind, within reach.</span>
+      </div>
+    </div>
+  );
+}
+export function Spinner() {
+  return <LoaderCircle size={18} className="spin" />;
+}
+export function ReleaseLinks() {
+  return <span className="release-links">
+    <span>v{appVersion}</span>
+    <a href="/api/license" target="_blank" rel="noreferrer">AGPL-3.0</a>
+    <a href="/api/source" download>Quellcode</a>
+  </span>;
+}
+export function Modal({
+  title,
+  subtitle,
+  onClose,
+  children,
+  wide = false,
+}: {
+  title: string;
+  subtitle?: string;
+  onClose: () => void;
+  children: React.ReactNode;
+  wide?: boolean;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    el?.showModal();
+    return () => el?.close();
+  }, []);
+  return (
+    <dialog
+      ref={ref}
+      aria-label={title}
+      className={"modal " + (wide ? "wide" : "")}
+      onCancel={(e) => {
+        e.preventDefault();
+        onClose();
+      }}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="modal-header">
+        <div>
+          <h2>{title}</h2>
+          {subtitle && <p>{subtitle}</p>}
+        </div>
+        <button
+          className="icon-button"
+          onClick={onClose}
+          aria-label="Schließen"
+        >
+          <X size={20} />
+        </button>
+      </div>
+      {children}
+    </dialog>
+  );
+}
+

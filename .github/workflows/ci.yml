@@ -1,0 +1,84 @@
+name: CI
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      HETZNER_INFERENCE_TOKEN: local-ci-placeholder
+      HETZNER_BASE_URL: http://127.0.0.1:9
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.13"
+          python-version: "3.14.10"
+          enable-cache: true
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26.14.0"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm install --global npm@12.2.3 --no-audit --no-fund
+      - name: Native OCR libraries
+        run: sudo apt-get update && sudo apt-get install -y libgomp1
+      - run: uv sync --frozen
+      - run: uv run --frozen python scripts/check_release.py
+      - run: uv run --frozen pytest -q
+      - run: npm ci
+        working-directory: frontend
+      - run: npm run build
+        working-directory: frontend
+      - run: npm exec playwright -- install --with-deps chromium
+        working-directory: frontend
+      - run: npm run test:e2e
+        working-directory: frontend
+      - name: Build source offer
+        run: uv run --frozen python scripts/build_release.py
+      - name: Docker build
+        run: docker build -t raypage:ci .
+      - name: Validate Compose examples
+        env:
+          AI_TOKEN_FILE: ./.token.example
+          INBOX_HOST_PATH: /tmp/raypage-ci-inbox
+        run: |
+          docker compose config --quiet
+          docker compose -f compose.yaml -f compose.inbox.yaml config --quiet
+      - name: Local OCR with network disabled
+        run: |
+          docker run --rm --network none --read-only --tmpfs /tmp:size=256m,mode=1777 \
+            --cap-drop ALL --security-opt no-new-privileges:true -i raypage:ci python - <<'PY'
+          import pymupdf as fitz
+          from backend.extraction import prepare
+          with fitz.open() as doc:
+              page = doc.new_page()
+              page.insert_text((50, 80), 'Grüße aus Köln. Ihre Mitgliedsnummer: 48261', fontsize=13)
+              result = prepare(doc.tobytes(), force_ocr=True)
+          text = ' '.join(unit.text for unit in result.units[0])
+          assert 'Grüße aus Köln' in text and 'Mitgliedsnummer: 48261' in text, text
+          assert result.ocr_pages == 1
+          print('Bundled OCR works without network access')
+          PY
+      - name: Container smoke test (isolated archive, no provider token)
+        run: |
+          docker run -d --name raypage-ci --read-only --tmpfs /tmp:size=256m,mode=1777 \
+            --cap-drop ALL --security-opt no-new-privileges:true \
+            -e HETZNER_BASE_URL=http://127.0.0.1:9 \
+            -p 127.0.0.1:8000:8000 -v raypage-ci-data:/app/data raypage:ci
+          uv run --frozen python scripts/smoke_test.py http://127.0.0.1:8000
+      - name: Container cleanup
+        if: always()
+        run: |
+          docker logs raypage-ci || true
+          docker rm -f raypage-ci || true
+          docker volume rm raypage-ci-data || true

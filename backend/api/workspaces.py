@@ -1,0 +1,229 @@
+"""Shared workspace membership and optional invitation delivery."""
+from __future__ import annotations
+from fastapi import Depends, HTTPException, Request, Response
+from fastapi.responses import JSONResponse
+from .. import mailer
+from ..db import create_personal_workspace, ensure_personal_workspace
+from ..security import COOKIE_NAME, LoginLimiter, create_session, hash_password, lookup_session, new_id, now_iso, token_hash
+from datetime import datetime, timedelta, timezone
+import secrets
+from .dependencies import EMAIL_RE, INVITE_DAYS, NO_STORE, get_conn, get_user, member_role, nf, require_member, require_owner, set_session_cookie, valid_id, workspace_shape
+from .schemas import AcceptIn, InviteIn, TokenIn, WorkspaceIn
+
+
+
+def register_routes(app):
+    settings = app.state.settings
+    # ---------- Workspaces ----------
+    def tx_begin(conn):
+        conn.execute("BEGIN IMMEDIATE")
+
+    def tx_abort(conn):
+        if conn.in_transaction:
+            conn.execute("ROLLBACK")
+
+    @app.get("/api/workspaces")
+    def list_workspaces(user=Depends(get_user), conn=Depends(get_conn)):
+        ids = conn.execute("SELECT workspace_id FROM workspace_members WHERE user_id=? ORDER BY created_at, rowid",
+                           (user["id"],)).fetchall()
+        return [workspace_shape(conn, r["workspace_id"], user["id"]) for r in ids]
+
+    @app.post("/api/workspaces")
+    def create_workspace(body: WorkspaceIn, user=Depends(get_user), conn=Depends(get_conn)):
+        name = body.name.strip()
+        if not name or len(name) > 80:
+            raise HTTPException(422, "Der Name muss zwischen 1 und 80 Zeichen lang sein.")
+        wid, now = new_id(), now_iso()
+        tx_begin(conn)
+        try:
+            conn.execute("INSERT INTO workspaces(id,name,created_at) VALUES(?,?,?)", (wid, name, now))
+            conn.execute("INSERT INTO workspace_members(workspace_id,user_id,role,created_at) VALUES(?,?,?,?)",
+                         (wid, user["id"], "owner", now))
+            conn.execute("COMMIT")
+        except BaseException:
+            tx_abort(conn)
+            raise
+        return JSONResponse(workspace_shape(conn, wid, user["id"]), headers=NO_STORE)
+
+    @app.get("/api/workspaces/{workspace_id}/members")
+    def list_members(workspace_id: str, user=Depends(get_user), conn=Depends(get_conn)):
+        require_member(conn, user, workspace_id)
+        return [{"id": r["id"], "email": r["email"], "role": r["role"], "created_at": r["created_at"]}
+                for r in conn.execute(
+                    "SELECT u.id,u.email,m.role,m.created_at FROM workspace_members m JOIN users u ON u.id=m.user_id "
+                    "WHERE m.workspace_id=? ORDER BY (m.role='owner') DESC, m.created_at, m.rowid", (workspace_id,))]
+
+    @app.delete("/api/workspaces/{workspace_id}/members/{member_id}")
+    def remove_member(workspace_id: str, member_id: str, user=Depends(get_user), conn=Depends(get_conn)):
+        require_owner(conn, user, workspace_id)
+        valid_id(member_id)
+        tx_begin(conn)
+        try:
+            if member_role(conn, workspace_id, user["id"]) != "owner":
+                raise HTTPException(403, "Nur der Besitzer des Workspaces darf das.")
+            role = member_role(conn, workspace_id, member_id)
+            if role is None:
+                raise nf("Mitglied nicht gefunden.")
+            if role == "owner":
+                raise HTTPException(400, "Der Besitzer kann nicht entfernt werden.")
+            conn.execute("DELETE FROM workspace_members WHERE workspace_id=? AND user_id=?", (workspace_id, member_id))
+            conn.execute("COMMIT")
+        except BaseException:
+            tx_abort(conn)
+            raise
+        return {"ok": True}
+
+    @app.get("/api/workspaces/{workspace_id}/invites")
+    def list_invites(workspace_id: str, user=Depends(get_user), conn=Depends(get_conn)):
+        require_owner(conn, user, workspace_id)
+        return [{"id": r["id"], "email": r["email"], "expires_at": r["expires_at"]} for r in conn.execute(
+            "SELECT id,email,expires_at FROM workspace_invites WHERE workspace_id=? AND expires_at>? "
+            "ORDER BY created_at, rowid", (workspace_id, now_iso()))]
+
+    mail_limiter = LoginLimiter(limit=10, window=3600)
+
+    @app.get("/api/workspaces/{workspace_id}/invitation-options")
+    def invitation_options(workspace_id: str, user=Depends(get_user), conn=Depends(get_conn)):
+        require_owner(conn, user, workspace_id)
+        return mailer.status()
+
+    @app.post("/api/workspaces/{workspace_id}/invites")
+    def create_invite(workspace_id: str, body: InviteIn, user=Depends(get_user), conn=Depends(get_conn)):
+        require_owner(conn, user, workspace_id)
+        email = body.email.strip().lower()
+        if not EMAIL_RE.match(email) or not mailer.address_valid(email):
+            raise HTTPException(422, "Bitte eine gültige E-Mail-Adresse angeben.")
+        if body.send_email:
+            if not mailer.status()["email_available"]:
+                raise HTTPException(422, "Mailversand ist nicht eingerichtet. Bitte einen Einladungslink erstellen.")
+        token = secrets.token_urlsafe(32)
+        iid, now = new_id(), datetime.now(timezone.utc)
+        expires = (now + timedelta(days=INVITE_DAYS)).isoformat()
+        tx_begin(conn)
+        try:
+            if member_role(conn, workspace_id, user["id"]) != "owner":
+                raise HTTPException(403, "Nur der Besitzer des Workspaces darf das.")
+            if conn.execute("SELECT 1 FROM users u JOIN workspace_members m ON m.user_id=u.id "
+                            "WHERE m.workspace_id=? AND u.email=?", (workspace_id, email)).fetchone():
+                raise HTTPException(409, "Diese Person ist bereits Mitglied des Workspaces.")
+            if body.send_email and not mail_limiter.consume(user["id"]):
+                raise HTTPException(429, "Zu viele Einladungsmails. Bitte später erneut versuchen.")
+            conn.execute("DELETE FROM workspace_invites WHERE workspace_id=? AND (email=? OR expires_at<=?)",
+                         (workspace_id, email, now.isoformat()))
+            conn.execute("INSERT INTO workspace_invites(id,workspace_id,email,token_hash,created_at,expires_at,created_by) "
+                         "VALUES(?,?,?,?,?,?,?)", (iid, workspace_id, email, token_hash(token), now.isoformat(),
+                                                   expires, user["id"]))
+            conn.execute("COMMIT")
+        except BaseException:
+            tx_abort(conn)
+            raise
+        delivery = "not_requested"
+        error = None
+        link = mailer.invitation_url(token)
+        if body.send_email:
+            try:
+                name = conn.execute("SELECT name FROM workspaces WHERE id=?", (workspace_id,)).fetchone()["name"]
+                link = mailer.invitation_url(token)
+                mailer.send_invitation(email, name, token)
+                delivery = "sent"
+            except Exception:  # Never lose the committed invitation link to a delivery failure.
+                delivery = "failed"
+                error = "Die E-Mail konnte nicht versendet werden. Die Einladung ist gültig. Bitte den Link weitergeben."
+        return JSONResponse({"id": iid, "email": email, "expires_at": expires, "token": token,
+                             "url": link, "email_delivery": delivery, "email_error": error}, headers=NO_STORE)
+
+    @app.delete("/api/workspaces/{workspace_id}/invites/{invite_id}")
+    def revoke_invite(workspace_id: str, invite_id: str, user=Depends(get_user), conn=Depends(get_conn)):
+        require_owner(conn, user, workspace_id)
+        valid_id(invite_id)
+        tx_begin(conn)
+        try:
+            if member_role(conn, workspace_id, user["id"]) != "owner":
+                raise HTTPException(403, "Nur der Besitzer des Workspaces darf das.")
+            cur = conn.execute("DELETE FROM workspace_invites WHERE id=? AND workspace_id=?",
+                               (invite_id, workspace_id))
+            if cur.rowcount == 0:
+                raise nf("Einladung nicht gefunden.")
+            conn.execute("COMMIT")
+        except BaseException:
+            tx_abort(conn)
+            raise
+        return {"ok": True}
+
+    # ---------- Einladungen (öffentlich, Token ist die Berechtigung) ----------
+    invite_limiter = LoginLimiter(limit=10, window=300)
+    app.state.invite_limiter = invite_limiter
+
+    def find_invite(conn, token: str):
+        if len(token) < 20:
+            return None
+        return conn.execute(
+            "SELECT i.id,i.workspace_id,i.email,i.expires_at,w.name FROM workspace_invites i "
+            "JOIN workspaces w ON w.id=i.workspace_id WHERE i.token_hash=? AND i.expires_at>?",
+            (token_hash(token), now_iso())).fetchone()
+
+    def invite_guard(request: Request, conn, token: str):
+        key = f"invite:{request.client.host if request.client else '?'}"
+        if invite_limiter.blocked(key):
+            raise HTTPException(429, "Zu viele Versuche. Bitte später erneut versuchen.")
+        inv = find_invite(conn, token)
+        if inv is None:
+            invite_limiter.fail(key)
+            raise nf("Die Einladung ist ungültig oder abgelaufen.")
+        return inv
+
+    @app.post("/api/invites/inspect")
+    def inspect_invite(body: TokenIn, request: Request, conn=Depends(get_conn)):
+        inv = invite_guard(request, conn, body.token)
+        return JSONResponse({"workspace_name": inv["name"], "email": inv["email"],
+                             "expires_at": inv["expires_at"]}, headers=NO_STORE)
+
+    @app.post("/api/invites/accept")
+    def accept_invite(body: AcceptIn, request: Request, response: Response, conn=Depends(get_conn)):
+        inv = invite_guard(request, conn, body.token)
+        email = inv["email"]
+        session_user = lookup_session(conn, request.cookies.get(COOKIE_NAME))
+        pw_hash = None
+        if session_user is not None:
+            if session_user["email"].lower() != email:
+                raise HTTPException(403, "Diese Einladung gilt für eine andere E-Mail-Adresse. "
+                                         "Bitte melde dich ab und öffne den Link erneut.")
+            uid = session_user["id"]
+            ensure_personal_workspace(conn, uid)
+        else:
+            if conn.execute("SELECT 1 FROM users WHERE email=?", (email,)).fetchone():
+                raise HTTPException(409, "Für diese E-Mail-Adresse existiert bereits ein Konto. "
+                                         "Bitte melde dich an und öffne den Einladungslink erneut.")
+            if not body.password or len(body.password) < 10:
+                raise HTTPException(422, "Das Passwort muss mindestens 10 Zeichen lang sein.")
+            uid, pw_hash = new_id(), hash_password(body.password)
+        token = None
+        tx_begin(conn)
+        try:
+            # Unter Schreibsperre erneut: Einladung noch gültig (nicht widerrufen/abgelaufen/verbraucht)?
+            cur = conn.execute("DELETE FROM workspace_invites WHERE id=? AND token_hash=? AND expires_at>?",
+                               (inv["id"], token_hash(body.token), now_iso()))
+            if cur.rowcount != 1:
+                raise nf("Die Einladung ist ungültig oder abgelaufen.")
+            if pw_hash is not None:
+                if conn.execute("SELECT 1 FROM users WHERE email=?", (email,)).fetchone():
+                    raise HTTPException(409, "Für diese E-Mail-Adresse existiert bereits ein Konto. "
+                                             "Bitte melde dich an und öffne den Einladungslink erneut.")
+                conn.execute("INSERT INTO users(id,email,password_hash,created_at) VALUES(?,?,?,?)",
+                             (uid, email, pw_hash, now_iso()))
+                create_personal_workspace(conn, uid)
+            elif conn.execute("SELECT 1 FROM users WHERE id=?", (uid,)).fetchone() is None:
+                raise nf()
+            conn.execute("INSERT OR IGNORE INTO workspace_members(workspace_id,user_id,role,created_at) "
+                         "VALUES(?,?,?,?)", (inv["workspace_id"], uid, "member", now_iso()))
+            if pw_hash is not None:
+                token = create_session(conn, settings, uid)
+            conn.execute("COMMIT")
+        except BaseException:
+            tx_abort(conn)  # der Versuch verbraucht die Einladung nicht
+            raise
+        if token:
+            set_session_cookie(response, settings, token)
+        response.headers.update(NO_STORE)
+        return {"user": {"id": uid, "email": email}, "workspace_id": inv["workspace_id"]}
+

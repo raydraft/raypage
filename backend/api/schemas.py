@@ -1,0 +1,69 @@
+"""Validated request bodies."""
+from __future__ import annotations
+from typing import Annotated, Literal
+from pydantic import BaseModel, Field, StrictInt, StrictBool
+
+
+class Credentials(BaseModel):
+    email: str = Field(max_length=254)
+    password: str = Field(max_length=256)
+
+class WorkspaceIn(BaseModel):
+    name: str = Field(max_length=500)
+
+class InviteIn(BaseModel):
+    email: str = Field(max_length=254)
+    send_email: StrictBool = False
+
+class TokenIn(BaseModel):
+    token: str = Field(max_length=200)
+
+class AcceptIn(BaseModel):
+    token: str = Field(max_length=200)
+    password: str | None = Field(default=None, max_length=256)
+
+class PermanentIn(BaseModel):
+    confirm_title: str = Field(max_length=500)
+
+class OCRRefreshIn(BaseModel):
+    request_id: str = Field(max_length=36)
+
+class DeleteConversationIn(BaseModel):
+    confirmed: StrictBool
+
+class ScanGroupIn(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    pages: list[int] = Field(min_length=1, max_length=100)
+
+class ScanPlanIn(BaseModel):
+    groups: list[ScanGroupIn] = Field(min_length=1, max_length=100)
+    excluded_pages: list[int] = Field(max_length=100)
+
+class TitleSuggestionIn(BaseModel):
+    pages: list[StrictInt] = Field(min_length=1, max_length=100)
+
+class CaptureGroupIn(BaseModel):
+    pages: list[StrictInt] = Field(min_length=1, max_length=100)
+
+class CapturePlanIn(BaseModel):
+    groups: list[CaptureGroupIn] = Field(min_length=1, max_length=100)
+    excluded_pages: list[StrictInt] = Field(max_length=100)
+
+class CaptureFieldsIn(BaseModel):
+    designation: str = Field(min_length=1, max_length=200)
+    sender: str = Field(default="", max_length=200)
+    document_date: str = Field(default="", max_length=100)
+
+class TemporaryMessage(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(max_length=16000)
+    source_document_ids: list[Annotated[str, Field(min_length=1, max_length=36)]] = Field(default_factory=list, max_length=20)
+
+
+class ChatIn(BaseModel):
+    conversation_id: str | None = None
+    question: str = Field(min_length=1, max_length=4000)
+    include_history: bool = False
+    save_chat: StrictBool = True
+    history: list[TemporaryMessage] = Field(default_factory=list, max_length=6)
+

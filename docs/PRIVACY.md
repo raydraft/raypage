@@ -1,0 +1,38 @@
+# Data flow and privacy
+
+Raypage runs on your own server, with local OCR and configurable model inference. Inference stays local only when both configured model services and their selected models run locally.
+
+| Operation | Local storage/processing | Sent to the configured inference provider |
+| --- | --- | --- |
+| Upload and OCR | Original files, rendered pages, recognized text and positions | Extracted text chunks for embedding/indexing |
+| Capture suggestions | Selected pages and editable metadata | Up to 8,000 characters from the first three selected pages for sender, description, date |
+| Ask a question | Retrieval limited to the active workspace and stored conversation | Query and retrieval context for embeddings; question, selected excerpts and recent chat context for the answer |
+| OCR refresh | Original rendered locally; old index retained until replacement | Newly recognized text for replacement embeddings |
+| Source viewing | Original PDF or rendered page served from Raypage | Nothing; the browser does not call model providers |
+
+The default provider is Hetzner. Changing `AI_BASE_URL` or `AI_EMBEDDING_BASE_URL` changes the recipients. Configuration applies to the whole instance, not individual workspaces. Raypage cannot independently guarantee a provider's retention/training policy or your contractual permissions. Consult the current provider terms before using confidential or regulated data.
+
+Optional SMTP sends the invited email address, workspace name and invitation link to your configured mail service. The link grants access to the named workspace after acceptance and must be treated as a credential. No documents or chat contents are included. See [mail configuration](MAIL.md).
+
+## Stored data
+
+The data volume contains documents, image originals and PDF copies, OCR text, metadata, vectors, chats, source quotes, users, hashed passwords/session tokens, workspace membership, invitations, and upload jobs. The database is SQLite; the application does not encrypt these at rest. Protect the host and backups accordingly.
+
+A workspace is an authorization boundary enforced by the application. It is not a separate container/database or cryptographic boundary. Members share documents and versions; conversations are private to their author within that workspace. A host/database administrator can access all data.
+
+## Deletion
+
+- Trash excludes a document from new retrieval and ordinary file access; restoration retains all versions.
+- Permanent deletion removes document files, indexed text/vectors, and quoted source text/boxes. Existing chat prose, source titles and page references may still mention the document.
+- Permanent deletion also neutralizes filenames, titles and notes in associated upload jobs and filenames in import receipts. Content hashes and status records remain to prevent automatic reimport. Other retained documents (including split copies), their notes, saved chat prose and backups may independently retain references to the original.
+- Confirmed chat deletion removes that conversation, messages, and citations without deleting documents.
+- Backups are not rewritten when something is deleted. Set an appropriate retention period and delete expired backups separately.
+- Removing a workspace member revokes access but does not erase their previously contributed documents or stored conversations.
+
+The application includes no external analytics, advertising or fonts. The browser does not send requests directly to the inference provider. Network requests during installation/build download software dependencies. Runtime OCR models come with the application or its installed packages. The source code download contains only files in `release-files.txt`, never user data.
+
+## Temporary chats
+
+The German **Chat speichern** switch defaults to enabled. When disabled, Raypage does not persist conversation rows, messages or citations for those requests. Follow-up context is held in browser memory and submitted with subsequent questions. Reloading or closing the page discards that local context. Requests still use the configured inference provider; disabling Raypage storage does not change the provider's data policies. Existing saved conversations are not deleted by the switch.
+
+Bulk conversation deletion requires explicit confirmation and applies only to the current user's stored conversations in the selected workspace. Documents, other members' conversations and other workspaces remain intact. Existing operator backups are separate from live database deletion.

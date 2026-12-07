@@ -1,0 +1,4 @@
+# For Hetzner: copy this file to .token and put your API key on a new line.
+# Never commit .token. For local models this example can be mounted unchanged.
+# Fictional example only. Replace it with your real token on an uncommented line:
+# example-only-not-a-real-token-0123456789abcdef

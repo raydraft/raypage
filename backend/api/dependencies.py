@@ -1,0 +1,91 @@
+"""Authentication, workspace scope and shared HTTP helpers."""
+from __future__ import annotations
+import logging
+import re
+import sqlite3
+from fastapi import Depends, HTTPException, Request, Response
+from ..config import Settings
+from ..db import connect, ensure_personal_workspace
+from ..security import COOKIE_NAME, lookup_session
+
+
+INVITE_DAYS = 7
+
+log = logging.getLogger("raypage")
+
+UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+
+EMAIL_RE = re.compile(r"^[^@\s]{1,64}@[^@\s]{1,255}\.[^@\s.]{2,}$")
+
+NO_STORE = {"Cache-Control": "no-store"}
+
+DEFAULT_CONV_TITLE = "Neue Unterhaltung"
+
+
+def nf(msg="Nicht gefunden."):
+    return HTTPException(404, msg)
+
+def valid_id(value: str | None) -> str:
+    if not value or not UUID_RE.match(value):
+        raise nf()
+    return value
+
+def get_conn(request: Request):
+    conn = connect(request.app.state.settings.db_path)
+    try:
+        yield conn
+    finally:
+        conn.close()
+
+def get_user(request: Request, conn: sqlite3.Connection = Depends(get_conn)):
+    user = lookup_session(conn, request.cookies.get(COOKIE_NAME))
+    if user is None:
+        raise HTTPException(401, "Bitte anmelden.")
+    ensure_personal_workspace(conn, user["id"])  # Altnutzer ohne Workspace (einmalig)
+    return {"id": user["id"], "email": user["email"]}
+
+def member_role(conn, workspace_id: str, user_id: str) -> str | None:
+    row = conn.execute("SELECT role FROM workspace_members WHERE workspace_id=? AND user_id=?",
+                       (workspace_id, user_id)).fetchone()
+    return row["role"] if row else None
+
+def get_ctx(request: Request, user=Depends(get_user), conn: sqlite3.Connection = Depends(get_conn)):
+    """Workspace-Kontext aus X-Workspace-ID oder ?workspace_id; Datenumfang nie aus Nutzerangaben im Body."""
+    header = (request.headers.get("x-workspace-id") or "").strip()
+    query = (request.query_params.get("workspace_id") or "").strip()
+    if header and query and header != query:
+        raise HTTPException(400, "Widersprüchliche Workspace-Angaben.")
+    wid = header or query
+    if wid:
+        role = member_role(conn, valid_id(wid), user["id"])
+        if role is None:
+            raise nf()
+    else:  # Abwärtskompatibilität: erster Workspace des Nutzers
+        row = conn.execute("SELECT workspace_id, role FROM workspace_members WHERE user_id=? "
+                           "ORDER BY created_at, rowid LIMIT 1", (user["id"],)).fetchone()
+        if row is None:
+            raise nf()
+        wid, role = row["workspace_id"], row["role"]
+    return {**user, "workspace_id": wid, "role": role}
+
+def require_member(conn, user, workspace_id: str) -> str:
+    role = member_role(conn, valid_id(workspace_id), user["id"])
+    if role is None:
+        raise nf()
+    return role
+
+def require_owner(conn, user, workspace_id: str) -> None:
+    if require_member(conn, user, workspace_id) != "owner":
+        raise HTTPException(403, "Nur der Besitzer des Workspaces darf das.")
+
+def workspace_shape(conn, workspace_id: str, user_id: str) -> dict:
+    r = conn.execute(
+        "SELECT w.id,w.name,w.created_at,m.role,(SELECT COUNT(*) FROM workspace_members x WHERE x.workspace_id=w.id) AS n "
+        "FROM workspaces w JOIN workspace_members m ON m.workspace_id=w.id AND m.user_id=? WHERE w.id=?",
+        (user_id, workspace_id)).fetchone()
+    return {"id": r["id"], "name": r["name"], "role": r["role"], "member_count": r["n"], "created_at": r["created_at"]}
+
+def set_session_cookie(response: Response, settings: Settings, token: str) -> None:
+    response.set_cookie(COOKIE_NAME, token, max_age=settings.session_hours * 3600, httponly=True,
+                        samesite="strict", secure=settings.cookie_secure, path="/")
+

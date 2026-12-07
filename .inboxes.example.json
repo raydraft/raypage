@@ -1,0 +1,7 @@
+{
+  "scanner": {
+    "label": "Scanner-Eingang",
+    "path": "/inbox",
+    "owner_email": "owner@example.org"
+  }
+}

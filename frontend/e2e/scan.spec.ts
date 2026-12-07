@@ -1,0 +1,118 @@
+import { test, expect } from "@playwright/test";
+import { execFileSync } from "node:child_process";
+
+test("two-step duplex capture saves each document and resumes after closing", async ({ page }) => {
+  test.skip(process.env.RAYPAGE_LIVE_TEST === "1", "Offline fixture test.");
+  execFileSync("../.venv/bin/python", ["../scripts/generate_scan_fixture.py", "../.work/scan-fixture.pdf"]);
+  let suggestions = 0;
+  await page.route("**/title-suggestion", route => {
+    suggestions++;
+    return route.fulfill({ json: { title: null, fields: { sender: "", designation: "", document_date: "" }, warning: "Manuell erfassen" } });
+  });
+  const errors: string[] = [];
+  page.on("pageerror", e => errors.push(e.message));
+  const status = await (await page.request.get("/api/auth/status")).json();
+  expect((await page.request.post(`/api/auth/${status.setup_required ? "setup" : "login"}`, {
+    data: { email: "owner@example.test", password: "workspace-test-password" },
+  })).ok()).toBeTruthy();
+  const ws = await (await page.request.post("/api/workspaces", { data: { name: "Scan-Test" } })).json();
+  const headers = { "X-Workspace-ID": ws.id };
+  await page.goto("/");
+  await page.getByRole("combobox", { name: "Workspace wechseln" }).selectOption(ws.id);
+  await page.getByRole("button", { name: "Hochladen", exact: true }).click();
+  await page.locator('input[type="file"]').setInputFiles("../.work/scan-fixture.pdf");
+  await page.getByLabel("Dokumenttitel").fill("Gemischter Scan");
+  await page.getByRole("dialog").getByRole("button", { name: "Hochladen", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Dokumente erfassen" })).toBeVisible({ timeout: 90_000 });
+  await expect(page.locator(".scan-summary")).toContainText("8 Seiten · 2 Trennblätter · 3 mögliche Leerseiten");
+  // Blank candidates are excluded by default; switching off preserves boundaries.
+  const blankSwitch = page.getByRole("switch", { name: "Leerseiten ausschließen", exact: true });
+  await expect(blankSwitch).toBeChecked();
+  await expect(page.getByLabel("Seite 2 ausschließen", { exact: true })).toBeChecked();
+  await expect(page.getByLabel("Seite 1 ausschließen", { exact: true })).toBeChecked();
+  await expect(page.getByLabel("Seite 4 ausschließen", { exact: true })).not.toBeChecked();
+  await blankSwitch.uncheck();
+  await expect(page.getByRole("heading", { name: "Ergebnis: 2 Dokumente · 2 Seiten ausgeschlossen" })).toBeVisible();
+  await expect(page.getByLabel("Seite 2 ausschließen", { exact: true })).not.toBeChecked();
+  await expect(page.getByLabel("Seite 1 ausschließen", { exact: true })).toBeChecked();
+  await blankSwitch.check();
+  await expect(page.getByRole("heading", { name: "Ergebnis: 2 Dokumente · 5 Seiten ausgeschlossen" })).toBeVisible();
+  await page.getByLabel("Seite 2 ausschließen", { exact: true }).uncheck();
+  await expect(blankSwitch).not.toBeChecked();
+  await expect(page.getByRole("heading", { name: "Ergebnis: 2 Dokumente · 4 Seiten ausgeschlossen" })).toBeVisible();
+  await page.getByLabel("Seite 2 ausschließen", { exact: true }).check();
+  await expect(blankSwitch).toBeChecked();
+  await expect(page.getByRole("button", { name: "Weiter zur Erfassung", exact: true })).toBeDisabled();
+  const original = (await (await page.request.get("/api/documents", { headers })).json())[0];
+  const originalBytes = await (await page.request.get(`/api/versions/${original.latest_version.id}/file`, { headers })).body();
+  await page.getByRole("dialog").getByRole("button", { name: "Schließen", exact: true }).click();
+  expect((await (await page.request.get("/api/documents", { headers })).json()).length).toBe(1);
+  expect((await (await page.request.get("/api/documents?trashed=true", { headers })).json()).length).toBe(0);
+
+  // An unfinished upload remains resumable through Jobs, including after reload.
+  await page.reload();
+  await page.getByRole("button", { name: /^Eingang und Aufträge/ }).click();
+  await page.getByRole("button", { name: "Prüfen & erfassen", exact: true }).click();
+  await expect(page.locator(".scan-page-row")).toHaveCount(8);
+  await expect(blankSwitch).toBeChecked();
+  await expect(page.getByRole("heading", { name: "Ergebnis: 2 Dokumente · 5 Seiten ausgeschlossen" })).toBeVisible();
+  await expect(page.getByLabel("Neues Dokument ab Seite 7", { exact: true })).toBeChecked();
+  await page.getByLabel("Neues Dokument ab Seite 7", { exact: true }).uncheck();
+  await expect(page.getByRole("heading", { name: "Ergebnis: 1 Dokumente · 5 Seiten ausgeschlossen" })).toBeVisible();
+  await page.getByLabel("Neues Dokument ab Seite 7", { exact: true }).check();
+  await blankSwitch.uncheck();
+  await expect(page.locator(".scan-planned-group").nth(0)).toContainText("Originalseiten: 2, 3, 4, 6");
+  await blankSwitch.check();
+  await expect(page.locator(".scan-planned-group").nth(0)).toContainText("Originalseiten: 3, 4");
+  expect(suggestions).toBe(0);
+  await expect(page.getByLabel("Seite 4 ausschließen", { exact: true })).not.toBeChecked();
+  await page.getByRole("button", { name: "Seite 4 ansehen", exact: true }).click();
+  await expect(page.getByAltText("Originalseite 4", { exact: true })).toBeVisible();
+  await page.getByRole("heading", { name: "Dokumente erfassen" }).scrollIntoViewIfNeeded();
+  await page.screenshot({ path: "../.work/scan-desktop.png", fullPage: true });
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.getByRole("dialog").evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBeTruthy();
+  await page.screenshot({ path: "../.work/scan-mobile.png", fullPage: true });
+  await page.getByLabel("Ich habe die Seiten geprüft und bestätige diese Aufteilung.").check();
+  await page.getByRole("button", { name: "Weiter zur Erfassung", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Dokument 1 von 2" })).toBeVisible();
+  await expect(page.getByRole("dialog").getByRole("textbox")).toHaveCount(3);
+  await page.getByRole("switch", { name: "KI-Angaben vorschlagen" }).uncheck();
+  await page.getByLabel("Datum / Zeitraum", { exact: true }).fill("Januar–März 2026");
+  await page.getByLabel("Bezeichnung", { exact: true }).fill("Testrechnung mit Rückseite");
+  await page.getByLabel("Absender", { exact: true }).fill("Testwerke");
+  await page.screenshot({ path: "../.work/capture-mobile.png", fullPage: true });
+  expect(await page.getByRole("dialog").evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBeTruthy();
+  await page.getByRole("button", { name: "Speichern & weiter", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Dokument 2 von 2" })).toBeVisible({ timeout: 90_000 });
+  await expect(page.getByText("1 von 2 Dokumenten gespeichert", { exact: true })).toBeVisible();
+  await expect(page.getByRole("switch", { name: "KI-Angaben vorschlagen" })).not.toBeChecked();
+  expect(suggestions).toBe(1);
+  await expect(page.getByAltText("Originalseite 7", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Nächste Dokumentseite" })).toBeDisabled();
+  const partial = await (await page.request.get("/api/documents", { headers })).json();
+  expect(partial).toHaveLength(2);
+  expect(partial.find((d: { id: string }) => d.id === original.id).capture_pending).toBe(true);
+  expect(partial.find((d: { id: string }) => d.id !== original.id)).toMatchObject({
+    sender: "Testwerke", designation: "Testrechnung mit Rückseite", document_date: "Januar–März 2026",
+  });
+  expect(await (await page.request.get("/api/documents?trashed=true", { headers })).json()).toHaveLength(0);
+  await page.getByRole("dialog").getByRole("button", { name: "Schließen", exact: true }).click();
+  await page.getByRole("button", { name: "Dokumente", exact: true }).click();
+  await page.getByRole("button", { name: "Erfassung fortsetzen", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Dokument 2 von 2" })).toBeVisible();
+  await expect(page.locator(".scan-page-row")).toHaveCount(0);
+  await page.getByRole("switch", { name: "KI-Angaben vorschlagen" }).uncheck();
+  await page.getByLabel("Bezeichnung", { exact: true }).fill("Testbrief");
+  await page.getByRole("button", { name: "Dokument speichern", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Dokumente erfassen" })).not.toBeVisible({ timeout: 90_000 });
+  const docs = await (await page.request.get("/api/documents", { headers })).json();
+  expect(docs.map((d: { latest_version: { page_count: number } }) => d.latest_version.page_count).sort()).toEqual([1, 2]);
+  expect(docs.find((d: { designation: string }) => d.designation === "Testbrief")).toMatchObject({ sender: "", document_date: "" });
+  const trash = await (await page.request.get("/api/documents?trashed=true", { headers })).json();
+  expect(trash.map((d: { id: string }) => d.id)).toEqual([original.id]);
+  expect((await page.request.post(`/api/documents/${original.id}/restore`, { headers })).ok()).toBeTruthy();
+  const restoredBytes = await (await page.request.get(`/api/versions/${original.latest_version.id}/file`, { headers })).body();
+  expect(restoredBytes.equals(originalBytes)).toBeTruthy();
+  expect(errors).toEqual([]);
+});

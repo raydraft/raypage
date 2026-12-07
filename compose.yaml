@@ -1,0 +1,56 @@
+services:
+  raypage:
+    build: .
+    ports:
+      - "127.0.0.1:${PORT:-8000}:8000"
+    environment:
+      DATA_DIR: /app/data
+      AI_PROVIDER: ${AI_PROVIDER:-hetzner}
+      AI_BASE_URL: ${AI_BASE_URL:-}
+      AI_CHAT_MODEL: ${AI_CHAT_MODEL:-}
+      AI_EMBEDDING_MODEL: ${AI_EMBEDDING_MODEL:-}
+      AI_API_KEY: ${AI_API_KEY:-}
+      AI_API_KEY_FILE: ${AI_API_KEY_FILE:-}
+      AI_EMBEDDING_BASE_URL: ${AI_EMBEDDING_BASE_URL:-}
+      AI_EMBEDDING_API_KEY: ${AI_EMBEDDING_API_KEY:-}
+      AI_EMBEDDING_API_KEY_FILE: ${AI_EMBEDDING_API_KEY_FILE:-}
+      AI_EMBEDDING_REVISION: ${AI_EMBEDDING_REVISION:-}
+      AI_ALLOW_INSECURE_HTTP: ${AI_ALLOW_INSECURE_HTTP:-false}
+      AI_JSON_MODE: ${AI_JSON_MODE:-true}
+      AI_REASONING_EFFORT: ${AI_REASONING_EFFORT:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-}
+      SMTP_SECURITY: ${SMTP_SECURITY:-starttls}
+      SMTP_FROM: ${SMTP_FROM:-}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      HETZNER_BASE_URL: ${HETZNER_BASE_URL:-https://inference.hetzner.com/v1}
+      HETZNER_CHAT_MODEL: ${HETZNER_CHAT_MODEL:-zai-org/GLM-5.3-Flash}
+      HETZNER_EMBEDDING_MODEL: ${HETZNER_EMBEDDING_MODEL:-BAAI/bge-m3}
+      APP_ORIGIN: ${APP_ORIGIN:-}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - archive:/app/data
+    secrets:
+      - source: inference_token
+        target: /app/.token
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m,mode=1777
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 30s
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  archive:
+
+secrets:
+  inference_token:
+    file: ${AI_TOKEN_FILE:-./.token}
