@@ -1,6 +1,5 @@
 import io
 import json
-import sqlite3
 
 import pymupdf as fitz
 from PIL import Image, ImageDraw
@@ -205,22 +204,10 @@ def test_unauthenticated_everything_401(app):
             assert getattr(c, m)(u).status_code == 401, u
 
 
-def test_schema_and_pragmas(app):
-    from backend.db import connect
-    conn = connect(app.state.settings.db_path)
-    assert conn.execute("PRAGMA foreign_keys").fetchone()[0] == 1
-    assert conn.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
-    cols = {r["name"] for r in conn.execute("PRAGMA table_info(versions)")}
-    assert {"id", "document_id", "number", "filename", "file_path", "mime_type", "sha256", "page_count",
-            "created_at", "note", "index_status"} <= cols
-    assert isinstance(conn.row_factory, type(sqlite3.Row)) or conn.row_factory is sqlite3.Row
-    conn.close()
-
-
 def test_chunks_stored_with_json_boxes(client, app):
     r = upload(client, make_pdf([LONG]), "x.pdf").json()
     from backend.db import connect
-    conn = connect(app.state.settings.db_path)
+    conn = connect(app.state.settings.database_url)
     rows = conn.execute("SELECT * FROM chunks WHERE version_id=?", (r["version"]["id"],)).fetchall()
     assert rows and all(json.loads(x["boxes"]) and x["embedding"] is None for x in rows)
     conn.close()
@@ -229,7 +216,7 @@ def test_chunks_stored_with_json_boxes(client, app):
 def test_chunks_store_lines_with_rects(client, app):
     r = upload(client, make_pdf([LONG]), "x.pdf").json()
     from backend.db import connect
-    conn = connect(app.state.settings.db_path)
+    conn = connect(app.state.settings.database_url)
     rows = conn.execute("SELECT text, lines FROM chunks WHERE version_id=?", (r["version"]["id"],)).fetchall()
     conn.close()
     assert rows
@@ -247,26 +234,6 @@ def test_build_chunks_returns_lines():
     c = extraction.build_chunks(units)[0]
     assert c["lines"] == [{"text": "Erste Zeile", "rect": [0.1, 0.1, 0.5, 0.15]},
                           {"text": "Zweite Zeile", "rect": [0.1, 0.16, 0.5, 0.2]}]
-
-
-def test_migration_adds_lines_column(tmp_path):
-    from backend.config import Settings
-    from backend.db import connect, init_db
-    s = Settings(data_dir=tmp_path / "d")
-    init_db(s)
-    conn = connect(s.db_path)
-    conn.execute("ALTER TABLE chunks DROP COLUMN lines")  # simuliert alte Datenbank
-    conn.execute("INSERT INTO users VALUES('u','e@x.de','h','t')")
-    conn.execute("INSERT INTO documents(id,user_id,title,created_at) VALUES('d','u','t','t')")
-    conn.execute("INSERT INTO versions(id,document_id,number,filename,file_path,mime_type,sha256,page_count,created_at)"
-                 " VALUES('v','d',1,'f','p','application/pdf','s',1,'t')")
-    conn.execute("INSERT INTO chunks(id,version_id,page,text,boxes) VALUES('c','v',1,'x','[]')")
-    conn.close()
-    init_db(s)
-    init_db(s)  # idempotent
-    conn = connect(s.db_path)
-    assert conn.execute("SELECT lines FROM chunks WHERE id='c'").fetchone()["lines"] == "[]"
-    conn.close()
 
 
 def _scan_pdf(watermark: str) -> bytes:

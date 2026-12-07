@@ -101,7 +101,7 @@ def assign(conn, workspace_id, user, source_id, enabled):
     source = configured.get(source_id)
     if not source or source['owner_email'] != user['email'].lower():
         raise IngestError(404, 'Eingangsordner nicht verfügbar.')
-    conn.execute('BEGIN IMMEDIATE')
+    conn.begin_write()
     try:
         owner = conn.execute("SELECT 1 FROM workspace_members WHERE workspace_id=? AND user_id=? AND role='owner'",
                              (workspace_id, user['id'])).fetchone()
@@ -250,7 +250,7 @@ class Monitor:
                         enqueue(conn, self.settings, binding['workspace_id'], binding['user_id'], new_id(), entry.name,
                                 data, inbox=(binding, digest))
                         self.observed[key] = (current, now, digest)
-                        conn.execute('INSERT INTO inbox_file_cache VALUES(?,?,?,?,?,?) '
+                        conn.execute('INSERT INTO inbox_file_cache(workspace_id,source_id,path_key,entry_key,signature,sha256) VALUES(?,?,?,?,?,?) '
                                      'ON CONFLICT(workspace_id,source_id,path_key,entry_key) DO UPDATE '
                                      'SET signature=excluded.signature,sha256=excluded.sha256',
                                      (*cache_key, encoded_signature, digest))
@@ -269,7 +269,7 @@ class Monitor:
 
 def retry(conn, workspace_id, user, digest):
     """Explicitly retry unsaved failures; never start an automatic retry loop."""
-    conn.execute('BEGIN IMMEDIATE')
+    conn.begin_write()
     try:
         binding = conn.execute('SELECT * FROM inbox_bindings WHERE workspace_id=?', (workspace_id,)).fetchone()
         if (not binding or binding['user_id'] != user['id'] or not authorized(conn, binding, sources())):

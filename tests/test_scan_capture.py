@@ -1,11 +1,10 @@
-import json
+from conftest import foreign_key_violations
 
 import pytest
 
 from backend import extraction, scan_capture, document_lifecycle as lifecycle
 from backend import rag as real_rag
 from backend.db import connect, init_db
-from backend.config import Settings
 from conftest import make_pdf, upload
 from scripts.generate_scan_fixture import create_scan
 
@@ -35,7 +34,7 @@ def save(client, job, index=0, fields=None, **kwargs):
 
 
 def db(app):
-    return connect(app.state.settings.db_path)
+    return connect(app.state.settings.database_url)
 
 
 def test_plan_only_then_partial_save_resume_and_finish(client, scan, app):
@@ -60,8 +59,9 @@ def test_plan_only_then_partial_save_resume_and_finish(client, scan, app):
     assert (child["sender"], child["designation"], child["document_date"]) == ("Stadtwerke Beispiel", "Stromabrechnung", "2025")
     assert child["title"] == "Stadtwerke Beispiel · Stromabrechnung · 2025"
     assert child["latest_version"]["page_count"] == 2
-    # A new DB connection / app startup retains the precise progress.
-    init_db(app.state.settings)
+    # Fresh request connections retain progress; live schema maintenance is refused.
+    with pytest.raises(ValueError, match="running"):
+        init_db(app.state.settings)
     resumed = progress(client, scan).json()
     assert resumed == state
     # Retry even with different fields returns the committed result, never duplicates or overwrites it.
@@ -78,7 +78,7 @@ def test_plan_only_then_partial_save_resume_and_finish(client, scan, app):
     client.post(f"/api/documents/{original_id}/restore")
     assert client.get(f"/api/versions/{scan['version']['id']}/file").content == original_bytes
     c = db(app)
-    assert c.execute("PRAGMA foreign_key_check").fetchall() == []
+    assert foreign_key_violations(c) == []
     c.close()
 
 
@@ -207,23 +207,6 @@ def test_saved_child_deleted_before_finish_never_recreated_by_retry(client, scan
     state = save(client, job).json()["import"]
     assert state["items"][0]["saved"] and state["items"][0]["document_id"] is None
     assert len(client.get("/api/documents").json()) == 1
-
-
-def test_v2_metadata_migration_preserves_existing_values(tmp_path):
-    settings = Settings(data_dir=tmp_path / "data")
-    init_db(settings)
-    c = connect(settings.db_path)
-    for column in ("sender", "designation", "document_date"):
-        c.execute(f"ALTER TABLE documents DROP COLUMN {column}")
-    c.execute("PRAGMA user_version=2")
-    c.execute("INSERT INTO users VALUES('u','u@example.test','hash','today')")
-    c.execute("INSERT INTO documents(id,user_id,title,created_at) VALUES('d','u','Alter Titel','today')")
-    c.close()
-    init_db(settings); init_db(settings)
-    c = connect(settings.db_path)
-    assert c.execute("PRAGMA user_version").fetchone()[0] == 8
-    assert tuple(c.execute("SELECT title,sender,designation,document_date FROM documents").fetchone()) == ("Alter Titel", "", "", "")
-    c.close()
 
 
 def test_textless_group_is_saved_with_warning_and_does_not_block_capture(client, scan, app):

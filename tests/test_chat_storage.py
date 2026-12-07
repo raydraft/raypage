@@ -1,3 +1,4 @@
+from conftest import foreign_key_violations
 import pytest
 
 from backend.db import connect
@@ -18,7 +19,7 @@ def test_unsaved_chat_and_followups_never_create_archive_records(client, app, fa
     assert fake_rag.calls['answer'][-1][-1]==[
         {'role':'user','content':'Temporäre Frage'}, {'role':'assistant','content':response.json()['answer']}]
     assert client.get('/api/conversations').json()==[]
-    with connect(app.state.settings.db_path) as conn:
+    with connect(app.state.settings.database_url) as conn:
         assert conn.execute('SELECT COUNT(*) FROM conversations').fetchone()[0]==0
         assert conn.execute('SELECT COUNT(*) FROM messages').fetchone()[0]==0
 
@@ -59,7 +60,7 @@ def test_temporary_answer_rechecks_access_before_return(client,app,fake_rag):
     def remove(conn): conn.execute('DELETE FROM workspace_members WHERE workspace_id=?',(workspace,))
     fake_rag.hook=lambda conn,_:remove(conn)
     assert client.post('/api/chat',json={'question':'No access','save_chat':False}).status_code==404
-    with connect(app.state.settings.db_path) as conn:
+    with connect(app.state.settings.database_url) as conn:
         assert conn.execute('SELECT COUNT(*) FROM messages').fetchone()[0]==0
 
 
@@ -89,15 +90,14 @@ def test_delete_all_requires_confirmation_and_preserves_other_users_and_workspac
     assert client.get('/api/conversations').json()==[]
     assert client.get('/api/conversations',headers=other_headers).json()[0]['id']==own_other
     assert second_client.get('/api/conversations',headers=shared_headers).json()[0]['id']==foreign
-    with connect(app.state.settings.db_path) as conn:
+    with connect(app.state.settings.database_url) as conn:
         assert conn.execute('SELECT COUNT(*) FROM messages').fetchone()[0]==4
-        assert conn.execute('PRAGMA foreign_key_check').fetchall()==[]
+        assert foreign_key_violations(conn)==[]
     assert client.request('DELETE','/api/conversations',json={'confirmed':True}).json()['deleted_count']==0
     owner_new=client.post('/api/chat',json={'question':'New owner conversation'}).json()['conversation_id']
     assert second_client.request('DELETE','/api/conversations',headers=shared_headers,json={'confirmed':True}).json()['deleted_count']==1
     assert client.get('/api/conversations').json()[0]['id']==owner_new
     assert second_client.get('/api/conversations',headers=shared_headers).json()==[]
-
 
 
 def test_bulk_delete_during_reply_cannot_recreate_deleted_conversation(client,fake_rag):

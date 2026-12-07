@@ -1,10 +1,9 @@
 import json
-from pathlib import Path
 
 import pytest
 
 from backend import inbox, upload_jobs
-from backend.db import connect, init_db
+from backend.db import connect
 from backend.ingest import IngestError
 from conftest import make_pdf, upload
 
@@ -21,7 +20,7 @@ def setup_inbox(app, client, tmp_path, monkeypatch):
     workspace = client.get('/api/workspaces').json()[0]['id']
     base = f'/api/workspaces/{workspace}/inbox'
     assert client.put(base, json={'source_id': 'scanner'}).status_code == 200
-    conn = connect(app.state.settings.db_path)
+    conn = connect(app.state.settings.database_url)
     yield folder, conn, inbox.Monitor(app.state.settings), base, workspace, config
     conn.close()
 
@@ -175,17 +174,6 @@ def test_failed_processing_has_no_automatic_retry_loop(setup_inbox, app, monkeyp
     again.tick(conn,60); again.tick(conn,90)
     assert count(conn,'upload_jobs') == 1
     assert (folder / 'brief.pdf').exists()
-
-
-def test_v6_migration_is_additive(app):
-    conn = connect(app.state.settings.db_path)
-    conn.executescript('DROP TABLE inbox_receipts; DROP TABLE inbox_bindings; PRAGMA user_version=6;')
-    conn.close()
-    init_db(app.state.settings); init_db(app.state.settings)
-    conn = connect(app.state.settings.db_path)
-    assert conn.execute('PRAGMA user_version').fetchone()[0] == 8
-    assert conn.execute('PRAGMA foreign_key_check').fetchall() == []
-    conn.close()
 
 
 def test_failed_staging_rolls_back_receipt_and_can_retry(setup_inbox, monkeypatch):
@@ -379,8 +367,8 @@ def test_specific_rejection_reasons_survive_repeated_checks(setup_inbox, client)
 def test_member_cannot_see_folder_status_or_owners_jobs(setup_inbox, client, second_client):
     folder, conn, monitor, base, workspace, _ = setup_inbox
     member = conn.execute("SELECT id FROM users WHERE email='b@example.org'").fetchone()[0]
-    conn.execute("INSERT INTO workspace_members(workspace_id,user_id,role,created_at) VALUES(?,?,'member',datetime('now'))",
-                 (workspace, member))
+    conn.execute("INSERT INTO workspace_members(workspace_id,user_id,role,created_at) VALUES(?,?,'member',?)",
+                 (workspace, member, '2026-01-01T00:00:00+00:00'))
     (folder / 'brief.pdf').write_bytes(PDF)
     monitor.tick(conn, 0); monitor.tick(conn, 30)
     assert second_client.get(base).status_code == 403

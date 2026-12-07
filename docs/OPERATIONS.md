@@ -8,6 +8,8 @@ The first visitor can create the initial account. Complete setup on localhost be
 
 ## Configuration
 
+PostgreSQL is required and starts with the standard Compose configuration. [Database setup](DATABASE.md) describes external servers, explicit SQLite migration and backup formats. Use the same Compose files for the running service and maintenance commands.
+
 See [provider setup](PROVIDERS.md) for all AI variables and local models, and [mail setup](MAIL.md) for optional SMTP. Existing HETZNER_* variables remain legacy fallbacks for the Hetzner provider.
 
 Copy `.env.example` to `.env` for Compose or `start.sh`. Direct `uvicorn` does not automatically load `.env`.
@@ -21,6 +23,8 @@ Copy `.env.example` to `.env` for Compose or `start.sh`. Direct `uvicorn` does n
 | `HETZNER_EMBEDDING_MODEL` | `BAAI/bge-m3`; changing it requires reindexing all searchable documents |
 | `PORT` | Host port, default 8000 |
 | `DATA_DIR` | Native data directory; Docker fixes it to `/app/data` |
+| `POSTGRES_PASSWORD` | Required private password for the bundled PostgreSQL application role |
+| `DATABASE_URL` | Required PostgreSQL URL for native/external deployments; Compose constructs it for the bundled server |
 | `APP_ORIGIN` | Explicit external origin for a separately configured proxy; otherwise local hosts only |
 | `TRUSTED_PROXIES` | Empty by default; only explicit proxy IPs/CIDRs may forward client addresses. Invalid values and `/0` networks prevent startup |
 | `RAYPAGE_DEV` | Native development only; enables port 5173 origins when set to `true` |
@@ -30,6 +34,8 @@ After replacing `.token`, recreate the container (`docker compose up -d --force-
 
 ## Upgrade
 
+For an upgrade from 0.1.0, follow the [SQLite migration procedure](DATABASE.md#migrate-an-existing-sqlite-archive) instead. The new application refuses to open a SQLite archive directly.
+
 1. Back up the entire archive as below.
 2. Replace/update the application sources in the same project directory. Keep the Compose project name unchanged so the `archive` volume is reused.
 3. Run `docker compose up --build -d --remove-orphans`.
@@ -38,6 +44,8 @@ After replacing `.token`, recreate the container (`docker compose up -d --force-
 When upgrading from Fundstelle, the service name changes to `raypage`; old QR sheets and sessions remain valid. `--remove-orphans` removes the obsolete service container, not the archive volume. Never use `down -v` during an upgrade.
 
 ## Offline backup
+
+These commands use the bundled PostgreSQL deployment. For an external database, include `-f compose.yaml -f compose.external-db.yaml`. Leave PostgreSQL running while the application is stopped.
 
 A complete backup needs both the database and files. Stop the service so no document changes can occur. The helper refuses to run while the web application or upload worker holds its lock, including when the worker is recovering. Keep the backup outside `/app/data`; it contains sensitive data and is **not encrypted**.
 
@@ -54,35 +62,29 @@ docker compose up -d --wait
 
 Choose a new filename for each backup: existing backups are never overwritten. On Linux, grant UID 10001 write permission to the specific backup directory (for example `sudo chown 10001:10001 .work/backups`); do not change ownership of the entire project. If backup creation fails, restart the service after investigating the error. Copy successful backups to a separate protected device/location and set a retention policy.
 
-Included: database (including SQLite journal/WAL if present), original files, and pending upload files, with a SHA-256 checksum for every file. Previous backups, logs, token files and the worker lock are excluded. Application code, API tokens, private `.env`, `.inboxes.json` and any private Compose overrides must be retained separately and protected. Keep the source version corresponding to each backup.
+Included: a consistent PostgreSQL COPY snapshot, original files, and pending upload files, with a SHA-256 checksum for every file. New backups contain no SQLite database. Previous backups, logs, token files and the worker lock are excluded. Application code, API tokens, private `.env`, `.inboxes.json` and any private Compose overrides must be retained separately and protected. Keep the source version corresponding to each backup.
 
 ## Restore rehearsal into a new volume
 
-The restore command only accepts an **empty** target. Never restore over your working archive. Use a new volume and a temporary loopback port to test first:
+The restore command requires both an **empty PostgreSQL database** and an **empty archive directory**. It accepts current PostgreSQL backups and old SQLite backups. Never restore over your working archive.
+
+Use a separate Compose project and loopback port. Create a private `.work/restore.env` with the provider configuration needed for verification, a newly generated `POSTGRES_PASSWORD`, and `PORT=8002`. Leave `DATABASE_URL` unset so this project uses its own bundled database. Set `AI_TOKEN_FILE` if your provider setup needs it. Ensure your shell does not export a `DATABASE_URL` that overrides this file.
 
 ```sh
-docker volume create raypage-restore-test
-docker compose run --rm --no-deps -T \
-  -v raypage-restore-test:/restore \
-  -v "$PWD/.work/backups:/backups:ro" --user 0:0 --cap-add CHOWN raypage \
-  sh -c 'chown 10001:10001 /restore'
-docker compose run --rm --no-deps -T \
-  -v raypage-restore-test:/restore \
+docker compose --env-file .work/restore.env -p raypage-restore-test up -d --wait postgres
+docker compose --env-file .work/restore.env -p raypage-restore-test run --rm --no-deps -T \
   -v "$PWD/.work/backups:/backups:ro" raypage \
-  python scripts/backup.py restore --input /backups/raypage-backup.zip --data-dir /restore
+  python scripts/backup.py restore --input /backups/raypage-backup.zip --data-dir /app/data
+docker compose --env-file .work/restore.env -p raypage-restore-test up --build -d --wait
 ```
 
-The helper validates paths, checksums and SQLite integrity before installing the restored folders. It rebases absolute document paths to the target directory. Keep the same mount path when starting the restored archive:
+This creates separate `raypage-restore-test_archive` and `raypage-restore-test_postgres` volumes. Use a new project name for each rehearsal; a repeated restore refuses populated targets. The image must already be built, or build it before the restore command.
 
-```sh
-docker compose run --rm --no-deps -T \
-  -p 127.0.0.1:8002:8000 \
-  -v raypage-restore-test:/restore -e DATA_DIR=/restore raypage
-```
+The helper validates paths, checksums, schema, row counts, foreign keys and referenced files. It rebases absolute document paths and creates a new database binding. If commit or binding is interrupted, `restore.pending` blocks startup; retry from the intact backup into another empty database and archive.
 
-Open `http://localhost:8002` in a separate browser profile. Check login, original files, source highlights, versions and pending jobs. Stop this temporary container with Ctrl+C. This rehearsal does not replace the live archive. For a deliberate switch, follow the cutover instructions below.
+Open `http://localhost:8002` in a separate browser profile. Check login, original files, source highlights, versions and pending jobs. Stop the rehearsal with the same project and environment options followed by `down`. Retain its volumes until verification is complete. This rehearsal does not replace the live archive.
 
-For native execution, stop the server and use `python scripts/backup.py create --data-dir data --output /path/outside/data/backup.zip`, then `restore --input … --data-dir /new/empty/archive`. Restore only backups you trust; checksums detect corruption, not a malicious author.
+For native execution, stop the server, export its `DATABASE_URL`, and use `python scripts/backup.py create --data-dir data --output /path/outside/data/backup.zip`. For restoration, set `DATABASE_URL` to a new empty database and run `python scripts/backup.py restore --input /path/to/backup.zip --data-dir /new/empty/archive`. Restore only backups you trust; checksums detect corruption, not a malicious author.
 
 ## Troubleshooting
 
@@ -93,33 +95,13 @@ For native execution, stop the server and use `python scripts/backup.py create -
 - **Native startup after updating:** `start.sh` bootstraps the pinned Python, Node.js, npm and uv tools, reinstalls the npm lockfile and rebuilds the client. Runtime consistency is checked by `scripts/check_release.py`.
 - **Logs:** `docker compose logs --tail=100 raypage`. Diagnostics may contain file metadata; redact before sharing.
 
-Version 0.1 has no interface for resetting passwords. Preserve administrator credentials securely. A healthy backup is essential; do not delete the archive to reset an account you need to keep.
+Raypage has no interface for resetting passwords. Preserve administrator credentials securely. A healthy backup is essential; do not delete the archive to reset an account you need to keep.
 
 ## Restore for an actual cutover
 
-Retain the old volume until verification is complete. First create a new volume and a private `compose.restore.yaml` that points the logical archive volume to it:
+Restore and verify a separate Compose project using the rehearsal procedure above. Stop the old application before allowing users or scanner imports to write to the restored instance. Keep the restored project's environment file, project name, archive volume and PostgreSQL volume together in every subsequent command. Adjust its private port/proxy configuration for the intended access point.
 
-```yaml
-volumes:
-  archive:
-    external: true
-    name: raypage-restored
-```
-
-Restore at the final `/app/data` mount path:
-
-```sh
-docker volume create raypage-restored
-docker compose stop raypage
-docker compose -f compose.yaml -f compose.restore.yaml run --rm --no-deps -T --user 0:0 --cap-add CHOWN raypage \
-  sh -c 'chown 10001:10001 /app/data'
-docker compose -f compose.yaml -f compose.restore.yaml run --rm --no-deps -T \
-  -v "$PWD/.work/backups:/backups:ro" raypage \
-  python scripts/backup.py restore --input /backups/raypage-backup.zip --data-dir /app/data
-docker compose -f compose.yaml -f compose.restore.yaml up -d --wait
-```
-
-Keep this override in every later Compose command, together with `compose.inbox.yaml` if used. Verify login, documents, citations and pending imports. To roll back, stop the new container and start with the previous Compose files; do not remove either volume. Configuration, credentials and external incoming folders are not in the archive backup.
+Retain the old archive and database until verification is complete. Returning to them loses any changes made in the restored instance after cutover, so decide before admitting new writes. Configuration, credentials and external incoming folders are not in the archive backup. A return to release 0.1.0 requires its original pre-migration backup and matching old application, not a current PostgreSQL backup.
 
 ## Offline orphan cleanup
 

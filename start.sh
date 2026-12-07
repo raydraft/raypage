@@ -12,4 +12,4 @@ node_cmd=(npm exec --yes --package=node@26.14.0 -- npm exec --yes --package=npm@
 runtime=("${uv_cmd[@]}" run --frozen)
 if [ -f .env ]; then runtime+=(--env-file .env); fi
 printf '\nRaypage öffnen: http://127.0.0.1:%s\nMit Strg+C beenden.\n\n' "${PORT:-8000}"
-exec "${runtime[@]}" uvicorn backend.main:app --host 127.0.0.1 --port "${PORT:-8000}" --no-proxy-headers
+exec "${runtime[@]}" uvicorn backend.main:create_app --factory --host 127.0.0.1 --port "${PORT:-8000}" --no-proxy-headers

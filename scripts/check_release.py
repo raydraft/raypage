@@ -40,7 +40,8 @@ def check_runtimes(root: Path, py: dict, js: dict):
     contains("frontend/.npmrc", "engine-strict=true")
     docker = (root / "Dockerfile").read_text()
     images = re.findall(r"^FROM (\S+)", docker, re.MULTILINE)
-    if images != [f"node:{node}-{debian}-slim"] + [f"python:{python}-slim-{debian}"] * 3:
+    if images != [f"node:{node}-{debian}-slim", f"python:{python}-slim-{debian}", "python-build",
+                  f"python:{python}-slim-{debian}", f"python:{python}-slim-{debian}"]:
         raise ValueError("Docker base images differ from the supported runtimes")
     contains("Dockerfile", f"COPY --from=ghcr.io/astral-sh/uv:{uv} ")
     contains("Dockerfile", f"npm install --global npm@{npm} ")

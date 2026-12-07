@@ -37,7 +37,7 @@ def register_routes(app):
     def delete_all_conversations(body: DeleteConversationIn, ctx=Depends(get_ctx), conn=Depends(get_conn)):
         if not body.confirmed:
             raise HTTPException(422, "Bitte bestätige das endgültige Löschen deiner Gespräche in diesem Workspace.")
-        conn.execute("BEGIN IMMEDIATE")
+        conn.begin_write()
         try:
             if member_role(conn, ctx["workspace_id"], ctx["id"]) is None:
                 raise nf()
@@ -55,7 +55,7 @@ def register_routes(app):
                             ctx=Depends(get_ctx), conn=Depends(get_conn)):
         if not body.confirmed:
             raise HTTPException(422, "Bitte bestätige das endgültige Löschen des Chats.")
-        conn.execute("BEGIN IMMEDIATE")
+        conn.begin_write()
         try:
             if member_role(conn, ctx["workspace_id"], ctx["id"]) is None:
                 raise nf()
@@ -153,7 +153,7 @@ def register_routes(app):
 
         created = now_iso()
         mid = new_id()
-        conn.execute("BEGIN IMMEDIATE")
+        conn.begin_write()
         try:
             # Die Antwort kann lange gedauert haben: Mitgliedschaft (und Unterhaltung) erneut prüfen,
             # sonst wird nach einem Entzug weder gespeichert noch geantwortet.

@@ -7,11 +7,10 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
-from pathlib import Path
-import sqlite3
 
 from backend import rag
+from backend.config import load_settings
+from backend.db import connect
 from backend.document_lifecycle import capture_pending
 
 
@@ -65,10 +64,10 @@ def main():
     parser.add_argument('--term', required=True)
     parser.add_argument('--year', required=True)
     parser.add_argument('--question')
-    parser.add_argument('--db', type=Path, default=Path(os.environ.get('DATA_DIR', '/app/data')) / 'db/app.db')
     args = parser.parse_args()
-    conn = sqlite3.connect(args.db.resolve().as_uri() + '?mode=ro', uri=True)
-    conn.row_factory = sqlite3.Row
+    settings = load_settings()
+    conn = connect(settings.database_url)
+    conn.execute('BEGIN READ ONLY')
     try:
         question = args.question or f'Welche Dokumente von {args.term} gibt es für {args.year}?'
         print(json.dumps(report(conn, args.term, args.year, question), ensure_ascii=False, indent=2))

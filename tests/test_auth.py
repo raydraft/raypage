@@ -1,13 +1,14 @@
 from fastapi.testclient import TestClient
 
 from backend.main import create_app
+from backend import __version__
 from conftest import PASSWORD
 
 
 def test_health_public_and_no_secrets(app):
     with TestClient(app, base_url="http://localhost") as c:
         r = c.get("/api/health")
-        assert r.json() == {"ok": True, "worker_ready": True, "version": "0.1.0", "token_configured": True, "configured": True, "provider": "hetzner", "chat_model": "chat-x", "embedding_model": "emb-y"}
+        assert r.json() == {"ok": True, "worker_ready": True, "version": __version__, "token_configured": True, "configured": True, "provider": "hetzner", "chat_model": "chat-x", "embedding_model": "emb-y"}
 
 
 def test_status_setup_login_logout(app):

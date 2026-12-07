@@ -41,6 +41,6 @@ An incoming-folder receipt is not a permanent synchronization link. Deleting or 
 
 ## Archive storage
 
-With Compose, the named `archive` volume is mounted at `/app/data`. Document PDFs and retained image originals live in `/app/data/uploads`; SQLite stores metadata, OCR text, vectors, jobs and import receipts at `/app/data/db/app.db`. Temporary job copies live in `/app/data/jobs` until processing finishes. For native execution the default is `data/` in the project, overridable through `DATA_DIR`.
+With Compose, the named `archive` volume is mounted at `/app/data`. Document PDFs and retained image originals live in `/app/data/uploads`; PostgreSQL stores metadata, OCR text, vectors, jobs and import receipts in the separate database volume. Temporary job copies live in `/app/data/jobs` until processing finishes. For native execution the default is `data/` in the project, overridable through `DATA_DIR`.
 
 Back up Raypage's volume using the existing backup procedure. Source folders are external and are not included in that backup. On Docker Desktop, the volume resides in Docker's Linux VM, not in the project directory.

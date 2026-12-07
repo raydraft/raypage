@@ -1,3 +1,4 @@
+from backend.config import load_settings
 import threading
 import time
 import uuid
@@ -5,7 +6,6 @@ import uuid
 import pytest
 
 from backend import extraction, upload_jobs
-from backend.config import Settings
 from backend.db import connect, init_db
 from backend.ingest import ingest
 from conftest import make_pdf, upload
@@ -81,10 +81,10 @@ def test_repeated_upload_request_does_not_duplicate_document(client):
 def test_jobs_are_private_and_workspace_scoped(client, second_client, app):
     job = queue(client).json()
     finished(client)
-    conn = connect(app.state.settings.db_path)
+    conn = connect(app.state.settings.database_url)
     record = conn.execute('SELECT * FROM upload_jobs WHERE id=?', (job['id'],)).fetchone()
     other = conn.execute("SELECT id FROM users WHERE email='b@example.org'").fetchone()[0]
-    conn.execute("INSERT INTO workspace_members VALUES(?,?, 'member','now')", (record['workspace_id'], other))
+    conn.execute("INSERT INTO workspace_members(workspace_id,user_id,role,created_at) VALUES(?,?, 'member','now')", (record['workspace_id'], other))
     conn.close()
     headers = {'X-Workspace-ID': record['workspace_id']}
     assert second_client.get('/api/upload-jobs', headers=headers).json() == []
@@ -127,13 +127,13 @@ def test_revocation_during_ocr_prevents_commit(client, app, monkeypatch):
     original = extraction.prepare
     def revoke(data, progress=None):
         result = original(data, progress)
-        c = connect(app.state.settings.db_path)
+        c = connect(app.state.settings.database_url)
         c.execute('DELETE FROM workspace_members')
         c.close()
         return result
     monkeypatch.setattr(extraction, 'prepare', revoke)
     job = queue(client).json()
-    c = connect(app.state.settings.db_path)
+    c = connect(app.state.settings.database_url)
     row = wait_for(lambda: c.execute('SELECT * FROM upload_jobs WHERE id=?', (job['id'],)).fetchone(),
                    lambda r: r['status'] == 'failed')
     assert row['result_document_id'] is None
@@ -144,12 +144,12 @@ def test_revocation_during_ocr_prevents_commit(client, app, monkeypatch):
 
 @pytest.mark.parametrize('saved', [False, True])
 def test_worker_recovers_after_restart_without_duplicates(tmp_path, fake_rag, saved):
-    settings = Settings(data_dir=tmp_path / 'recovery')
+    settings = load_settings(tmp_path / 'recovery')
     init_db(settings)
-    c = connect(settings.db_path)
-    c.execute("INSERT INTO users VALUES('u','u@example.invalid','hash','now')")
+    c = connect(settings.database_url)
+    c.execute("INSERT INTO users(id,email,password_hash,created_at) VALUES('u','u@example.invalid','hash','now')")
     c.execute("INSERT INTO workspaces(id,name,created_at) VALUES('w','W','now')")
-    c.execute("INSERT INTO workspace_members VALUES('w','u','owner','now')")
+    c.execute("INSERT INTO workspace_members(workspace_id,user_id,role,created_at) VALUES('w','u','owner','now')")
     jid = str(uuid.uuid4())
     upload_jobs.enqueue(c, settings, 'w', 'u', jid, 'brief.pdf', PDF)
     c.execute("UPDATE upload_jobs SET status='running' WHERE id=?", (jid,))
@@ -168,17 +168,3 @@ def test_worker_recovers_after_restart_without_duplicates(tmp_path, fake_rag, sa
     finally:
         worker.stop()
         c.close()
-
-
-def test_v3_migration_adds_jobs_without_changing_documents(tmp_path):
-    settings = Settings(data_dir=tmp_path)
-    init_db(settings)
-    c = connect(settings.db_path)
-    c.executescript('DROP TABLE upload_jobs; PRAGMA user_version=3;')
-    c.close()
-    init_db(settings); init_db(settings)
-    c = connect(settings.db_path)
-    assert c.execute('PRAGMA user_version').fetchone()[0] == 8
-    assert c.execute('SELECT COUNT(*) FROM upload_jobs').fetchone()[0] == 0
-    assert c.execute('PRAGMA foreign_key_check').fetchall() == []
-    c.close()

@@ -16,7 +16,7 @@ def register_routes(app):
     settings = app.state.settings
     # ---------- Workspaces ----------
     def tx_begin(conn):
-        conn.execute("BEGIN IMMEDIATE")
+        conn.begin_write()
 
     def tx_abort(conn):
         if conn.in_transaction:
@@ -214,8 +214,8 @@ def register_routes(app):
                 create_personal_workspace(conn, uid)
             elif conn.execute("SELECT 1 FROM users WHERE id=?", (uid,)).fetchone() is None:
                 raise nf()
-            conn.execute("INSERT OR IGNORE INTO workspace_members(workspace_id,user_id,role,created_at) "
-                         "VALUES(?,?,?,?)", (inv["workspace_id"], uid, "member", now_iso()))
+            conn.execute("INSERT INTO workspace_members(workspace_id,user_id,role,created_at) "
+                         "VALUES(?,?,?,?) ON CONFLICT(workspace_id,user_id) DO NOTHING", (inv["workspace_id"], uid, "member", now_iso()))
             if pw_hash is not None:
                 token = create_session(conn, settings, uid)
             conn.execute("COMMIT")

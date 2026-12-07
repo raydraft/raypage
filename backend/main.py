@@ -8,7 +8,10 @@ from . import upload_jobs
 from .config import REPO_ROOT, load_settings
 from . import __version__
 from .archive_lock import archive_lock
-from .db import init_db
+from .db import DATABASE_ERRORS, init_db
+from .storage.lease import DatabaseLease, LeaseLost
+from .storage.transactions import CommitUncertain
+from .storage.postgres import InvalidText
 from .security import GuardMiddleware, LoginLimiter
 from .api import public, auth, documents, conversations, workspaces, inboxes
 from .api.dependencies import nf, log
@@ -16,13 +19,13 @@ from .api.dependencies import nf, log
 
 def create_app(data_dir=None) -> FastAPI:
     settings = load_settings(data_dir)
-    with archive_lock(settings.data_dir):
-        init_db(settings)
-    worker = upload_jobs.Worker(settings)
+    init_db(settings)
+    database_lease = DatabaseLease(settings)
+    worker = upload_jobs.Worker(settings, lease=database_lease)
 
     @asynccontextmanager
     async def lifespan(app):
-        with archive_lock(settings.data_dir):
+        with archive_lock(settings.data_dir), database_lease:
             worker.start()
             try:
                 yield
@@ -32,6 +35,7 @@ def create_app(data_dir=None) -> FastAPI:
     app = FastAPI(title="Raypage", version=__version__, docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     app.state.upload_worker = worker
     app.state.settings = settings
+    app.state.database_lease = database_lease
     app.state.limiter = LoginLimiter()
     app.add_middleware(GuardMiddleware, settings=settings)
 
@@ -43,6 +47,23 @@ def create_app(data_dir=None) -> FastAPI:
     async def _unhandled(request, exc):
         log.error("Unbehandelter Fehler: %s", type(exc).__name__)
         return JSONResponse({"detail": "Interner Fehler."}, status_code=500)
+
+    # PostgreSQL errors can contain row contents. Handle them inside the exception
+    # middleware so Uvicorn does not receive and log the original driver traceback.
+    for error_type in DATABASE_ERRORS:
+        app.add_exception_handler(error_type, _unhandled)
+
+    @app.exception_handler(CommitUncertain)
+    async def _uncertain(request, exc):
+        return JSONResponse({"detail": "Die Speicherbestätigung fehlt. Bitte prüfe den Eingang und versuche es erneut."}, status_code=503)
+
+    @app.exception_handler(LeaseLost)
+    async def _lease_lost(request, exc):
+        return JSONResponse({"detail": "Die Datenbankverbindung wurde unterbrochen. Bitte starte Raypage neu."}, status_code=503)
+
+    @app.exception_handler(InvalidText)
+    async def _invalid_text(request, exc):
+        return JSONResponse({"detail": "Die Eingabe enthält ungültige Steuerzeichen."}, status_code=422)
 
     public.register_routes(app)
     auth.register_routes(app)
@@ -74,6 +95,3 @@ def create_app(data_dir=None) -> FastAPI:
         return FileResponse(index, headers={"Cache-Control": "no-cache"})
 
     return app
-
-
-app = create_app()

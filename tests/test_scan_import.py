@@ -1,3 +1,4 @@
+from conftest import foreign_key_violations
 import io
 from pathlib import Path
 
@@ -62,8 +63,8 @@ def test_confirm_creates_parts_and_preserves_original_and_all_versions(client, a
     assert commit(client, scan).status_code == 409  # Retry cannot create duplicates.
     assert client.post(f"/api/documents/{document_id}/restore").status_code == 200
     assert client.get(f"/api/versions/{scan['version']['id']}/file").content == before
-    c = connect(app.state.settings.db_path)
-    assert c.execute("PRAGMA foreign_key_check").fetchall() == []
+    c = connect(app.state.settings.database_url)
+    assert foreign_key_violations(c) == []
     c.close()
 
 
@@ -115,13 +116,13 @@ def test_failed_second_file_rolls_back_all_new_documents(client, app, scan, monk
 def test_permission_rechecked_after_extraction(client, app, scan, monkeypatch):
     real = extraction.prepare
     def revoke(data):
-        c = connect(app.state.settings.db_path)
+        c = connect(app.state.settings.database_url)
         c.execute("DELETE FROM workspace_members")
         c.close()
         return real(data)
     monkeypatch.setattr(extraction, "prepare", revoke)
     assert commit(client, scan).status_code == 404
-    c = connect(app.state.settings.db_path)
+    c = connect(app.state.settings.database_url)
     assert c.execute("SELECT COUNT(*) FROM documents").fetchone()[0] == 1
     assert c.execute("SELECT deleted_at FROM documents").fetchone()[0] is None
     c.close()
@@ -129,9 +130,8 @@ def test_permission_rechecked_after_extraction(client, app, scan, monkeypatch):
 
 
 def test_database_failure_publishes_no_partial_parts(client, app, scan):
-    c = connect(app.state.settings.db_path)
-    c.execute("CREATE TRIGGER reject_second_part BEFORE INSERT ON documents WHEN NEW.title='Brief B' "
-              "BEGIN SELECT RAISE(ABORT, 'simulated failure'); END")
+    c = connect(app.state.settings.database_url)
+    c.execute("ALTER TABLE documents ADD CONSTRAINT reject_second_part CHECK(title<>'Brief B')")
     before_chunks = c.execute("SELECT COUNT(*) FROM chunks").fetchone()[0]
     try:
         assert commit(client, scan).status_code == 500

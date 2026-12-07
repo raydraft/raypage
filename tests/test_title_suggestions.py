@@ -101,7 +101,7 @@ def test_invalid_pages_rejected_before_provider(client, doc, pages, monkeypatch)
 
 def test_rechecks_membership_after_provider(client, app, doc, monkeypatch):
     def revoke(text):
-        c = connect(app.state.settings.db_path)
+        c = connect(app.state.settings.database_url)
         c.execute("DELETE FROM workspace_members")
         c.close()
         return {"designation": "Privater Titel"}
@@ -112,7 +112,7 @@ def test_rechecks_membership_after_provider(client, app, doc, monkeypatch):
 
 def test_trash_restore_without_text_change_keeps_suggestion_valid(client, app, doc, monkeypatch):
     def changed(text):
-        c = connect(app.state.settings.db_path)
+        c = connect(app.state.settings.database_url)
         try:
             d = c.execute("SELECT id,workspace_id,user_id FROM documents").fetchone()
             lifecycle.trash_document(c, d["workspace_id"], d["user_id"], d["id"])
@@ -133,14 +133,14 @@ def test_old_version_and_trash_cannot_be_used(client, doc, monkeypatch):
 
 
 def test_excerpt_is_bounded_and_empty_text_skips_provider(client, app, doc, monkeypatch):
-    c = connect(app.state.settings.db_path)
+    c = connect(app.state.settings.database_url)
     c.execute("UPDATE chunks SET text=? WHERE version_id=?", ("x" * 20000, doc["version"]["id"]))
     c.close()
     seen = []
     monkeypatch.setattr(ts, "generate_fields", lambda text: seen.append(text))
     assert suggest(client, doc, [1, 2]).status_code == 200
     assert len(seen) == 1 and len(seen[0]) <= ts.MAX_TEXT
-    c = connect(app.state.settings.db_path)
+    c = connect(app.state.settings.database_url)
     c.execute("DELETE FROM chunks WHERE version_id=?", (doc["version"]["id"],))
     c.close()
     assert suggest(client, doc).json()["title"] is None

@@ -153,5 +153,8 @@
   "Nur der Besitzer darf einen Eingangsordner zuordnen.": "Only the owner can assign an incoming folder.",
   "Nicht übernommen: {0}": "Not imported: {0}",
   "Weitere Dateien werden verarbeitet.": "More files are being processed.",
-  "Das Dokument ist gespeichert; die Stichwortsuche bleibt verfügbar.": "The document is saved; keyword search remains available."
+  "Das Dokument ist gespeichert; die Stichwortsuche bleibt verfügbar.": "The document is saved; keyword search remains available.",
+  "Die Speicherbestätigung fehlt. Bitte prüfe den Eingang und versuche es erneut.": "The save acknowledgement is missing. Check Incoming and try again.",
+  "Die Datenbankverbindung wurde unterbrochen. Bitte starte Raypage neu.": "The database connection was interrupted. Restart Raypage.",
+  "Die Eingabe enthält ungültige Steuerzeichen.": "The input contains invalid control characters."
 }

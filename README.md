@@ -4,7 +4,9 @@
 
 Scan your paperwork, ask questions when you need it, and check the answer against the original page.
 
-Raypage is a document archive you host yourself with local OCR, shared workspaces, document versions, and a chat that links its answers to highlighted sources. Version **0.1.0** is an early release for personal archives and small, trusted teams. The interface supports German and English, with German as the default. Changing the interface language does not translate documents or chat answers. The current model prompts and printed separator sheet remain in German.
+Raypage is a document archive you host yourself with local OCR, shared workspaces, document versions, and a chat that links its answers to highlighted sources. Version **0.1.1** is an early release for personal archives and small, trusted teams. The interface supports German and English, with German as the default. Changing the interface language does not translate documents or chat answers. The current model prompts and printed separator sheet remain in German.
+
+Version 0.2.0 is reserved for business readiness. The [release milestones](docs/RELEASING.md#release-milestones) describe the proposed acceptance criteria; 0.1.1 remains an early testing release.
 
 ![Raypage: a question beside its highlighted source document](docs/images/raypage.png)
 
@@ -18,6 +20,7 @@ Raypage is a document archive you host yourself with local OCR, shared workspace
 - Ask questions and open cited pages beside the conversation, with the supporting text highlighted.
 - Keep document versions, repeat OCR, restore trashed documents, and confirm permanent deletions.
 - Share an archive through workspace invitations. Documents are shared within a workspace; conversations remain private to each member.
+- Store archive data in PostgreSQL, with an explicit migration path for existing SQLite archives. See [database setup](docs/DATABASE.md).
 
 ## Quick start
 
@@ -31,21 +34,24 @@ You need Docker with Compose and a chat model plus an embedding model. Use [Hetz
    ```
 
 2. Copy `.token.example` to `.token` and add your API token on a new line. Do not commit it. The container runs as UID 10001, so the mounted file must be readable by that user.
-3. Start Raypage:
+3. Copy `.env.example` to `.env`. Generate a password with `python3 -c 'import secrets; print(secrets.token_hex(32))'` and put it after `POSTGRES_PASSWORD=` in `.env`. Keep this file private.
+4. Start Raypage and PostgreSQL:
 
    ```sh
    docker compose up --build -d
    ```
 
-4. Open **http://localhost:8000**, create the first account, and upload a document.
+5. Open **http://localhost:8000**, create the first account, and upload a document.
 
 The first account is created through the browser; there is no default password. Complete setup before making the instance accessible to anyone else. Later accounts require a workspace invitation. The default configuration binds only to localhost.
 
 Choose **Deutsch** or **English** on the sign-in screen or through the user icon at the top right. The choice is remembered in this browser when local storage is available. Clicking the user icon opens the account menu; signing out requires confirmation.
 
-To stop: `docker compose down`. To start again: `docker compose up -d`. The `archive` volume holds your documents and database. **Do not use `down -v` unless you intend to delete that archive.**
+To stop: `docker compose down`. To start again: `docker compose up -d`. The `archive` volume holds documents and pending uploads; the `postgres` volume holds the database. **Do not use `down -v` unless you intend to delete both.**
 
-Copy [.env.example](.env.example) to `.env` to override the port, model names, or API endpoint. Available models depend on your provider account; configure an enabled model if the defaults are unavailable. A missing or rejected token does not erase documents, but AI answers require a working API connection.
+Use `.env` to override the port, model names, or API endpoint. Available models depend on your provider account; configure an enabled model if the defaults are unavailable. A missing or rejected token does not erase documents, but AI answers require a working API connection.
+
+**Upgrading from 0.1.0:** PostgreSQL is now required. Follow the [explicit SQLite migration](docs/DATABASE.md#migrate-an-existing-sqlite-archive) before starting the new application against an existing archive.
 
 ## Where your data goes
 
@@ -61,7 +67,7 @@ Workspace access is checked by the server before retrieval and document access. 
 - [Operations](docs/OPERATIONS.md): configuration, upgrades, backup, restore, troubleshooting.
 - [Architecture and limits](docs/ARCHITECTURE.md).
 - [Security policy](SECURITY.md), [contributing](CONTRIBUTING.md), [changelog](CHANGELOG.md).
-- [Release procedure](docs/RELEASING.md) and [0.1 release checklist](docs/RELEASE_CHECKLIST.md).
+- [Release procedure](docs/RELEASING.md) and [release verification](docs/RELEASE_CHECKLIST.md).
 
 ## Development
 
@@ -73,7 +79,7 @@ Native Windows execution is not supported; use Docker or WSL2. On Linux and macO
 ./start.sh
 ```
 
-Checks, without a real inference token:
+For native execution, configure `DATABASE_URL` for your PostgreSQL server in `.env`. For backend and browser checks, first provision a disposable `raypage_test` database and export `RAYPAGE_TEST_DATABASE_URL` as described in [database testing](docs/DATABASE.md#development-and-ci). No real inference token is needed:
 
 ```sh
 uv tool run --from uv==0.13.13 uv sync --frozen
@@ -88,9 +94,9 @@ npm exec --yes --package=node@26.14.0 -- npm exec --yes --package=npm@12.2.3 -- 
 
 On Linux, Playwright may need `npm exec playwright -- install --with-deps chromium`. Browser tests start an isolated server on port 8001 with mock inference that only uses local connections; they never use your live archive. A separate test can be explicitly enabled to use paid Hetzner requests; see [contributing](CONTRIBUTING.md).
 
-## What 0.1 does not promise
+## Current limitations
 
-This is not yet a managed service or an enterprise document management system. There is no SSO, password recovery, audit trail, approval workflow, mailbox import, automatic document matching, or guarantee of accounting/legal completeness. Files are limited to **25 MiB / 100 pages** each. One worker handles OCR jobs; vector search runs in memory over SQLite. Large archives need further performance work.
+This is not yet a managed service or an enterprise document management system. There is no SSO, password recovery, audit trail, approval workflow, mailbox import, automatic document matching, or guarantee of accounting/legal completeness. Files are limited to **25 MiB / 100 pages** each. One worker handles OCR jobs; vector search runs in memory. Large archives need further performance work.
 
 Do not expose an unconfigured instance directly to the internet. TLS, network access controls, disk encryption, backups, monitoring, and external limits on resources and request rates are operator responsibilities. See [security](SECURITY.md).
 

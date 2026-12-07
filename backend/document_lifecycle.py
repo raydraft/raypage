@@ -1,6 +1,6 @@
 """Papierkorb-Lebenszyklus für Dokumente: trash, restore, endgültiges Löschen, Quellenstatus.
 
-Alle Schreibvorgänge laufen in `BEGIN IMMEDIATE`-Transaktionen und prüfen Mitgliedschaft/Rolle erneut.
+Alle Schreibvorgänge laufen in gesperrten PostgreSQL-Transaktionen und prüfen Mitgliedschaft/Rolle erneut.
 Jede Zustandsänderung erhöht `workspaces.archive_revision`; laufende Antworten verwerfen sich damit selbst.
 """
 from __future__ import annotations
@@ -49,7 +49,7 @@ def _role(conn, workspace_id: str, user_id: str) -> str | None:
 
 
 def _tx(conn, fn):
-    conn.execute("BEGIN IMMEDIATE")
+    conn.begin_write()
     try:
         result = fn()
         conn.execute("COMMIT")
@@ -102,7 +102,7 @@ def _scrub_citations(conn, workspace_id: str, document_id: str, version_ids: lis
     for needle in needles:
         rows = conn.execute(
             "SELECT m.id, m.citations FROM messages m JOIN conversations c ON c.id=m.conversation_id "
-            "WHERE c.workspace_id=? AND instr(m.citations, ?)>0", (workspace_id, needle)).fetchall()
+            "WHERE c.workspace_id=? AND m.citations LIKE ?", (workspace_id, "%" + needle + "%")).fetchall()
         for r in rows:
             if r["id"] in seen:
                 continue

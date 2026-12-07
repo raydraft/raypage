@@ -5,6 +5,7 @@ import types
 
 _TMP = tempfile.mkdtemp(prefix="raypage-test-")
 os.environ["DATA_DIR"] = _TMP  # verhindert Schreiben nach repo/data beim Import von backend.main
+os.environ.pop("DATABASE_URL", None)  # tests never inherit a real archive connection
 
 import pymupdf as fitz  # noqa: E402
 import pytest  # noqa: E402
@@ -13,6 +14,32 @@ from fastapi.testclient import TestClient  # noqa: E402
 from backend.main import create_app  # noqa: E402
 
 PASSWORD = "correct-horse-battery"
+
+
+@pytest.fixture(autouse=True)
+def database_backend(monkeypatch):
+    from scripts.test_database import isolated_database
+    with isolated_database() as url:
+        monkeypatch.setenv('DATABASE_URL', url)
+        yield url
+
+
+@pytest.fixture
+def postgres_url(database_backend):
+    return database_backend
+
+
+def fresh_connection():
+    from backend.db import connect
+    from backend.storage.postgres import initialize
+    conn = connect(os.environ['DATABASE_URL'])
+    initialize(conn)
+    return conn
+
+
+def foreign_key_violations(conn):
+    return conn.execute("SELECT conname FROM pg_constraint WHERE contype='f' AND NOT convalidated "
+                        "AND connamespace=current_schema()::regnamespace").fetchall()
 
 
 def make_pdf(pages: list[str], rotate: int = 0) -> bytes:
@@ -82,7 +109,7 @@ def second_client(app, client):
     """Zweiter Nutzer (direkt in der DB angelegt) mit eigener Session."""
     from backend.db import connect
     from backend.security import hash_password, new_id, now_iso
-    conn = connect(app.state.settings.db_path)
+    conn = connect(app.state.settings.database_url)
     conn.execute("INSERT INTO users(id,email,password_hash,created_at) VALUES(?,?,?,?)",
                  (new_id(), "b@example.org", hash_password(PASSWORD), now_iso()))
     conn.close()

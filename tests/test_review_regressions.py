@@ -1,6 +1,6 @@
 """Regression scenarios from the full review; all documents are fictional."""
 import json
-import sqlite3
+import psycopg
 import sys
 import threading
 import uuid
@@ -37,9 +37,9 @@ def test_worker_recovers_transient_failure_and_health_reports_it(client, app, mo
     def transient(conn):
         if not failed.is_set():
             failed.set()
-            raise sqlite3.OperationalError('synthetic failure')
+            raise psycopg.OperationalError('synthetic failure')
         if not allow.is_set():
-            raise sqlite3.OperationalError('synthetic failure')
+            raise psycopg.OperationalError('synthetic failure')
         return original(conn)
     monkeypatch.setattr(worker, 'process_next', transient)
     worker.wake.set()
@@ -76,7 +76,7 @@ def test_worker_replays_job_when_failure_status_could_not_be_written(client, app
         def execute(self, sql, *args):
             if "SET status='failed'" in sql and faults['status'] == 0:
                 faults['status'] += 1
-                raise sqlite3.OperationalError('synthetic status write failure')
+                raise psycopg.OperationalError('synthetic status write failure')
             return self.real.execute(sql, *args)
     def ingest(*args, **kwargs):
         if faults['ingest'] == 0:
@@ -85,7 +85,7 @@ def test_worker_replays_job_when_failure_status_could_not_be_written(client, app
         return original_ingest(*args, **kwargs)
     worker = app.state.upload_worker
     worker.stop()
-    monkeypatch.setattr(upload_jobs, 'connect', lambda path: Connection(original_connect(path)))
+    monkeypatch.setattr(upload_jobs, 'connect', lambda path, **kwargs: Connection(original_connect(path, **kwargs)))
     monkeypatch.setattr(upload_jobs, 'ingest', ingest)
     worker.start()
     assert queue(client).status_code == 202
@@ -97,10 +97,10 @@ def test_worker_replays_job_when_failure_status_could_not_be_written(client, app
 def test_shared_capture_is_scoped_and_purged_source_cannot_resume(client, second_client, app):
     original = upload(client, make_pdf(['Erster fiktiver Brief.', 'Zweiter fiktiver Brief.'])).json()
     vid, did = original['version']['id'], original['document']['id']
-    c = connect(app.state.settings.db_path)
+    c = connect(app.state.settings.database_url)
     wid = c.execute('SELECT workspace_id FROM documents WHERE id=?',(did,)).fetchone()[0]
     member = c.execute("SELECT id FROM users WHERE email='b@example.org'").fetchone()[0]
-    c.execute("INSERT INTO workspace_members VALUES(?,?,'member','now')", (wid,member))
+    c.execute("INSERT INTO workspace_members(workspace_id,user_id,role,created_at) VALUES(?,?,'member','now')", (wid,member))
     headers = {'X-Workspace-ID':wid}
     capture = client.post('/api/versions/'+vid+'/scan-import', json={'groups':[{'pages':[1]},{'pages':[2]}],'excluded_pages':[]}).json()
     assert second_client.post(f"/api/scan-imports/{capture['id']}/items/{capture['items'][0]['id']}",
@@ -116,7 +116,7 @@ def test_shared_capture_is_scoped_and_purged_source_cannot_resume(client, second
 def test_unreviewed_jobs_survive_old_dismissals_and_history_limit(client, app):
     queue(client)
     job = finished(client)[0]
-    c = connect(app.state.settings.db_path)
+    c = connect(app.state.settings.database_url)
     row = c.execute('SELECT * FROM upload_jobs WHERE id=?', (job['id'],)).fetchone()
     c.execute("UPDATE upload_jobs SET dismissed_at='old' WHERE id=?", (job['id'],))
     for _ in range(110):
@@ -147,7 +147,7 @@ def test_suggestion_only_invalidated_by_own_source_change(client, app, monkeypat
     vid = original['version']['id']
     def generate(text):
         if change_source:
-            c = connect(app.state.settings.db_path)
+            c = connect(app.state.settings.database_url)
             c.execute("UPDATE chunks SET text='Geänderter fiktiver Text' WHERE version_id=?", (vid,))
             c.close()
         else:
@@ -167,30 +167,9 @@ def test_ocr_job_preserves_native_text_with_wrong_fake_ocr(client, app, fake_rag
     fake_rag._embed = lambda texts: [[1.0, 0.0] for _ in texts]
     assert client.post('/api/versions/' + vid + '/ocr', json={'request_id':str(uuid.uuid4())}).status_code == 202
     assert finished(client)[0]['status'] == 'done'
-    c = connect(app.state.settings.db_path)
+    c = connect(app.state.settings.database_url)
     text = ' '.join(r[0] for r in c.execute('SELECT text FROM chunks WHERE version_id=?', (vid,)))
     assert '123,45' in text and '12845' not in text
-    c.close()
-
-
-def test_v8_migration_scrubs_deleted_jobs_but_preserves_live_ones(client, app):
-    from backend.db import migrate
-    document = upload(client, make_pdf(['Fiktives erhaltenes Dokument.'])).json()
-    c = connect(app.state.settings.db_path)
-    row = c.execute('SELECT * FROM documents WHERE id=?', (document['document']['id'],)).fetchone()
-    for jid, saved, target, result in [('saved-deleted','now',None,None), ('failed-deleted',None,'deleted-id',None),
-                                       ('live',None,row['id'],None)]:
-        c.execute("INSERT INTO upload_jobs(id,workspace_id,user_id,filename,title,note,status,target_document_id,result_document_id,saved_at,created_at,updated_at) "
-                  "VALUES(?,?,?,'Originalname','Titel','Notiz','failed',?,?,?,'now','now')",
-                  (jid,row['workspace_id'],row['user_id'],target,result,saved))
-        c.execute("INSERT INTO inbox_receipts(workspace_id,sha256,filename,created_at,job_id) VALUES(?,?,'Originalname','now',?)",
-                  (row['workspace_id'],jid,jid))
-    c.execute('PRAGMA user_version=7')
-    migrate(c); migrate(c)
-    for jid in ['saved-deleted','failed-deleted']:
-        assert tuple(c.execute('SELECT filename,title,note FROM upload_jobs WHERE id=?',(jid,)).fetchone()) == ('Gelöschtes Dokument',None,None)
-        assert c.execute('SELECT filename FROM inbox_receipts WHERE job_id=?',(jid,)).fetchone()[0] == 'Gelöschtes Dokument'
-    assert c.execute("SELECT filename FROM upload_jobs WHERE id='live'").fetchone()[0] == 'Originalname'
     c.close()
 
 
@@ -210,7 +189,7 @@ def test_refresh_preserves_native_text_and_renews_scanned_text_layer(monkeypatch
     assert prepared.units[0][0].text == 'Neue Scanerkennung'
 
 
-@pytest.mark.parametrize('error', [IngestError(404, 'Kein Zugriff mehr.'), sqlite3.OperationalError('synthetic lock')])
+@pytest.mark.parametrize('error', [IngestError(404, 'Kein Zugriff mehr.'), psycopg.OperationalError('synthetic lock')])
 def test_progress_failure_preserves_cause(error):
     def fail(*args):
         raise error
@@ -288,14 +267,14 @@ def test_chunked_body_limit_without_content_length(client):
 def test_multipart_concurrency_limit_releases_slots(tmp_path):
     import asyncio
     from backend.security import GuardMiddleware
-    from backend.config import Settings
+    from backend.config import load_settings
     async def scenario():
         release = asyncio.Event()
         async def app(scope, receive, send):
             await release.wait()
             await send({'type': 'http.response.start', 'status': 200, 'headers': []})
             await send({'type': 'http.response.body', 'body': b''})
-        guard = GuardMiddleware(app, Settings(tmp_path))
+        guard = GuardMiddleware(app, load_settings(tmp_path))
         async def request():
             statuses = []
             async def receive(): return {'type':'http.request','body':b'','more_body':False}

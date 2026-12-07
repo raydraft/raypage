@@ -1,13 +1,10 @@
-import json
+from conftest import fresh_connection
 import os
-import sqlite3
 
 import httpx
 import pytest
 
 from backend import inference, rag
-from backend.config import Settings
-from backend.db import SCHEMA, connect, init_db
 
 
 @pytest.fixture(autouse=True)
@@ -122,8 +119,8 @@ def test_malformed_embeddings_rejected(monkeypatch,data):
 
 
 def archive():
-    db=sqlite3.connect(':memory:');db.row_factory=sqlite3.Row;db.executescript(SCHEMA)
-    db.execute("INSERT INTO users VALUES('u','u@example.org','h','t')")
+    db=fresh_connection()
+    db.execute("INSERT INTO users(id,email,password_hash,created_at) VALUES('u','u@example.org','h','t')")
     for w in ['own','other']:
         db.execute("INSERT INTO workspaces(id,name,created_at) VALUES(?,?,?)",(w,w,'t'))
         db.execute("INSERT INTO documents(id,user_id,title,created_at,workspace_id) VALUES(?,?,?,?,?)",(w,'u','Stromrechnung','t',w))
@@ -144,23 +141,6 @@ def test_embedding_switch_keeps_keyword_search_and_workspace_scope(monkeypatch):
     rows,_=rag._retrieve(db,'own','unrelatedword',False,[])
     assert {r['document_id'] for r in rows} == {'own'}
     assert db.execute("SELECT embedding_space FROM chunks WHERE id='other'").fetchone()[0] == 'old-space'
-    db.close()
-
-
-def test_legacy_migration_preserves_text_and_unknown_provenance(tmp_path):
-    settings=Settings(data_dir=tmp_path);init_db(settings)
-    db=connect(settings.db_path)
-    db.executescript('ALTER TABLE chunks DROP COLUMN embedding_space; PRAGMA user_version=5;')
-    db.execute("INSERT INTO users VALUES('u','u@example.org','h','t')")
-    db.execute("INSERT INTO documents(id,user_id,title,created_at) VALUES('d','u','Fiktiv','t')")
-    db.execute("INSERT INTO versions(id,document_id,number,filename,file_path,mime_type,sha256,page_count,created_at,index_status) VALUES('v','d',1,'x','/test','application/pdf','x',1,'t','ready')")
-    db.execute("INSERT INTO chunks(id,version_id,page,text,boxes,embedding) VALUES('c','v',1,'Fiktiver Originaltext','[]','[1,0]')")
-    db.close();init_db(settings);init_db(settings)
-    db=connect(settings.db_path)
-    assert db.execute('PRAGMA user_version').fetchone()[0] == 8
-    assert 'embedding_space' in {r['name'] for r in db.execute('PRAGMA table_info(chunks)')}
-    assert tuple(db.execute('SELECT text,embedding,embedding_space FROM chunks').fetchone()) == ('Fiktiver Originaltext','[1,0]',None)
-    assert db.execute('SELECT index_status FROM versions').fetchone()[0] == 'keyword_only'
     db.close()
 
 

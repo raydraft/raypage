@@ -9,7 +9,7 @@ cp .token.example .token
 cp .env.example .env
 ```
 
-Put your API key on a new line in `.token`, then run `docker compose up --build -d` and open http://localhost:8000. Existing installations with only `.token` continue to work. `.token`, `.env` and private archives are excluded from Git, Docker build inputs and source releases. On Linux, ensure the mounted key is readable by container UID 10001 without making it publicly readable.
+Put your API key on a new line in `.token`. Set a generated `POSTGRES_PASSWORD` in `.env` as described in the [quick start](../README.md#quick-start), then run `docker compose up --build -d` and open http://localhost:8000. Existing SQLite installations require the [database migration](DATABASE.md#migrate-an-existing-sqlite-archive). `.token`, `.env` and private archives are excluded from Git, Docker build inputs and source releases. On Linux, ensure the mounted key is readable by container UID 10001 without making it publicly readable.
 
 ## Ollama on your machine
 
@@ -19,10 +19,9 @@ Install [Ollama](https://docs.ollama.com/) and pull a chat model and an embeddin
 ollama pull qwen3:8b
 ollama pull bge-m3
 cp .env.ollama.example .env
-docker compose up --build -d
 ```
 
-Copying the example replaces any existing `.env`; keep a private copy if you already configured Raypage. The model names ([Qwen3 8B](https://ollama.com/library/qwen3:8b) and [BGE-M3](https://ollama.com/library/bge-m3)) are examples, not hardware or quality guarantees. The example disables optional thinking for Qwen with `AI_REASONING_EFFORT=none` to reserve output tokens for JSON. If you choose a different model, check which reasoning settings it supports. Models require disk space and sufficient RAM; smaller chat models may not reliably follow the required JSON and citation format. Select installed models suited to your hardware and documents. Configure sufficient context for retrieved excerpts and chat history; around 16,000 tokens is a useful starting point if supported by your model and memory budget. A small context can truncate evidence. Ollama context size is configured on the server or through a Modelfile, not through the OpenAI-compatible request.
+Copying the example replaces any existing `.env`; keep a private copy if you already configured Raypage. Set a generated `POSTGRES_PASSWORD` in `.env` using the [quick start](../README.md#quick-start), then run `docker compose up --build -d`. The model names ([Qwen3 8B](https://ollama.com/library/qwen3:8b) and [BGE-M3](https://ollama.com/library/bge-m3)) are examples, not hardware or quality guarantees. The example disables optional thinking for Qwen with `AI_REASONING_EFFORT=none` to reserve output tokens for JSON. If you choose a different model, check which reasoning settings it supports. Models require disk space and sufficient RAM; smaller chat models may not reliably follow the required JSON and citation format. Select installed models suited to your hardware and documents. Configure sufficient context for retrieved excerpts and chat history; around 16,000 tokens is a useful starting point if supported by your model and memory budget. A small context can truncate evidence. Ollama context size is configured on the server or through a Modelfile, not through the OpenAI-compatible request.
 
 The example uses `http://host.docker.internal:11434/v1` from Docker. Compose adds that hostname on Linux too. Ollama must listen on an interface reachable from the container; on Linux a service bound only to host loopback is not reachable over the Docker bridge. Configure `OLLAMA_HOST` for the reachable interface and restrict access with your firewall. Do not expose an unauthenticated model server publicly. For native Raypage execution, use `http://localhost:11434/v1`.
 
@@ -30,7 +29,7 @@ No API key is required for a normal local Ollama server. Compose mounts the comm
 
 ## LM Studio or another compatible service
 
-Start the model server, load models supporting chat and embeddings, and use their exact identifiers:
+Complete the [database setup](DATABASE.md#start-a-new-archive), start the model server, load models supporting chat and embeddings, and add their exact identifiers to your private `.env`:
 
 ```dotenv
 AI_PROVIDER=lmstudio

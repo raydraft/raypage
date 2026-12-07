@@ -21,7 +21,7 @@ def register_routes(app):
         except Exception:
             pass
         worker = app.state.upload_worker
-        healthy = bool(worker.thread and worker.thread.is_alive() and worker.ready.is_set())
+        healthy = bool(app.state.database_lease.healthy and worker.thread and worker.thread.is_alive() and worker.ready.is_set())
         return JSONResponse({"ok": healthy, "worker_ready": healthy, "version": __version__, **status,
                              **({} if healthy else {"detail": "Die Hintergrundverarbeitung ist noch nicht bereit oder wird nach einem Fehler neu gestartet."})},
                             status_code=200 if healthy else 503)

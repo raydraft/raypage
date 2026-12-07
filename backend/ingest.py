@@ -6,12 +6,16 @@ import importlib
 import json
 import os
 import re
-import sqlite3
 import unicodedata
+
+from .storage.transactions import COMMIT_FAILURES, commit_files
+from .storage.postgres import validate_text
+from .storage.lease import LeaseLost
 
 from . import extraction
 from .document_lifecycle import capture_pending, bump_revision
 from .config import Settings
+from .db import INTEGRITY_ERRORS, DATABASE_ERRORS
 from .security import new_id, now_iso
 
 
@@ -88,12 +92,13 @@ def _is_member(conn, workspace_id: str, user_id: str) -> bool:
                         (workspace_id, user_id)).fetchone() is not None
 
 
-def ingest(conn: sqlite3.Connection, settings: Settings, workspace_id: str, user_id: str, filename: str,
+def ingest(conn, settings: Settings, workspace_id: str, user_id: str, filename: str,
            data: bytes, title: str | None = None, document_id: str | None = None, note: str | None = None,
            demo_key: str | None = None, progress=None, job_id: str | None = None) -> dict:
     """Speichert in `workspace_id`; `user_id` ist nur der Ersteller und muss Mitglied sein."""
     filename = clean_filename(filename)
     note = (note or "").strip()[:500] or None
+    validate_text((filename, title, note))
     sha = hashlib.sha256(data).hexdigest()
 
     if not _is_member(conn, workspace_id, user_id):
@@ -132,7 +137,7 @@ def ingest(conn: sqlite3.Connection, settings: Settings, workspace_id: str, user
             _write(orig_path, data)
             written.append(orig_path)
 
-        conn.execute("BEGIN IMMEDIATE")
+        conn.begin_write()
         try:
             created = now_iso()
             # Mitgliedschaft (und Dokumentzugehörigkeit) unter Schreibsperre erneut prüfen: ein lange
@@ -176,15 +181,20 @@ def ingest(conn: sqlite3.Connection, settings: Settings, workspace_id: str, user
                 if updated.rowcount != 1:
                     raise IngestError(409, "Der Upload wurde bereits verarbeitet.")
             bump_revision(conn, workspace_id)
-            conn.execute("COMMIT")
+            commit_files(conn)
         except BaseException:
             if conn.in_transaction:
                 conn.execute("ROLLBACK")
             raise
+    except COMMIT_FAILURES:
+        raise
+    except LeaseLost:
+        _cleanup(written)
+        raise
     except IngestError:
         _cleanup(written)
         raise
-    except sqlite3.IntegrityError:
+    except INTEGRITY_ERRORS:
         _cleanup(written)
         raise IngestError(409, "Konflikt beim Speichern. Bitte erneut versuchen.")
     except Exception:
@@ -195,7 +205,7 @@ def ingest(conn: sqlite3.Connection, settings: Settings, workspace_id: str, user
         progress("indexing", prep.page_count, prep.page_count)
     try:
         warning = _index(conn, version_id)
-    except sqlite3.Error:
+    except DATABASE_ERRORS:
         warning = None  # Dokument wurde währenddessen gelöscht; unten als 409 gemeldet
     if conn.execute("SELECT 1 FROM documents d JOIN versions v ON v.document_id=d.id WHERE v.id=? AND "
                     "d.workspace_id=? AND d.deleted_at IS NULL AND d.purge_pending=0",
