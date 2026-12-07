@@ -149,3 +149,5 @@ frontend/src/i18n.ts
 frontend/src/locales/en.json
 frontend/src/locales/messages.en.json
 frontend/e2e/language.spec.ts
+frontend/src/account-menu.tsx
+frontend/e2e/account-menu.spec.ts

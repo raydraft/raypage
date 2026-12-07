@@ -41,6 +41,8 @@ You need Docker with Compose and a chat model plus an embedding model. Use [Hetz
 
 The first account is created through the browser; there is no default password. Complete setup before making the instance accessible to anyone else. Later accounts require a workspace invitation. The default configuration binds only to localhost.
 
+Choose **Deutsch** or **English** on the sign-in screen or through the user icon at the top right. The choice is remembered in this browser when local storage is available. Clicking the user icon opens the account menu; signing out requires confirmation.
+
 To stop: `docker compose down`. To start again: `docker compose up -d`. The `archive` volume holds your documents and database. **Do not use `down -v` unless you intend to delete that archive.**
 
 Copy [.env.example](.env.example) to `.env` to override the port, model names, or API endpoint. Available models depend on your provider account; configure an enabled model if the defaults are unavailable. A missing or rejected token does not erase documents, but AI answers require a working API connection.

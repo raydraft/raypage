@@ -110,6 +110,7 @@ frontend/src/locales/**
 !docs/images/raypage.png
 !frontend/.npmrc
 !frontend/.nvmrc
+!frontend/e2e/account-menu.spec.ts
 !frontend/e2e/archive.spec.ts
 !frontend/e2e/chats.spec.ts
 !frontend/e2e/inbox.spec.ts
@@ -126,6 +127,7 @@ frontend/src/locales/**
 !frontend/package-lock.json
 !frontend/package.json
 !frontend/playwright.config.ts
+!frontend/src/account-menu.tsx
 !frontend/src/api.ts
 !frontend/src/auth.tsx
 !frontend/src/conversations.tsx

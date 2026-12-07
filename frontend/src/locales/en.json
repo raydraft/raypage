@@ -376,5 +376,11 @@
   "{0} mögliche Leerseiten": "{0} potentially blank pages",
   "{0} Trennblatt": "{0} separator sheet",
   "{0} Trennblätter": "{0} separator sheets",
-  "„{0}“": "“{0}”"
+  "„{0}“": "“{0}”",
+  "Sprache": "Language",
+  "Benutzermenü": "User menu",
+  "Benutzerkonto": "Account",
+  "Abmelden?": "Sign out?",
+  "Nicht gespeicherte Eingaben und temporäre Chats gehen beim Abmelden verloren.": "Signing out discards unsaved inputs and temporary chats.",
+  "Laufende Übertragungen werden abgebrochen. Bereits übertragene Dateien werden im Hintergrund weiterverarbeitet.": "Uploads still in progress will be cancelled. Files already uploaded will continue processing in the background."
 }

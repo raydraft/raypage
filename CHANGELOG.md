@@ -4,6 +4,7 @@
 
 ### Added
 
+- Account menu with German/English language selection and an explicit sign-out confirmation. Language can also be selected before signing in; failed sign-out requests keep the confirmation open for retry.
 - German and English interface translations, including dialogs, accessibility labels, dates, usage counters and known status/error messages. Original document and chat content is preserved.
 - Unified incoming jobs panel with folder status, visible errors, import origin, review counts and compact folder settings.
 

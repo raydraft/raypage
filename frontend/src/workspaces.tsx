@@ -1,3 +1,4 @@
+import { AccountMenu, LanguageSelect, LogoutConfirmation } from "./account-menu";
 import { locale, systemText, t } from "./i18n";
 import React, { useEffect, useRef, useState } from "react";
 import { Check, Copy, Plus, Settings2, Users, X } from "lucide-react";
@@ -156,9 +157,7 @@ export function WorkspaceShell({ user, initialWorkspace, onLogout, children }: {
         <p>{systemText(error) || t("Du bist noch in keinem Workspace.")}</p>
         {error && <button className="secondary" onClick={() => { setError(""); refresh().catch(e => setError(errorText(e))); }}>{t("Erneut versuchen")}</button>}
         <button className="primary" onClick={() => setManage(true)}>{t("Workspace anlegen")}</button>
-        <button className="text-button" onClick={async () => {
-          try { await api("/auth/logout", { method: "POST" }); onLogout(); } catch (e) { setError(errorText(e)); }
-        }}>{t("Abmelden")}</button>
+        <AccountMenu user={user} onLogout={onLogout} />
       </>}
     </div>}
     {manage && <WorkspaceDialog key={`manage:${workspace?.id || "new"}`} workspace={workspace}
@@ -177,6 +176,7 @@ export function Invitation({ token, user, onAccepted, onCancel, onLogout, login 
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [showLogin, setShowLogin] = useState(false);
+  const [confirmLogout, setConfirmLogout] = useState(false);
   useEffect(() => {
     const controller = new AbortController();
     api<typeof invite>("/invites/inspect", { method: "POST", body: JSON.stringify({ token }), signal: controller.signal })
@@ -186,15 +186,15 @@ export function Invitation({ token, user, onAccepted, onCancel, onLogout, login 
   if (showLogin && !user) return <><div className="invite-login-banner">{t("Melde dich für die Einladung an {0} an.", { 0: invite?.email || "" })} <button className="text-button" onClick={() => setShowLogin(false)}>{t("Zur Einladung")}</button></div>{login}</>;
   const wrongAccount = user && invite && user.email.toLowerCase() !== invite.email.toLowerCase();
   return <main className="invite-page"><section className="auth-card">
+    <LanguageSelect />
     <Users size={28} /><h1>{t("Einladung zum Workspace")}</h1>
     {invite ? <>
       <h2>{invite.workspace_name}</h2><p>{t("Für")} {invite.email}</p>
       <p className="workspace-help">{t("Du erhältst Zugriff auf die Dokumente und kannst neue Versionen hinzufügen. Deine persönlichen Workspaces bleiben getrennt.")}</p>
       {wrongAccount ? <>
         <p role="alert">{t("Du bist als {0} angemeldet. Melde dich mit der eingeladenen Adresse an.", { 0: user.email })}</p>
-        <button className="secondary" disabled={busy} onClick={async () => {
-          setBusy(true); try { await onLogout(); } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
-        }}>{t("Konto wechseln")}</button>
+        <button className="secondary" disabled={busy} onClick={() => setConfirmLogout(true)}>{t("Konto wechseln")}</button>
+        {confirmLogout && <LogoutConfirmation onLogout={onLogout} onClose={() => setConfirmLogout(false)} />}
       </> : <form onSubmit={async e => {
         e.preventDefault(); setBusy(true); setError("");
         try {

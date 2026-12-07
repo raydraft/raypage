@@ -46,6 +46,14 @@ Der vorhandene Hetzner-Token wird serverseitig aus `.token` gelesen. Unterstütz
 
 ## Ausprobieren
 
+### Sprache und Benutzerkonto
+
+Über das Benutzericon oben rechts öffnest du das Benutzermenü. Dort findest du die Sprachwahl **Deutsch / English** und **Abmelden**. Die Sprache kannst du auch schon auf der Anmeldeseite auswählen. Sie wird in diesem Browser gespeichert, sofern dessen Einstellungen das erlauben. Die Auswahl gilt für die Oberfläche; Dokumentinhalte, Zitate und Chatantworten werden nicht übersetzt. Ein Sprachwechsel lässt offene Dialoge und Eingaben erhalten.
+
+**Abmelden** öffnet zuerst eine Bestätigung. **Abbrechen** lässt dich angemeldet. Beim bestätigten Abmelden gehen ungespeicherte Eingaben und temporäre Chats verloren; laufende Dateiübertragungen werden abgebrochen. Bereits übertragene Dateien werden im Hintergrund weiterverarbeitet. Falls die Abmeldung fehlschlägt, bleibt der Dialog mit einer Fehlermeldung geöffnet und du kannst es erneut versuchen.
+
+### Erste Dokumente
+
 1. Lade deine PDFs, JPGs oder PNGs über **Hochladen** hoch und schließe die Dokumenterfassung ab.
 2. Stelle im Chat eine Frage zu deinen Unterlagen.
 3. Klicke einen Quellenbeleg an. Rechts erscheint die Originalseite mit markierten Textstellen. Bei OCR wird gegebenenfalls ein größerer verwendeter Textblock markiert.

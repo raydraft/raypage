@@ -1,3 +1,4 @@
+import { LanguageSelect } from "./account-menu";
 import { systemText, t } from "./i18n";
 import React, { useState } from "react";
 
@@ -39,6 +40,7 @@ export function Auth({
     <div className="auth-page">
       <header>
         <Brand />
+        <LanguageSelect />
       </header>
       <main className="auth-main">
         <section className="auth-story">

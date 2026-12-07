@@ -64,3 +64,11 @@ Validation after the inbox changes: 290 backend tests passed in the full suite, 
 319 backend tests passed after adding optional temporary chats, confirmed deletion of all own saved conversations in the current workspace and per-answer token feedback. Tests cover no message/conversation writes in temporary mode, bounded follow-up context, unavailable source handling, access rechecks, strict confirmation and user/workspace isolation. Browser checks cover the default-enabled switch, temporary follow-ups, mode changes, reload, cancellation, deletion failures and clearing the active conversation.
 
 Token feedback is tested with complete, partial, missing and malformed provider counters, including no-chat requests and answers rejected by source validation. Browser checks cover formatting, missing usage and clearing stale counters. Shared-workspace tests explicitly cover owner/member access in both directions. No live model requests were needed for this change.
+
+## Interface languages and account menu
+
+German remains the default interface language; English is available through the account menu and before sign-in. Language changes retain drafts and open dialogs. Document content, filenames and model answers retain their original text. The preference is stored in the browser, with an in-memory fallback when storage is unavailable.
+
+Claude Fable 5.2 reviewed the translation change before the account menu was added. Its confirmed findings concerning composed warnings, filename preservation, workspace startup errors and missing inbox messages were corrected. Regression checks use fictional data. The review was performed by an AI model and is not an external security audit.
+
+Validation on 2026-12-07: frontend typecheck/build, 33 offline browser tests and 24 source-release tests passed; the paid inference test was skipped. Account tests cover confirmation, cancellation, keyboard focus, duplicate submission protection, retry after logout failure, empty workspaces and invitation account switching. Desktop and mobile menu layouts were inspected. Container deployment was not rechecked for this interface change.

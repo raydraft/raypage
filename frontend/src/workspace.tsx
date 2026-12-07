@@ -1,7 +1,8 @@
+import { AccountMenu } from "./account-menu";
 import { systemText, t } from "./i18n";
 import React, { useContext, useEffect, useRef, useState } from "react";
 
-import { ArrowUp, Check, ChevronRight, CircleHelp, File, Files, FolderOpen, Layers3, LoaderCircle, LockKeyhole, LogOut, MessageSquare, Plus, ShieldCheck, Upload, X, AlertCircle, Trash2, ListTodo } from "lucide-react";
+import { ArrowUp, Check, ChevronRight, CircleHelp, File, Files, FolderOpen, Layers3, LoaderCircle, LockKeyhole, MessageSquare, Plus, ShieldCheck, Upload, X, AlertCircle, Trash2, ListTodo } from "lucide-react";
 
 import { api, errorText, User, useWorkspaceApi, WorkspaceContext } from "./api";
 import { InboxSettings, InboxSummary, useInboxStatus } from "./inbox-settings";
@@ -236,14 +237,6 @@ export function Workspace({ user, onLogout, workspaceControls }: { user: User; o
       setError(errorText(e));
     }
   };
-  const logout = async () => {
-    try {
-      await api("/auth/logout", { method: "POST" });
-      onLogout();
-    } catch (e) {
-      setError(errorText(e));
-    }
-  };
   const refreshCapture = async () => {
     await refreshDocs();
     if (conversationId && !busy) setMessages(await api<Message[]>(`/conversations/${conversationId}/messages`));
@@ -297,15 +290,7 @@ export function Workspace({ user, onLogout, workspaceControls }: { user: User; o
             <Plus size={18} />
             <span>{t("Hochladen")}</span>
           </button>
-          <button
-            className="avatar"
-            title={t("Abmelden: {0}", { 0: user.email })}
-            aria-label={t("Abmelden")}
-            onClick={logout}
-          >
-            <span>{user.email[0].toUpperCase()}</span>
-            <LogOut size={15} />
-          </button>
+          <AccountMenu user={user} onLogout={onLogout} />
         </nav>
       </header>
       <div className="mobile-tabs">

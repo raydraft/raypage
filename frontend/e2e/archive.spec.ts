@@ -131,7 +131,9 @@ test("setup, real retrieval, sources, history, upload and persistent login", asy
   await page.getByRole("dialog").getByRole("button", { name: "Schließen", exact: true }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page.locator(".scope-pill")).toHaveText("4 Dokumente");
+  await page.getByRole("button", { name: "Benutzermenü", exact: true }).click();
   await page.getByRole("button", { name: "Abmelden", exact: true }).click();
+  await page.getByRole("dialog", { name: "Abmelden?", exact: true }).getByRole("button", { name: "Abmelden", exact: true }).click();
   await expect(
     page.getByRole("heading", { name: "Willkommen zurück." }),
   ).toBeVisible();

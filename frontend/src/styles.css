@@ -456,6 +456,31 @@ textarea::placeholder {
 .avatar:hover svg {
   display: block;
 }
+.account-menu { position: relative; flex-shrink: 0; }
+.account-popover {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  z-index: 40;
+  width: min(280px, calc(100vw - 32px));
+  padding: 18px;
+  border: 1px solid #d4d8df;
+  border-radius: 9px;
+  background: #fff;
+  box-shadow: 0 8px 28px #141b3026;
+  text-align: left;
+}
+.account-email { display: block; overflow-wrap: anywhere; font-size: .85rem; margin-bottom: 18px; }
+.language-select { display: flex; flex-direction: row; align-items: center; gap: 12px; font-size: .85rem; }
+.language-select select { min-width: 108px; padding: 7px 10px; border: 1px solid #d4d8df; border-radius: 5px; background: #fff; color: #292e37; font: inherit; }
+.account-popover .language-select { justify-content: space-between; }
+.account-logout { display: flex; align-items: center; justify-content: flex-start; gap: 9px; width: 100%; margin-top: 16px; padding: 12px 8px; border: 0; border-top: 1px solid #e6e8ed; background: transparent; color: #404855; font-size: .875rem; }
+.account-logout:hover { background: #f4f6fa; }
+.boot > .account-menu { position: absolute; top: 24px; right: 24px; }
+.invite-page .language-select { justify-content: flex-end; margin-bottom: 20px; }
+@media (max-width: 540px) {
+  .auth-page header { gap: 12px; flex-wrap: wrap; }
+}
 .workspace {
   display: grid;
   grid-template-columns: minmax(380px, 46fr) minmax(0, 54fr);
