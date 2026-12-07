@@ -52,7 +52,7 @@ backend/scan_capture.py
 backend/scan_import.py
 backend/scan_protocol.py
 backend/security.py
-backend/source_release.py
+scripts/release_manifest.py
 backend/title_suggestions.py
 backend/upload_jobs.py
 compose.yaml
@@ -102,7 +102,6 @@ pyproject.toml
 release-files.txt
 scripts/__init__.py
 scripts/backup.py
-scripts/build_release.py
 scripts/check_provider.py
 scripts/check_release.py
 scripts/diagnose_retrieval.py

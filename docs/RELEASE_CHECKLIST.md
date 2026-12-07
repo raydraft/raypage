@@ -16,12 +16,12 @@ The source ZIP was extracted into a clean directory; its full backend suite and 
 
 ## Local release gates
 
-- [x] Backend tests, including workspace isolation, boundaries of the source download and backup/restore.
+- [x] Backend tests, including workspace isolation, build-context boundaries and backup/restore.
 - [x] Frontend typecheck/build and offline browser tests.
 - [x] Dependency audits against the actual lockfiles; no known findings left unresolved.
 - [x] License texts, dependency notices and OCR model checksum checked.
 - [x] Source manifest validation and local documentation link check.
-- [x] Source ZIP extracted into a clean directory and built/tested there.
+- [x] Clean source snapshot built and tested separately.
 - [x] Docker smoke test without root privileges with a separate empty archive.
 - [x] Backup/restore rehearsal on fictional data.
 - [x] Desktop/mobile view and public screenshot checked; no private data in assets.
@@ -37,7 +37,7 @@ Claude Fable 5.2 reviewed the runtime migration and found no confirmed release b
 - [ ] Select/create canonical repository and inspect staged source files.
 - [ ] Enable private vulnerability reporting, appropriate repository protections and dependency/secret alerts.
 - [ ] First GitHub CI and dependency workflows pass.
-- [ ] Create `v0.1.0` tag/release and attach source ZIP + checksum.
+- [ ] Create `v0.1.0` tag/release with the corresponding public source.
 
 This file records concrete verification. It does not claim that repository settings, hosted CI, publication, or an external security audit have happened.
 
@@ -71,4 +71,12 @@ German remains the default interface language; English is available through the 
 
 Claude Fable 5.2 reviewed the translation change before the account menu was added. Its confirmed findings concerning composed warnings, filename preservation, workspace startup errors and missing inbox messages were corrected. Regression checks use fictional data. The review was performed by an AI model and is not an external security audit.
 
-Validation on 2026-12-07: frontend typecheck/build, 33 offline browser tests and 24 source-release tests passed; the paid inference test was skipped. Account tests cover confirmation, cancellation, keyboard focus, duplicate submission protection, retry after logout failure, empty workspaces and invitation account switching. Desktop and mobile menu layouts were inspected. Container deployment was not rechecked for this interface change.
+Validation on 2026-12-07: frontend typecheck/build, 33 offline browser tests and 24 source-release tests passed; the paid inference test was skipped. Account tests cover confirmation, cancellation, keyboard focus, duplicate submission protection, retry after logout failure, empty workspaces and invitation account switching. Desktop and mobile menu layouts were inspected. The interface was subsequently deployed and health checked in the local Docker instance.
+
+## Source download removal
+
+The interface links to the public repository. The source download endpoint, ZIP generator, archive packaging and CI packaging step were removed. Build-input validation remains in `scripts/release_manifest.py` and is enforced by Docker's validation stage.
+
+Local validation on 2026-12-07: all 356 backend tests and all 33 offline browser tests passed after the final review follow-up; the paid inference test was skipped. The Docker build and release checks on a clean source snapshot passed. A disposable container with fictional data passed setup, upload and original-file access; `/api/source` returned 404. Inspection confirmed that the runtime image contains no source archive, ZIP generator or old source module. No private document content was used for these checks.
+
+Claude Fable 5.2 reviewed the source download removal together with the account menu, logout confirmation and language switch and found no blocker in the supplied sources. Its possible double-Escape issue could not be reproduced in the supported Chromium browser; the busy logout regression now presses Escape twice before checking failure and retry. Repository and license links were also added to invitation and empty-workspace views following the review. The review was performed by an AI model and is not an external security audit.

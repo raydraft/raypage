@@ -16,10 +16,10 @@ COPY pyproject.toml uv.lock ./
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev --no-install-project --python /usr/local/bin/python
 
-FROM python:3.14.10-slim-trixie AS source-build
+FROM python:3.14.10-slim-trixie AS build-check
 WORKDIR /source
 COPY . .
-RUN python scripts/check_release.py --build-context && python scripts/build_release.py --output /release
+RUN python scripts/check_release.py --build-context
 
 FROM python:3.14.10-slim-trixie AS runtime
 # OpenCV and ONNX Runtime are used by local OCR, including on Apple Silicon.
@@ -46,9 +46,8 @@ COPY backend ./backend
 COPY scripts ./scripts
 COPY assets/raypage-trennblatt.pdf ./assets/raypage-trennblatt.pdf
 COPY assets/ocr ./assets/ocr
-COPY LICENSE THIRD_PARTY_NOTICES.md ./
+COPY --from=build-check /source/LICENSE /source/THIRD_PARTY_NOTICES.md ./
 COPY LICENSES ./LICENSES
-COPY --from=source-build /release /app/release
 USER raypage
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \

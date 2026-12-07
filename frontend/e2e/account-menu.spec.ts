@@ -72,6 +72,8 @@ test("failed logout keeps the session and confirmation open, with safe retry", a
   await expect(confirm).toBeDisabled();
   await page.keyboard.press("Escape");
   await expect(dialog).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeVisible();
   await confirm.evaluate(element => (element as HTMLButtonElement).click());
   expect(calls).toBe(1);
   release();
@@ -90,6 +92,7 @@ test("empty workspaces and invitation account switching also require logout conf
   await page.route("**/api/workspaces", route => route.fulfill({ json: [] }));
   await page.goto("/");
   await expect(page.getByText("Du bist noch in keinem Workspace.")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Quellcode", exact: true })).toHaveAttribute("href", "https://github.com/raydraft/raypage");
   await page.getByRole("button", { name: "Benutzermenü" }).click();
   await page.getByRole("button", { name: "Abmelden", exact: true }).click();
   await page.getByRole("dialog", { name: "Abmelden?", exact: true }).getByRole("button", { name: "Abbrechen" }).click();
@@ -98,6 +101,7 @@ test("empty workspaces and invitation account switching also require logout conf
     workspace_name: "Fiktive Einladung", email: "guest@example.test", expires_at: "2027-01-01",
   } }));
   await page.goto("/#invite=fictional-token");
+  await expect(page.getByRole("link", { name: "Quellcode", exact: true })).toHaveAttribute("href", "https://github.com/raydraft/raypage");
   await page.getByRole("button", { name: "Konto wechseln" }).click();
   const dialog = page.getByRole("dialog", { name: "Abmelden?", exact: true });
   await expect(dialog).toBeVisible();

@@ -1,11 +1,10 @@
-"""Health, licensing and public source offer."""
+"""Health, licensing and scan separator."""
 from __future__ import annotations
 import importlib
-from fastapi import Depends, Response
+from fastapi import Depends
 from fastapi.responses import FileResponse, JSONResponse
 from ..config import REPO_ROOT
 from .. import __version__
-from ..source_release import source_zip
 from .dependencies import NO_STORE, get_user
 
 
@@ -30,17 +29,6 @@ def register_routes(app):
     @app.get("/api/license")
     def license_text():
         return FileResponse(REPO_ROOT / "LICENSE", media_type="text/plain")
-
-    @app.get("/api/source")
-    def source_offer():
-        name = f"raypage-{__version__}-source.zip"
-        built = REPO_ROOT / "release" / name
-        if built.is_file():
-            return FileResponse(built, media_type="application/zip", filename=name)
-        # Local development has no image build. Only explicitly listed source
-        # files may be offered, never the private working directory as a whole.
-        return Response(source_zip(REPO_ROOT), media_type="application/zip",
-                        headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
     @app.get("/api/scan/separator")
     def scan_separator(user=Depends(get_user)):

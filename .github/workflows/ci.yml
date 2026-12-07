@@ -43,8 +43,6 @@ jobs:
         working-directory: frontend
       - run: npm run test:e2e
         working-directory: frontend
-      - name: Build source offer
-        run: uv run --frozen python scripts/build_release.py
       - name: Docker build
         run: docker build -t raypage:ci .
       - name: Validate Compose examples

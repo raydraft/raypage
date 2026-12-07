@@ -26,7 +26,7 @@ export function ReleaseLinks() {
   return <span className="release-links">
     <span>v{appVersion}</span>
     <a href="/api/license" target="_blank" rel="noreferrer">AGPL-3.0</a>
-    <a href="/api/source" download>{t("Quellcode")}</a>
+    <a href="https://github.com/raydraft/raypage" target="_blank" rel="noopener noreferrer">{t("Quellcode")}</a>
   </span>;
 }
 export function Modal({

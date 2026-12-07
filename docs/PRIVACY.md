@@ -29,7 +29,7 @@ A workspace is an authorization boundary enforced by the application. It is not 
 - Backups are not rewritten when something is deleted. Set an appropriate retention period and delete expired backups separately.
 - Removing a workspace member revokes access but does not erase their previously contributed documents or stored conversations.
 
-The application includes no external analytics, advertising or fonts. The browser does not send requests directly to the inference provider. Network requests during installation/build download software dependencies. Runtime OCR models come with the application or its installed packages. The source code download contains only files in `release-files.txt`, never user data.
+The application includes no external analytics, advertising or fonts. The browser does not send requests directly to the inference provider. Network requests during installation/build download software dependencies. Runtime OCR models come with the application or its installed packages. The source code link opens the public GitHub repository in a new tab; it does not transmit documents or archive data.
 
 ## Temporary chats
 

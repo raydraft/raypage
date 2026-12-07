@@ -18,7 +18,7 @@ Provide the affected version, a fictional reproducer, expected/actual access, an
 - Workspace checks on the server, private chat ownership, and repeated authorization checks around long operations.
 - Host validation against DNS rebinding, origin checks for unsafe methods, request/upload limits, local login/invitation attempt limits, no-store API responses, and sanitized error messages.
 - The Docker container runs without root privileges. Its root filesystem cannot be modified, Linux capabilities are dropped, and `no-new-privileges` is enabled. The data volume is writable and temporary storage has a size limit.
-- Explicit manifest for public source files: the source download must never include `.token`, environment secrets, archives, or symlinked private files.
+- Explicit manifest for Docker build inputs: the build context must never include `.token`, environment secrets, archives, or symlinked private files.
 
 ## Remaining operator responsibilities and limitations
 

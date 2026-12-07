@@ -25,11 +25,13 @@
 - Reusable QR separators, review of blank pages in duplex scans, resumable capture of individual documents, and optional AI metadata suggestions.
 - Document versions, hybrid text/vector retrieval, source citations, highlighted original pages, and confirmed deletion.
 - Raypage branding: “Out of mind, within reach.” Existing Fundstelle separator sheets and sessions remain compatible.
-- AGPL-3.0 licensing, bundled dependency notices, version display, and a source download in the app.
+- AGPL-3.0 licensing, bundled dependency notices, version display, and a link to the public source repository.
 - Offline backup/restore with integrity checks and restoration into a new archive.
 - CI, dependency checks, contributor/security documentation, and an explicit manifest for source releases.
 
 ### Fixed for release
+
+- Source code links on the sign-in page and in the app footer open the public GitHub repository in a new tab. Removed the source download endpoint, ZIP generator and source archive packaging in Docker and CI.
 
 - Recover background processing after transient failures and expose worker readiness in health checks.
 - Reject chat answers when uploads change their archive snapshot; retain access to unreviewed imports.

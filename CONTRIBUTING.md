@@ -19,7 +19,7 @@ Please open a focused issue or pull request. English or German is welcome. Descr
 - Keep jobs resumable and capture operations idempotent. Do not silently drop original pages.
 - Do not change the separator QR payload during branding changes. The legacy PDF fixture pins the printed protocol.
 - Do not log request bodies, passwords, tokens, document text, or raw provider errors.
-- Preserve frontend, Python, and container license notices and the route for downloading source code.
+- Preserve frontend, Python, and container license notices and the link to the public source repository.
 
 ## Optional test with the live provider
 

@@ -478,6 +478,7 @@ textarea::placeholder {
 .account-logout:hover { background: #f4f6fa; }
 .boot > .account-menu { position: absolute; top: 24px; right: 24px; }
 .invite-page .language-select { justify-content: flex-end; margin-bottom: 20px; }
+.invite-page .auth-card > footer { margin-top: 24px; }
 @media (max-width: 540px) {
   .auth-page header { gap: 12px; flex-wrap: wrap; }
 }

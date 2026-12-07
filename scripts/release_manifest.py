@@ -1,16 +1,11 @@
-"""Build the public source offer from an explicit, reviewed file manifest.
+"""Validate public build inputs against an explicit, reviewed file manifest.
 
 Never walk the working directory: it may also contain credentials and archives.
 Only regular files are accepted, including when a parent is a symlink.
 """
 from __future__ import annotations
 
-import io
 from pathlib import Path, PurePosixPath
-import stat
-import zipfile
-
-from . import __version__
 
 
 def release_files(root: Path) -> list[str]:
@@ -41,19 +36,6 @@ def release_files(root: Path) -> list[str]:
         if not candidate.is_file() or not candidate.resolve().is_relative_to(root):
             raise ValueError(f"Missing or non-regular release file: {name}")
     return sorted(names)
-
-
-def source_zip(root: Path) -> bytes:
-    output = io.BytesIO()
-    with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED) as archive:
-        for name in release_files(root):
-            info = zipfile.ZipInfo(f"raypage-{__version__}/{name}", date_time=(1980, 1, 1, 0, 0, 0))
-            mode = 0o755 if name.endswith(".sh") else 0o644
-            info.create_system = 3
-            info.external_attr = (stat.S_IFREG | mode) << 16
-            info.compress_type = zipfile.ZIP_DEFLATED
-            archive.writestr(info, (root / name).read_bytes())
-    return output.getvalue()
 
 
 def dockerignore_text(root: Path) -> str:

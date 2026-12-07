@@ -13,7 +13,7 @@ import tomllib
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from backend import __version__
-from backend.source_release import dockerignore_text, release_files
+from scripts.release_manifest import dockerignore_text, release_files
 
 
 def check_runtimes(root: Path, py: dict, js: dict):

@@ -4,6 +4,11 @@ import fs from "node:fs/promises";
 
 test("fictional showcase renders a source and keeps source/license links accessible", async ({ page }) => {
   test.skip(process.env.RAYPAGE_LIVE_TEST === "1", "Offline illustration, simulated inference.");
+  await page.goto("/");
+  const sourceLink = page.getByRole("link", { name: "Quellcode", exact: true });
+  await expect(sourceLink).toHaveAttribute("href", "https://github.com/raydraft/raypage");
+  await expect(sourceLink).toHaveAttribute("target", "_blank");
+  await expect(sourceLink).not.toHaveAttribute("download");
   execFileSync("../.venv/bin/python", ["../scripts/generate_demo.py", "../.work/showcase-fixtures"]);
   const status = await (await page.request.get("/api/auth/status")).json();
   await page.request.post(`/api/auth/${status.setup_required ? "setup" : "login"}`, {
@@ -42,6 +47,7 @@ test("fictional showcase renders a source and keeps source/license links accessi
   await page.locator(".source-card").first().click();
   await expect(page.locator(".pdf-highlight").first()).toBeVisible();
   await expect(page.getByRole("link", { name: "Quellcode", exact: true })).toBeVisible();
+  await expect(sourceLink).toHaveAttribute("href", "https://github.com/raydraft/raypage");
   await expect(page.getByRole("link", { name: "AGPL-3.0", exact: true })).toHaveAttribute("href", "/api/license");
   await page.waitForFunction(() => Array.from(document.querySelectorAll<HTMLImageElement>(".pdf-page img")).every(i => i.complete && i.naturalWidth > 0));
   await page.screenshot({ path: "../.work/raypage-showcase.png", fullPage: true });

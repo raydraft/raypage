@@ -5,6 +5,7 @@ import { Check, Copy, Plus, Settings2, Users, X } from "lucide-react";
 import { api, errorText, User, WorkspaceContext, WorkspaceInfo } from "./api";
 
 import { InboxSettings } from "./inbox-settings";
+import { ReleaseLinks } from "./ui";
 
 type Member = { id: string; email: string; role: string };
 type Invite = { id: string; email: string; expires_at: string };
@@ -159,6 +160,7 @@ export function WorkspaceShell({ user, initialWorkspace, onLogout, children }: {
         <button className="primary" onClick={() => setManage(true)}>{t("Workspace anlegen")}</button>
         <AccountMenu user={user} onLogout={onLogout} />
       </>}
+      <footer><ReleaseLinks /></footer>
     </div>}
     {manage && <WorkspaceDialog key={`manage:${workspace?.id || "new"}`} workspace={workspace}
       onClose={() => setManage(false)} onChanged={refresh} onCreated={created => {
@@ -212,5 +214,6 @@ export function Invitation({ token, user, onAccepted, onCancel, onLogout, login 
     </> : !error && <p role="status">{t("Einladung wird geprüft …")}</p>}
     {error && <div className="error-box" role="alert">{systemText(error)}</div>}
     <button className="text-button" disabled={busy} onClick={onCancel}>{t("Zurück zur App")}</button>
+    <footer><ReleaseLinks /></footer>
   </section></main>;
 }

@@ -1,5 +1,4 @@
 """Exercise a fresh disposable container. Refuses any already configured archive."""
-import io
 import json
 from pathlib import Path
 import sys
@@ -8,7 +7,6 @@ import urllib.error
 import urllib.request
 import http.cookiejar
 import http.client
-import zipfile
 
 
 def main():
@@ -32,9 +30,12 @@ def main():
     assert json.loads(request("/api/auth/status"))["setup_required"], "Use a fresh disposable archive"
     assert "Raypage" in request("/").decode()
     assert b"GNU AFFERO GENERAL PUBLIC LICENSE" in request("/api/license")
-    with zipfile.ZipFile(io.BytesIO(request("/api/source"))) as source:
-        assert any(n.endswith("/Dockerfile") for n in source.namelist())
-        assert not any(n.endswith("/.token") or "/data/" in n for n in source.namelist())
+    try:
+        request("/api/source")
+    except urllib.error.HTTPError as error:
+        assert error.code == 404
+    else:
+        raise AssertionError("Removed source download must return 404")
     request("/api/auth/setup", json.dumps({"email": "smoke@example.test", "password": "synthetic-smoke-password"}).encode(),
             {"Content-Type": "application/json"})
     workspaces = json.loads(request("/api/workspaces"))
@@ -48,7 +49,7 @@ def main():
     file_url = f'/api/versions/{uploaded["version"]["id"]}/file?workspace_id={workspaces[0]["id"]}'
     assert request(file_url).startswith(b"%PDF")
     assert len(json.loads(request("/api/documents", headers=headers))) == 1
-    print("Container smoke passed: source/license, fresh setup, persistent upload and original-file access")
+    print("Container smoke passed: license, removed source endpoint, fresh setup, persistent upload and original-file access")
 
 
 if __name__ == "__main__":
