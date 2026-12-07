@@ -1,3 +1,4 @@
+import { t, locale } from "./i18n";
 export type Version = {
   id: string;
   number: number;
@@ -36,7 +37,7 @@ export type Citation = {
 export type DocumentAction = "trash" | "restore" | "permanent";
 export const unavailable = (citation: Citation) => !!citation.source_status && citation.source_status !== "active";
 export const sourceStatusLabel = (citation: Citation) => citation.source_status === "trashed"
-  ? "Dokument im Papierkorb" : citation.source_status === "processing" ? "Dokument in Erfassung" : "Dokument gelöscht";
+  ? t("Dokument im Papierkorb") : citation.source_status === "processing" ? t("Dokument in Erfassung") : t("Dokument gelöscht");
 export type Message = {
   id: string;
   role: string;
@@ -61,7 +62,7 @@ export type Page = {
 export type Health = { token_configured: boolean; configured: boolean; provider: string; chat_model: string; embedding_model: string };
 
 export const dateLabel = (value: string) =>
-  new Date(value).toLocaleDateString("de-DE", {
+  new Date(value).toLocaleDateString(locale(), {
     day: "2-digit",
     month: "short",
     year: "numeric",

@@ -1,3 +1,4 @@
+import { locale, systemText, t } from "./i18n";
 import React, { useEffect, useRef, useState } from "react";
 import { Check, Copy, Plus, Settings2, Users, X } from "lucide-react";
 import { api, errorText, User, WorkspaceContext, WorkspaceInfo } from "./api";
@@ -48,26 +49,26 @@ function WorkspaceDialog({ workspace, onClose, onCreated, onChanged }: {
   return <dialog ref={ref} className="modal workspace-dialog"
     onCancel={e => { e.preventDefault(); if (!busy) onClose(); }}>
     <div className="modal-header">
-      <div><h2>Workspaces verwalten</h2><p>Getrennte Archive, gemeinsam genutzte Dokumente.</p></div>
-      <button className="icon-button" aria-label="Schließen" disabled={busy} onClick={onClose}><X size={20} /></button>
+      <div><h2>{t("Workspaces verwalten")}</h2><p>{t("Getrennte Archive, gemeinsam genutzte Dokumente.")}</p></div>
+      <button className="icon-button" aria-label={t("Schließen")} disabled={busy} onClick={onClose}><X size={20} /></button>
     </div>
     {workspace && <section className="workspace-section">
       <h3>{workspace.name}</h3>
-      <p className="workspace-help">Mitglieder teilen Dokumente und Versionen. Deine Chats bleiben privat.</p>
-      {loading ? <p role="status">Mitglieder werden geladen …</p> : <ul className="member-list">
+      <p className="workspace-help">{t("Mitglieder teilen Dokumente und Versionen. Deine Chats bleiben privat.")}</p>
+      {loading ? <p role="status">{t("Mitglieder werden geladen …")}</p> : <ul className="member-list">
         {members.map(m => <li key={m.id}>
-          <div><strong>{m.email}</strong><small>{m.role === "owner" ? "Eigentümer" : "Mitglied"}</small></div>
+          <div><strong>{m.email}</strong><small>{m.role === "owner" ? t("Eigentümer") : t("Mitglied")}</small></div>
           {workspace.role === "owner" && m.role !== "owner" &&
-            <button type="button" className="text-button" disabled={busy} onClick={() => setRemove(m)} aria-label={`${m.email} entfernen`}>Entfernen</button>}
+            <button type="button" className="text-button" disabled={busy} onClick={() => setRemove(m)} aria-label={t("{0} entfernen", { 0: m.email })}>{t("Entfernen")}</button>}
         </li>)}
       </ul>}
       {remove && <div className="member-confirm">
-        <p>{remove.email} verliert den Zugriff auf diesen Workspace. Die hochgeladenen Dokumente bleiben erhalten.</p>
-        <button className="secondary" disabled={busy} onClick={() => setRemove(null)}>Abbrechen</button>
+        <p>{t("{0} verliert den Zugriff auf diesen Workspace. Die hochgeladenen Dokumente bleiben erhalten.", { 0: remove.email })}</p>
+        <button className="secondary" disabled={busy} onClick={() => setRemove(null)}>{t("Abbrechen")}</button>
         <button className="primary" disabled={busy} onClick={() => run(async () => {
           await api(`${base}/members/${remove.id}`, { method: "DELETE" });
           setRemove(null); await refresh(); await onChanged();
-        })}>Mitglied entfernen</button>
+        })}>{t("Mitglied entfernen")}</button>
       </div>}
       {workspace.role === "owner" && <>
         <form className="workspace-form" onSubmit={e => { e.preventDefault(); run(async () => {
@@ -77,44 +78,44 @@ function WorkspaceDialog({ workspace, onClose, onCreated, onChanged }: {
           setDelivery(invite.email_delivery === "sent" ? "Der Mailserver hat die Einladung angenommen." : invite.email_error || "");
           setEmail(""); await refresh();
         }); }}>
-          <label>E-Mail des neuen Mitglieds<input type="email" autoComplete="off" required maxLength={254}
-            value={email} onChange={e => setEmail(e.target.value)} disabled={busy} placeholder="name@firma.de" /></label>
+          <label>{t("E-Mail des neuen Mitglieds")}<input type="email" autoComplete="off" required maxLength={254}
+            value={email} onChange={e => setEmail(e.target.value)} disabled={busy} placeholder={t("name@firma.de")} /></label>
           {emailAvailable && <label className="mail-choice"><input type="checkbox" checked={sendEmail}
-            onChange={e => setSendEmail(e.target.checked)} disabled={busy} />Einladung per E-Mail senden</label>}
-          <button className="secondary" disabled={busy}><Plus size={16} />{sendEmail && emailAvailable ? "Einladung senden" : "Einladungslink erstellen"}</button>
+            onChange={e => setSendEmail(e.target.checked)} disabled={busy} />{t("Einladung per E-Mail senden")}</label>}
+          <button className="secondary" disabled={busy}><Plus size={16} />{sendEmail && emailAvailable ? t("Einladung senden") : t("Einladungslink erstellen")}</button>
         </form>
-        <p className="workspace-help">Gültig für 7 Tage und nur für diese E-Mail-Adresse. {emailAvailable ? "Du kannst die Einladung per E-Mail senden oder den Link selbst weitergeben." : "Mailversand ist nicht eingerichtet. Gib den Link selbst weiter."}</p>
-        {delivery && <p role="status">{delivery}</p>}
+        <p className="workspace-help">{t("Gültig für 7 Tage und nur für diese E-Mail-Adresse.")} {emailAvailable ? t("Du kannst die Einladung per E-Mail senden oder den Link selbst weitergeben.") : t("Mailversand ist nicht eingerichtet. Gib den Link selbst weiter.")}</p>
+        {delivery && <p role="status">{systemText(delivery)}</p>}
         {link && <div className="invite-link">
-          <label>Einladungslink<input readOnly value={link} onFocus={e => e.currentTarget.select()} /></label>
+          <label>{t("Einladungslink")}<input readOnly value={link} onFocus={e => e.currentTarget.select()} /></label>
           <button className="secondary" onClick={async () => {
             try { await navigator.clipboard.writeText(link); setCopied(true); }
             catch { setError("Bitte den Link im Feld markieren und kopieren."); }
-          }}>{copied ? <Check size={16} /> : <Copy size={16} />}{copied ? "Kopiert" : "Link kopieren"}</button>
+          }}>{copied ? <Check size={16} /> : <Copy size={16} />}{copied ? t("Kopiert") : t("Link kopieren")}</button>
         </div>}
-        {invites.length > 0 && <div className="pending-invites"><h4>Offene Einladungen</h4>
+        {invites.length > 0 && <div className="pending-invites"><h4>{t("Offene Einladungen")}</h4>
           <ul className="member-list">{invites.map(i => <li key={i.id}>
-            <div><strong>{i.email}</strong><small>Gültig bis {new Date(i.expires_at).toLocaleDateString("de-DE")}</small></div>
-            <button className="text-button" disabled={busy} aria-label={`Einladung für ${i.email} widerrufen`} onClick={() => run(async () => {
+            <div><strong>{i.email}</strong><small>{t("Gültig bis")} {new Date(i.expires_at).toLocaleDateString(locale())}</small></div>
+            <button className="text-button" disabled={busy} aria-label={t("Einladung für {0} widerrufen", { 0: i.email })} onClick={() => run(async () => {
               await api(`${base}/invites/${i.id}`, { method: "DELETE" }); setLink(""); await refresh();
-            })}>Widerrufen</button>
+            })}>{t("Widerrufen")}</button>
           </li>)}</ul>
         </div>}
       </>}
     </section>}
     {workspace?.role === "owner" && <InboxSettings key={workspace.id} workspaceId={workspace.id} />}
     <section className="workspace-section">
-      <h3>Neuen Workspace anlegen</h3>
+      <h3>{t("Neuen Workspace anlegen")}</h3>
       <form className="workspace-form" onSubmit={e => { e.preventDefault(); run(async () => {
         const created = await api<WorkspaceInfo>("/workspaces", { method: "POST", body: JSON.stringify({ name }) });
         onCreated(created);
       }); }}>
-        <label>Workspace-Name<input required maxLength={80} value={name} onChange={e => setName(e.target.value)}
-          disabled={busy} placeholder="Zum Beispiel: Familie oder Buchhaltung" /></label>
-        <button className="primary" disabled={busy || !name.trim()}><Plus size={16} />Workspace anlegen</button>
+        <label>{t("Workspace-Name")}<input required maxLength={80} value={name} onChange={e => setName(e.target.value)}
+          disabled={busy} placeholder={t("Zum Beispiel: Familie oder Buchhaltung")} /></label>
+        <button className="primary" disabled={busy || !name.trim()}><Plus size={16} />{t("Workspace anlegen")}</button>
       </form>
     </section>
-    {error && <div className="error-box" role="alert">{error}</div>}
+    {error && <div className="error-box" role="alert">{systemText(error)}</div>}
   </dialog>;
 }
 
@@ -140,24 +141,24 @@ export function WorkspaceShell({ user, initialWorkspace, onLogout, children }: {
   const workspace = workspaces.find(w => w.id === selected);
   const controls = <div className="workspace-controls">
     <label className="workspace-picker"><Users size={17} />
-      <select aria-label="Workspace wechseln" value={selected} onChange={e => setSelected(e.target.value)}>
+      <select aria-label={t("Workspace wechseln")} value={selected} onChange={e => setSelected(e.target.value)}>
         {workspaces.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}
       </select>
     </label>
-    <button className="icon-button" title="Workspaces verwalten" aria-label="Workspaces verwalten" onClick={() => setManage(true)}><Settings2 size={18} /></button>
+    <button className="icon-button" title={t("Workspaces verwalten")} aria-label={t("Workspaces verwalten")} onClick={() => setManage(true)}><Settings2 size={18} /></button>
   </div>;
   return <>
     {workspace ? <WorkspaceContext.Provider value={workspace} key={workspace.id}>
       {children(controls, workspace)}
     </WorkspaceContext.Provider> : <div className="boot">
       <h1>Raypage</h1>
-      {loading ? <p role="status">Workspaces werden geladen …</p> : <>
-        <p>{error || "Du bist noch in keinem Workspace."}</p>
-        {error && <button className="secondary" onClick={() => { setError(""); refresh().catch(e => setError(errorText(e))); }}>Erneut versuchen</button>}
-        <button className="primary" onClick={() => setManage(true)}>Workspace anlegen</button>
+      {loading ? <p role="status">{t("Workspaces werden geladen …")}</p> : <>
+        <p>{systemText(error) || t("Du bist noch in keinem Workspace.")}</p>
+        {error && <button className="secondary" onClick={() => { setError(""); refresh().catch(e => setError(errorText(e))); }}>{t("Erneut versuchen")}</button>}
+        <button className="primary" onClick={() => setManage(true)}>{t("Workspace anlegen")}</button>
         <button className="text-button" onClick={async () => {
           try { await api("/auth/logout", { method: "POST" }); onLogout(); } catch (e) { setError(errorText(e)); }
-        }}>Abmelden</button>
+        }}>{t("Abmelden")}</button>
       </>}
     </div>}
     {manage && <WorkspaceDialog key={`manage:${workspace?.id || "new"}`} workspace={workspace}
@@ -182,19 +183,18 @@ export function Invitation({ token, user, onAccepted, onCancel, onLogout, login 
       .then(setInvite).catch(e => { if (!controller.signal.aborted) setError(errorText(e)); });
     return () => controller.abort();
   }, [token]);
-  if (showLogin && !user) return <><div className="invite-login-banner">Melde dich für die Einladung an {invite?.email} an.
-    <button className="text-button" onClick={() => setShowLogin(false)}>Zur Einladung</button></div>{login}</>;
+  if (showLogin && !user) return <><div className="invite-login-banner">{t("Melde dich für die Einladung an {0} an.", { 0: invite?.email || "" })} <button className="text-button" onClick={() => setShowLogin(false)}>{t("Zur Einladung")}</button></div>{login}</>;
   const wrongAccount = user && invite && user.email.toLowerCase() !== invite.email.toLowerCase();
   return <main className="invite-page"><section className="auth-card">
-    <Users size={28} /><h1>Einladung zum Workspace</h1>
+    <Users size={28} /><h1>{t("Einladung zum Workspace")}</h1>
     {invite ? <>
-      <h2>{invite.workspace_name}</h2><p>Für {invite.email}</p>
-      <p className="workspace-help">Du erhältst Zugriff auf die Dokumente und kannst neue Versionen hinzufügen. Deine persönlichen Workspaces bleiben getrennt.</p>
+      <h2>{invite.workspace_name}</h2><p>{t("Für")} {invite.email}</p>
+      <p className="workspace-help">{t("Du erhältst Zugriff auf die Dokumente und kannst neue Versionen hinzufügen. Deine persönlichen Workspaces bleiben getrennt.")}</p>
       {wrongAccount ? <>
-        <p role="alert">Du bist als {user.email} angemeldet. Melde dich mit der eingeladenen Adresse an.</p>
+        <p role="alert">{t("Du bist als {0} angemeldet. Melde dich mit der eingeladenen Adresse an.", { 0: user.email })}</p>
         <button className="secondary" disabled={busy} onClick={async () => {
           setBusy(true); try { await onLogout(); } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
-        }}>Konto wechseln</button>
+        }}>{t("Konto wechseln")}</button>
       </> : <form onSubmit={async e => {
         e.preventDefault(); setBusy(true); setError("");
         try {
@@ -204,13 +204,13 @@ export function Invitation({ token, user, onAccepted, onCancel, onLogout, login 
           onAccepted(accepted.user, accepted.workspace_id);
         } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
       }}>
-        {!user && <label>Passwort für dein neues Konto<input type="password" autoComplete="new-password" required minLength={10} maxLength={256}
-          value={password} onChange={e => setPassword(e.target.value)} placeholder="Mindestens 10 Zeichen" /></label>}
-        <button className="primary full" disabled={busy}>{user ? "Workspace beitreten" : "Konto erstellen & beitreten"}</button>
+        {!user && <label>{t("Passwort für dein neues Konto")}<input type="password" autoComplete="new-password" required minLength={10} maxLength={256}
+          value={password} onChange={e => setPassword(e.target.value)} placeholder={t("Mindestens 10 Zeichen")} /></label>}
+        <button className="primary full" disabled={busy}>{user ? t("Workspace beitreten") : t("Konto erstellen & beitreten")}</button>
       </form>}
-      {!user && <button className="secondary full" onClick={() => { setError(""); setShowLogin(true); }}>Ich habe bereits ein Konto</button>}
-    </> : !error && <p role="status">Einladung wird geprüft …</p>}
-    {error && <div className="error-box" role="alert">{error}</div>}
-    <button className="text-button" disabled={busy} onClick={onCancel}>Zurück zur App</button>
+      {!user && <button className="secondary full" onClick={() => { setError(""); setShowLogin(true); }}>{t("Ich habe bereits ein Konto")}</button>}
+    </> : !error && <p role="status">{t("Einladung wird geprüft …")}</p>}
+    {error && <div className="error-box" role="alert">{systemText(error)}</div>}
+    <button className="text-button" disabled={busy} onClick={onCancel}>{t("Zurück zur App")}</button>
   </section></main>;
 }

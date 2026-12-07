@@ -145,3 +145,7 @@ docs/INBOX.md
 tests/test_chat_storage.py
 backend/archive_lock.py
 tests/test_review_regressions.py
+frontend/src/i18n.ts
+frontend/src/locales/en.json
+frontend/src/locales/messages.en.json
+frontend/e2e/language.spec.ts

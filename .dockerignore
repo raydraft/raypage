@@ -32,6 +32,8 @@ frontend/e2e/**
 frontend/src/**
 !tests/fixtures/
 tests/fixtures/**
+!frontend/src/locales/
+frontend/src/locales/**
 !.dockerignore
 !.editorconfig
 !.env.example
@@ -112,6 +114,7 @@ tests/fixtures/**
 !frontend/e2e/chats.spec.ts
 !frontend/e2e/inbox.spec.ts
 !frontend/e2e/jobs.spec.ts
+!frontend/e2e/language.spec.ts
 !frontend/e2e/provider-mail.spec.ts
 !frontend/e2e/scan.spec.ts
 !frontend/e2e/showcase.spec.ts
@@ -128,7 +131,10 @@ tests/fixtures/**
 !frontend/src/conversations.tsx
 !frontend/src/document-library.tsx
 !frontend/src/document-viewer.tsx
+!frontend/src/i18n.ts
 !frontend/src/inbox-settings.tsx
+!frontend/src/locales/en.json
+!frontend/src/locales/messages.en.json
 !frontend/src/main.tsx
 !frontend/src/models.ts
 !frontend/src/scan-review.tsx

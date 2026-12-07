@@ -44,5 +44,6 @@ The QR payload printed on separator sheets and session cookie keep their histori
 - `backend/inference.py`: provider configuration, credential boundaries and HTTP transport. `rag.py` handles retrieval and answer validation.
 - `backend/mailer.py`: optional SMTP invitation delivery.
 - `frontend/src/main.tsx`: application entry and session routing. `workspace.tsx` coordinates the active archive. Authentication, document viewer/library, upload dialog, conversations, shared UI and domain types have separate modules.
+- `frontend/src/i18n.ts` and `locales/`: German source labels, typed English translations and a separate catalog for known server messages. A browser-local language preference defaults to German and does not change workspace scope or remount the archive. Locale formatting applies to interface dates and token counters. Document metadata, OCR, quotes, user input and model answers are never passed through the translation catalog. Unknown server messages remain unchanged.
 
 Embedding identity includes endpoint, model and an optional operator-controlled revision. Legacy vectors without an identity and vectors from a previous model are excluded from semantic ranking. Stored text remains available to keyword retrieval.

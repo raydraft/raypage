@@ -1,3 +1,4 @@
+import { systemText, t } from "./i18n";
 import React, { useRef, useState } from "react";
 
 import { File, History, LockKeyhole, Printer, Upload, ExternalLink } from "lucide-react";
@@ -43,25 +44,17 @@ export function UploadDialog({
   };
   return (
     <Modal
-      title="Dokumente hinzufügen"
-      subtitle="Ein neuer Platz für deine Unterlagen."
+      title={t("Dokumente hinzufügen")}
+      subtitle={t("Ein neuer Platz für deine Unterlagen.")}
       onClose={onClose}
     >
       <form onSubmit={upload}>
         <div className="scan-preparation">
           <a href="/api/scan/separator" target="_blank" rel="noopener noreferrer">
-            <Printer size={18} />
-            Trennblatt öffnen & drucken
-            <ExternalLink size={14} />
+            <Printer size={18} /> {t("Trennblatt öffnen & drucken")} <ExternalLink size={14} />
           </a>
-          <p>
-            A4-PDF im neuen Tab öffnen und einseitig drucken. Für gemischte
-            Unterlagen beide Seiten scannen; leere Rückseiten bleiben vorerst erhalten.
-          </p>
-          <small>
-            Erkannte Trennblätter führen direkt zur vorgeschlagenen Aufteilung.
-            Einzelne Dokumente gehen direkt zur KI-Klassifizierung. Über „Eingang“ kannst du später fortsetzen.
-          </small>
+          <p> {t("A4-PDF im neuen Tab öffnen und einseitig drucken. Für gemischte Unterlagen beide Seiten scannen; leere Rückseiten bleiben vorerst erhalten.")} </p>
+          <small> {t("Erkannte Trennblätter führen direkt zur vorgeschlagenen Aufteilung. Einzelne Dokumente gehen direkt zur KI-Klassifizierung. Über „Eingang“ kannst du später fortsetzen.")} </small>
         </div>
         <div
           className="dropzone"
@@ -82,13 +75,11 @@ export function UploadDialog({
           </div>
           <strong>
             {files.length
-              ? `${files.length} Datei${files.length === 1 ? "" : "en"} ausgewählt`
-              : "Dateien hier ablegen"}
+              ? files.length === 1 ? t("Eine Datei ausgewählt") : t("{0} Dateien ausgewählt", { 0: files.length })
+              : t("Dateien hier ablegen")}
           </strong>
-          <span>oder vom Rechner auswählen</span>
-          <small>
-            PDF, JPG oder PNG · max. 25 MB je Datei · max. 100 Seiten
-          </small>
+          <span>{t("oder vom Rechner auswählen")}</span>
+          <small> {t("PDF, JPG oder PNG · max. 25 MB je Datei · max. 100 Seiten")} </small>
           <input
             ref={input}
             hidden
@@ -109,30 +100,26 @@ export function UploadDialog({
             ))}
           </div>
         )}
-        <label>
-          Ablage
-          <select
+        <label> {t("Ablage")} <select
             value={documentId}
             onChange={(e) => {
               setDocumentId(e.target.value);
               if (e.target.value) setFiles(files.slice(0, 1));
             }}
           >
-            <option value="">Als neue Dokumente speichern</option>
+            <option value="">{t("Als neue Dokumente speichern")}</option>
             {docs.map((d) => (
-              <option key={d.id} value={d.id}>
-                Neue Version: {d.title}
+              <option key={d.id} value={d.id}> {t("Neue Version:")} {d.title}
               </option>
             ))}
           </select>
         </label>
         {!documentId && files.length === 1 && (
-          <label>
-            Dokumenttitel <span className="optional">optional</span>
+          <label> {t("Dokumenttitel")} <span className="optional">optional</span>
             <input
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="Zum Beispiel: Stromabrechnung 2025"
+              placeholder={t("Zum Beispiel: Stromabrechnung 2025")}
               />
           </label>
         )}
@@ -140,24 +127,20 @@ export function UploadDialog({
           <>
             <div className="info-box">
               <History size={17} />
-              <span>
-                Das bisherige Original bleibt erhalten. Diese Datei wird als
-                nächste Version gespeichert.
-              </span>
+              <span> {t("Das bisherige Original bleibt erhalten. Diese Datei wird als nächste Version gespeichert.")} </span>
             </div>
-            <label>
-              Was hat sich geändert? <span className="optional">optional</span>
+            <label> {t("Was hat sich geändert?")} <span className="optional">optional</span>
               <input
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
-                placeholder="Zum Beispiel: Korrigierter Zählerstand"
+                placeholder={t("Zum Beispiel: Korrigierter Zählerstand")}
                   />
             </label>
           </>
         )}
         {error && (
           <div className="error-box" role="alert">
-            {error}
+            {systemText(error)}
           </div>
         )}
         <div className="modal-actions">
@@ -165,17 +148,12 @@ export function UploadDialog({
             type="button"
             className="secondary"
             onClick={onClose}
-          >
-            Abbrechen
-          </button>
+          > {t("Abbrechen")} </button>
             <button className="primary" disabled={!files.length}>
-              <Upload size={17} />Hochladen
-            </button>
+              <Upload size={17} />{t("Hochladen")} </button>
         </div>
         <p className="privacy-hint">
-          <LockKeyhole size={13} /> Originale bleiben lokal. Dokumenttexte
-          werden für den Suchindex an den eingerichteten Embedding-Dienst gesendet.
-        </p>
+          <LockKeyhole size={13} /> {t("Originale bleiben lokal. Dokumenttexte werden für den Suchindex an den eingerichteten Embedding-Dienst gesendet.")} </p>
       </form>
     </Modal>
   );

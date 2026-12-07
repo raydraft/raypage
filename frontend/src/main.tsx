@@ -1,3 +1,4 @@
+import { systemText, t, useLanguage } from "./i18n";
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 
@@ -11,6 +12,7 @@ import { Auth } from "./auth";
 import { Workspace } from "./workspace";
 
 function App() {
+  useLanguage();
   const [inviteToken, setInviteToken] = useState(() => new URLSearchParams(window.location.hash.slice(1)).get("invite") || "");
   const [initialWorkspace, setInitialWorkspace] = useState<string>();
   const clearInvite = () => {
@@ -45,16 +47,14 @@ function App() {
         <Brand />
         {error ? (
           <>
-            <p role="alert">{error}</p>
+            <p role="alert">{systemText(error)}</p>
             <button
               className="secondary"
               onClick={() => {
                 setError("");
                 refresh();
               }}
-            >
-              Erneut versuchen
-            </button>
+            > {t("Erneut versuchen")} </button>
           </>
         ) : (
           <Spinner />

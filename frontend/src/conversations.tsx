@@ -1,3 +1,4 @@
+import { locale, systemText, t } from "./i18n";
 import React, { useState } from "react";
 
 import { ChevronRight, MessageSquare, Plus, Trash2 } from "lucide-react";
@@ -26,40 +27,39 @@ export function ConversationLibrary({ conversations, onClose, onNew, onOpen, onD
     } catch (e) { setError(errorText(e)); }
     finally { setBusy(false); }
   };
-  return <Modal title="Deine Gespräche" subtitle="Deine privaten Gespräche in diesem Workspace."
+  return <Modal title={t("Deine Gespräche")} subtitle={t("Deine privaten Gespräche in diesem Workspace.")}
     onClose={() => { if (!busy) onClose(); }}>
     {confirmation ? <section className="delete-confirmation" role="alertdialog"
       aria-labelledby="delete-chat-title" aria-describedby="delete-chat-description">
-      <h3 id="delete-chat-title">{confirmation === "all" ? "Alle eigenen Gespräche löschen?" : "Chat endgültig löschen?"}</h3>
-      {confirmation !== "all" && <p><strong>{confirmation.title || "Neues Gespräch"}</strong></p>}
+      <h3 id="delete-chat-title">{confirmation === "all" ? t("Alle eigenen Gespräche löschen?") : t("Chat endgültig löschen?")}</h3>
+      {confirmation !== "all" && <p><strong>{confirmation.title || t("Neues Gespräch")}</strong></p>}
       <p id="delete-chat-description">{confirmation === "all"
-        ? "Alle deine gespeicherten Gespräche in diesem Workspace werden einschließlich Nachrichten und Quellenbelegen dauerhaft gelöscht. Gespräche anderer Nutzer und in anderen Workspaces bleiben erhalten."
-        : "Alle Nachrichten und Quellenbelege dieses Chats werden dauerhaft gelöscht."}
-        Die Dokumente im Archiv bleiben erhalten. Das Löschen lässt sich nicht rückgängig machen.</p>
+        ? t("Alle deine gespeicherten Gespräche in diesem Workspace werden einschließlich Nachrichten und Quellenbelegen dauerhaft gelöscht. Gespräche anderer Nutzer und in anderen Workspaces bleiben erhalten.")
+        : t("Alle Nachrichten und Quellenbelege dieses Chats werden dauerhaft gelöscht.")} {t("Die Dokumente im Archiv bleiben erhalten. Das Löschen lässt sich nicht rückgängig machen.")}</p>
       <div className="confirmation-actions">
-        <button className="secondary" autoFocus disabled={busy} onClick={() => { setConfirmation(null); setError(""); }}>Abbrechen</button>
+        <button className="secondary" autoFocus disabled={busy} onClick={() => { setConfirmation(null); setError(""); }}>{t("Abbrechen")}</button>
         <button className="danger-button" disabled={busy} onClick={remove}>
-          {busy ? <Spinner /> : <Trash2 size={16} />}{confirmation === "all" ? "Alle endgültig löschen" : "Chat endgültig löschen"}</button>
+          {busy ? <Spinner /> : <Trash2 size={16} />}{confirmation === "all" ? t("Alle endgültig löschen") : t("Chat endgültig löschen")}</button>
       </div>
     </section> : <>
-      <button className="secondary full" disabled={busy} onClick={onNew}><Plus size={17} />Neues Gespräch</button>
+      <button className="secondary full" disabled={busy} onClick={onNew}><Plus size={17} />{t("Neues Gespräch")}</button>
       <button className="text-button delete-all-chats" disabled={busy || !conversations.length}
-        onClick={() => { setConfirmation("all"); setError(""); }}><Trash2 size={16} />Alle eigenen Gespräche löschen</button>
+        onClick={() => { setConfirmation("all"); setError(""); }}><Trash2 size={16} />{t("Alle eigenen Gespräche löschen")}</button>
       <div className="conversation-list">
         {conversations.map(c => <div key={c.id} className="conversation-entry">
           <button className="conversation-row" disabled={busy} onClick={async () => {
             setBusy(true);
             try { await onOpen(c); } finally { setBusy(false); }
-          }}><MessageSquare size={18} /><span><strong>{c.title || "Neues Gespräch"}</strong>
+          }}><MessageSquare size={18} /><span><strong>{c.title || t("Neues Gespräch")}</strong>
               <small>{dateLabel(c.created_at)}</small></span><ChevronRight size={16} /></button>
-          <button className="icon-button trash-action" disabled={busy} title="Chat löschen"
-            aria-label={`„${c.title || "Neues Gespräch"}“: Chat löschen`}
+          <button className="icon-button trash-action" disabled={busy} title={t("Chat löschen")}
+            aria-label={t("„{0}“: Chat löschen", { 0: c.title || t("Neues Gespräch") })}
             onClick={() => { setConfirmation(c); setError(""); }}><Trash2 size={17} /></button>
         </div>)}
-        {!conversations.length && <p className="list-empty">Hier erscheinen deine ersten Gespräche.</p>}
+        {!conversations.length && <p className="list-empty">{t("Hier erscheinen deine ersten Gespräche.")}</p>}
       </div>
     </>}
-    {error && <div className="error-box" role="alert">{error}</div>}
+    {error && <div className="error-box" role="alert">{systemText(error)}</div>}
   </Modal>;
 }
 
@@ -83,9 +83,9 @@ export function AnswerText({
               <button
                 key={j}
                 className="inline-citation"
-                title={unavailable(citation) ? sourceStatusLabel(citation) : `${citation.title}, Seite ${citation.page}`}
+                title={unavailable(citation) ? sourceStatusLabel(citation) : t("{0}, Seite {1}", { 0: citation.title, 1: citation.page })}
                 disabled={unavailable(citation)}
-                aria-label={`Quelle ${citation.id}${unavailable(citation) ? ": " + sourceStatusLabel(citation) : ""}`}
+                aria-label={t("Quelle {0}{1}", { 0: citation.id, 1: unavailable(citation) ? ": " + sourceStatusLabel(citation) : "" })}
                 onClick={() => onCitation(citation)}
               >
                 {citation.id}
@@ -103,14 +103,14 @@ export function AnswerText({
 
 export function TokenUsage({ usage }: { usage: ChatUsage | null | undefined }) {
   if (usage === undefined) return null;
-  const number = (value: number) => value.toLocaleString("de-DE");
+  const number = (value: number) => value.toLocaleString(locale());
   const parts = usage ? [
-    usage.total_tokens !== null ? `${number(usage.total_tokens)} gesamt` : null,
-    usage.input_tokens !== null ? `${number(usage.input_tokens)} Eingabe` : null,
-    usage.output_tokens !== null ? `${number(usage.output_tokens)} Ausgabe` : null,
+    usage.total_tokens !== null ? t("{0} gesamt", { 0: number(usage.total_tokens) }) : null,
+    usage.input_tokens !== null ? t("{0} Eingabe", { 0: number(usage.input_tokens) }) : null,
+    usage.output_tokens !== null ? t("{0} Ausgabe", { 0: number(usage.output_tokens) }) : null,
   ].filter(Boolean) : [];
   return <p className="token-usage" aria-live="polite"
-    title="Chat-Modell inklusive Frage, Systemanweisungen, Verlauf und Dokumentauszügen. Ohne Suchvektoren und Dokumentverarbeitung.">
-    {parts.length ? `Chat-Tokens, letzte Antwort: ${parts.join(" · ")}` : "Chat-Tokens: keine Angaben verfügbar."}
+    title={t("Chat-Modell inklusive Frage, Systemanweisungen, Verlauf und Dokumentauszügen. Ohne Suchvektoren und Dokumentverarbeitung.")}>
+    {parts.length ? t("Chat-Tokens, letzte Antwort: {0}", { 0: parts.join(" · ") }) : t("Chat-Tokens: keine Angaben verfügbar.")}
   </p>;
 }

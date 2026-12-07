@@ -4,6 +4,7 @@
 
 ### Added
 
+- German and English interface translations, including dialogs, accessibility labels, dates, usage counters and known status/error messages. Original document and chat content is preserved.
 - Unified incoming jobs panel with folder status, visible errors, import origin, review counts and compact folder settings.
 
 - Small per-answer chat token display with provider-reported input/output counters and an explicit fallback for missing usage.

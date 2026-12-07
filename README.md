@@ -4,7 +4,7 @@
 
 Scan your paperwork, ask questions when you need it, and check the answer against the original page.
 
-Raypage is a document archive you host yourself with local OCR, shared workspaces, document versions, and a chat that links its answers to highlighted sources. Version **0.1.0** is an early release for personal archives and small, trusted teams. The application UI is currently in German.
+Raypage is a document archive you host yourself with local OCR, shared workspaces, document versions, and a chat that links its answers to highlighted sources. Version **0.1.0** is an early release for personal archives and small, trusted teams. The interface supports German and English, with German as the default. Changing the interface language does not translate documents or chat answers. The current model prompts and printed separator sheet remain in German.
 
 ![Raypage: a question beside its highlighted source document](docs/images/raypage.png)
 
@@ -96,4 +96,4 @@ Do not expose an unconfigured instance directly to the internet. TLS, network ac
 
 Raypage is licensed under **[GNU AGPL version 3](LICENSE)** (`AGPL-3.0-only`). Copyright © 2026 Raypage contributors. It is provided without warranty. Dependencies retain their own licenses; see [dependency notices](THIRD_PARTY_NOTICES.md) and the [OCR model notice](assets/ocr/NOTICE.txt).
 
-The app offers its corresponding Raypage source via **Quellcode** in the footer. When deploying a modified version, rebuild it so the source offer contains your modifications. Commercial use is possible under the license; open source does not remove its obligations when distributing the software or offering it over a network. PyMuPDF remains part of this release under its AGPL licensing option; see [upstream licensing](https://pymupdf.readthedocs.io/en/latest/about.html#license-and-copyright).
+The app offers its corresponding Raypage source via **Source code** (**Quellcode** in German) in the footer. When deploying a modified version, rebuild it so the source offer contains your modifications. Commercial use is possible under the license; open source does not remove its obligations when distributing the software or offering it over a network. PyMuPDF remains part of this release under its AGPL licensing option; see [upstream licensing](https://pymupdf.readthedocs.io/en/latest/about.html#license-and-copyright).

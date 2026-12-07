@@ -58,7 +58,7 @@ test("separate uploads go directly to classification and continue one by one", a
   expect(await (await page.request.get("/api/documents?trashed=true", { headers })).json()).toHaveLength(0);
   await expect.poll(async () => (await (await page.request.get("/api/upload-jobs", { headers })).json()).length).toBe(0);
   await page.getByRole("button", { name: "Dokumente", exact: true }).click();
-  await page.getByRole("button", { name: /Eigene Bezeichnung.*Seiten/ }).click();
+  await page.getByRole("button", { name: /Eigene Bezeichnung.*Seiten?/ }).click();
   await expect(page.getByRole("button", { name: /Scan.*aufteilen|Angaben erfassen/ })).toHaveCount(0);
 });
 
@@ -76,7 +76,7 @@ test("missed separators can be corrected during upload, with blank exclusion ena
   await expect(page.locator(".scan-page-row")).toHaveCount(3);
   await expect(page.getByLabel("Seite 3 ausschließen", { exact: true })).toBeChecked();
   await page.getByLabel("Neues Dokument ab Seite 2", { exact: true }).check();
-  await expect(page.getByRole("heading", { name: "Ergebnis: 2 Dokumente · 1 Seiten ausgeschlossen" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Ergebnis: 2 Dokumente · 1 Seite ausgeschlossen" })).toBeVisible();
   await page.getByLabel("Ich habe die Seiten geprüft und bestätige diese Aufteilung.").check();
   await page.getByRole("button", { name: "Weiter zur Erfassung", exact: true }).click();
   await expect(page.getByLabel("Bezeichnung", { exact: true })).toHaveValue("Rechnung");

@@ -36,7 +36,7 @@ test("workspace creation, shared documents, invitations, isolation and removal",
   await page.reload();
   await expect(switcher).toHaveValue(team);
   await page.getByRole("button", { name: "Dokumente", exact: false }).first().click();
-  await page.getByRole("button", { name: /Gemeinsames Testblatt.*Seiten/ }).click();
+  await page.getByRole("button", { name: /Gemeinsames Testblatt.*Seiten?/ }).click();
   await expect(page.locator(".pdf-page img")).toBeVisible();
   await expect(page.getByRole("link", { name: "Original öffnen" })).toHaveAttribute("href", new RegExp(`workspace_id=${team}`));
   await switcher.selectOption(personal);

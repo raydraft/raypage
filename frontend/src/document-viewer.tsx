@@ -1,3 +1,4 @@
+import { systemText, t } from "./i18n";
 import React, { useEffect, useState } from "react";
 
 import { Check, ChevronDown, ChevronLeft, ChevronRight, File, FileSearch, FolderOpen, History, Plus, Search, Upload, X, ExternalLink, PanelRight } from "lucide-react";
@@ -91,18 +92,16 @@ export function Viewer({
   return (
     <section
       className={"viewer " + (!selection ? "viewer-empty" : "")}
-      aria-label="Dokumentansicht"
+      aria-label={t("Dokumentansicht")}
     >
       <div className="panel-heading">
         <div className="panel-label">
           <PanelRight size={17} />
-          <span>Dokumentansicht</span>
+          <span>{t("Dokumentansicht")}</span>
         </div>
         {selection ? (
           <button className="text-button" onClick={() => onSelect(null)}>
-            <X size={16} />
-            Schließen
-          </button>
+            <X size={16} /> {t("Schließen")} </button>
         ) : null}
       </div>
       {!selection ? (
@@ -110,19 +109,15 @@ export function Viewer({
           <div className="document-placeholder-icon" aria-hidden="true">
             <FileSearch size={32} strokeWidth={1.4} />
           </div>
-          <h2>Original und Belege</h2>
-          <p>
-            Öffne eine Quelle aus dem Chat, um die Textstelle im Original zu prüfen.
-          </p>
+          <h2>{t("Original und Belege")}</h2>
+          <p> {t("Öffne eine Quelle aus dem Chat, um die Textstelle im Original zu prüfen.")} </p>
           <button className="secondary" onClick={onLibrary}>
-            <FolderOpen size={17} />
-            Dokumente ansehen
-          </button>
+            <FolderOpen size={17} /> {t("Dokumente ansehen")} </button>
           <button className="text-button" onClick={() => onUpload()}>
             <Plus size={15} />
             {docs.length
-              ? "Weiteres Dokument hochladen"
-              : "Erstes Dokument hochladen"}
+              ? t("Weiteres Dokument hochladen")
+              : t("Erstes Dokument hochladen")}
           </button>
         </div>
       ) : (
@@ -133,8 +128,8 @@ export function Viewer({
                 <File size={20} />
               </span>
               <div>
-                <h2>{document?.title || citation?.title || "Dokument"}</h2>
-                <p>{version?.filename || "Originaldokument"}</p>
+                <h2>{document?.title || citation?.title || t("Dokument")}</h2>
+                <p>{version?.filename || t("Originaldokument")}</p>
               </div>
             </div>
             <div className="document-options">
@@ -151,29 +146,27 @@ export function Viewer({
                 href={fileUrl(`/api/versions/${selection.versionId}/file`)}
                 target="_blank"
                 rel="noreferrer"
-                title="Original öffnen"
-                aria-label="Original öffnen"
+                title={t("Original öffnen")}
+                aria-label={t("Original öffnen")}
               >
                 <ExternalLink size={17} />
               </a>
             </div>
           </div>
           {document && (document.sender || document.designation || document.document_date) && <dl className="document-metadata">
-            <div><dt>Datum / Zeitraum</dt><dd>{document.document_date || "Nicht angegeben"}</dd></div>
-            <div><dt>Bezeichnung</dt><dd>{document.designation || "Nicht angegeben"}</dd></div>
-            <div><dt>Absender</dt><dd>{document.sender || "Nicht angegeben"}</dd></div>
+            <div><dt>{t("Datum / Zeitraum")}</dt><dd>{document.document_date || t("Nicht angegeben")}</dd></div>
+            <div><dt>{t("Bezeichnung")}</dt><dd>{document.designation || t("Nicht angegeben")}</dd></div>
+            <div><dt>{t("Absender")}</dt><dd>{document.sender || t("Nicht angegeben")}</dd></div>
           </dl>}
           {showHistory && (
             <div className="version-history">
               <div className="history-heading">
-                <strong>Dokumentverlauf</strong>
+                <strong>{t("Dokumentverlauf")}</strong>
                 <button
                   className="text-button"
                   onClick={() => onUpload(selection.documentId)}
                 >
-                  <Plus size={14} />
-                  Neue Version
-                </button>
+                  <Plus size={14} /> {t("Neue Version")} </button>
               </div>
               {versions.map((v, i) => (
                 <button
@@ -195,7 +188,7 @@ export function Viewer({
                     <strong>
                       Version {v.number}
                       {i === 0 && (
-                        <span className="latest-tag">Zuletzt hochgeladen</span>
+                        <span className="latest-tag">{t("Zuletzt hochgeladen")}</span>
                       )}
                     </strong>
                     <small>
@@ -208,42 +201,35 @@ export function Viewer({
               {version &&
                 !["ready", "indexed"].includes(version.index_status) && (
                   <div className="reindex-notice">
-                    <span>
-                      Dieses Dokument ist bisher nur per Stichwort durchsuchbar.
-                    </span>
+                    <span> {t("Dieses Dokument ist bisher nur per Stichwort durchsuchbar.")} </span>
                     <button
                       className="text-button"
                       onClick={reindex}
                       disabled={retryBusy}
                     >
-                      {retryBusy ? <Spinner /> : <Search size={14} />}Suche
-                      erneut aufbauen
-                    </button>
+                      {retryBusy ? <Spinner /> : <Search size={14} />}{t("Suche erneut aufbauen")} </button>
                   </div>
                 )}
               {retryNotice && (
                 <p className="history-note" role="status">
-                  {retryNotice}
+                  {systemText(retryNotice)}
                 </p>
               )}
-              <p className="history-note">
-                Die Upload-Reihenfolge ist keine Aussage zur rechtlichen
-                Gültigkeit.
-              </p>
+              <p className="history-note"> {t("Die Upload-Reihenfolge ist keine Aussage zur rechtlichen Gültigkeit.")} </p>
             </div>
           )}
           {citation && (
             <div className="source-banner">
               <span className="citation-badge">{citation.id}</span>
               <div>
-                <strong>Beleg aus der Antwort</strong>
-                <p>„{citation.quote}“</p>
+                <strong>{t("Beleg aus der Antwort")}</strong>
+                <p>{t("„{0}“", { 0: citation.quote })}</p>
               </div>
               <button
                 className={"highlight-button " + (highlight ? "on" : "")}
                 onClick={() => setHighlight(!highlight)}
-                title="Markierung ein- oder ausblenden"
-                aria-label="Markierung ein- oder ausblenden"
+                title={t("Markierung ein- oder ausblenden")}
+                aria-label={t("Markierung ein- oder ausblenden")}
                 aria-pressed={highlight}
               >
                 <span />
@@ -254,7 +240,7 @@ export function Viewer({
             <div>
               <button
                 className="icon-button"
-                aria-label="Vorherige Seite"
+                aria-label={t("Vorherige Seite")}
                 disabled={selection.page <= 1}
                 onClick={() =>
                   onSelect({
@@ -266,13 +252,12 @@ export function Viewer({
               >
                 <ChevronLeft size={17} />
               </button>
-              <span>
-                Seite <strong>{selection.page}</strong> von{" "}
+              <span> {t("Seite")} <strong>{selection.page}</strong> {t("von")}{" "}
                 {version?.page_count || "…"}
               </span>
               <button
                 className="icon-button"
-                aria-label="Nächste Seite"
+                aria-label={t("Nächste Seite")}
                 disabled={!version || selection.page >= version.page_count}
                 onClick={() =>
                   onSelect({
@@ -288,24 +273,20 @@ export function Viewer({
             <span className="subtle">
               {citation && highlight ? (
                 <>
-                  <span className="highlight-key" />
-                  Verwendeter Abschnitt
-                </>
+                  <span className="highlight-key" /> {t("Verwendeter Abschnitt")} </>
               ) : (
-                "Originalansicht"
+                t("Originalansicht")
               )}
             </span>
           </div>
           <div className="page-scroll">
             {busy && (
               <div className="viewer-loading">
-                <Spinner />
-                Seite wird geladen …
-              </div>
+                <Spinner /> {t("Seite wird geladen …")} </div>
             )}
             {error && (
               <div className="error-box" role="alert">
-                {error}
+                {systemText(error)}
               </div>
             )}
             {page && (
@@ -315,14 +296,11 @@ export function Viewer({
               >
                 <img
                   src={page.image_url}
-                  alt={`Seite ${selection.page} von ${document?.title || "Dokument"}`}
+                  alt={t("Seite {0} von {1}", { 0: selection.page, 1: document?.title || t("Dokument") })}
                   onError={() => setImageFailed(true)}
                 />
                 {imageFailed && (
-                  <div className="error-box">
-                    Die Dokumentseite konnte nicht geladen werden. Öffne das
-                    Dokument bitte erneut.
-                  </div>
+                  <div className="error-box"> {t("Die Dokumentseite konnte nicht geladen werden. Öffne das Dokument bitte erneut.")} </div>
                 )}
                 {citation &&
                   highlight &&

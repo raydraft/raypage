@@ -1,3 +1,4 @@
+import { systemText, t } from "./i18n";
 import { useEffect, useRef, useState } from "react";
 import { AlertCircle, Check, File, LoaderCircle, Minus, X } from "lucide-react";
 import { errorText, useWorkspaceApi } from "./api";
@@ -96,15 +97,15 @@ function progress(job: UploadJob) {
   return null;
 }
 function label(job: UploadJob) {
-  if (job.status === "waiting") return "Wartet auf Übertragung";
-  if (job.status === "uploading") return progress(job) === 100 ? "Upload vollständig · wird übernommen …" : `Hochladen · ${progress(job)} %`;
-  if (job.status === "queued") return "In der Warteschlange";
-  if (job.status === "failed") return "Verarbeitung fehlgeschlagen";
-  if (job.status === "done") return job.split_complete ? "Aufgeteilt und erfasst" : job.available ? job.needs_review ? "Bereit zum Prüfen" : "Abgeschlossen" : "Abgeschlossen · Dokument nicht mehr im Archiv";
-  if (job.stage === "ocr") return `Texterkennung (OCR) · Seite ${Math.min(job.page + 1, job.total_pages)} von ${job.total_pages}`;
-  if (job.stage === "reading") return job.total_pages ? `Text einlesen · ${job.page} von ${job.total_pages} Seiten` : "Dokument wird geprüft …";
-  if (job.stage === "saving") return "Dokument speichern …";
-  return "Suchindex erstellen …";
+  if (job.status === "waiting") return t("Wartet auf Übertragung");
+  if (job.status === "uploading") return progress(job) === 100 ? t("Upload vollständig · wird übernommen …") : t("Hochladen · {0} %", { 0: progress(job) ?? 0 });
+  if (job.status === "queued") return t("In der Warteschlange");
+  if (job.status === "failed") return t("Verarbeitung fehlgeschlagen");
+  if (job.status === "done") return job.split_complete ? t("Aufgeteilt und erfasst") : job.available ? job.needs_review ? t("Bereit zum Prüfen") : t("Abgeschlossen") : t("Abgeschlossen · Dokument nicht mehr im Archiv");
+  if (job.stage === "ocr") return t("Texterkennung (OCR) · Seite {0} von {1}", { 0: Math.min(job.page + 1, job.total_pages), 1: job.total_pages });
+  if (job.stage === "reading") return job.total_pages ? t("Text einlesen · {0} von {1} Seiten", { 0: job.page, 1: job.total_pages }) : t("Dokument wird geprüft …");
+  if (job.stage === "saving") return t("Dokument speichern …");
+  return t("Suchindex erstellen …");
 }
 
 export function JobPanel({ jobs, error, transferring, onMinimize, onOpen, onDismiss }: {
@@ -115,31 +116,31 @@ export function JobPanel({ jobs, error, transferring, onMinimize, onOpen, onDism
   const [opening, setOpening] = useState<string>();
   return <div className="job-panel">
     <p className="job-help">{transferring
-      ? "Dateien werden übertragen. Bitte diesen Tab und Workspace bis zum Ende des Uploads geöffnet lassen. Du kannst das Fenster bereits minimieren."
-      : "Die Verarbeitung läuft im Hintergrund weiter. Du kannst dieses Fenster schließen oder die Seite neu laden."}</p>
-    {(error || actionError) && <div className="error-box" role="alert">{error || actionError}</div>}
-    {!jobs.length && <p className="job-help">Keine offenen Aufträge für dich in diesem Workspace.</p>}
+      ? t("Dateien werden übertragen. Bitte diesen Tab und Workspace bis zum Ende des Uploads geöffnet lassen. Du kannst das Fenster bereits minimieren.")
+      : t("Die Verarbeitung läuft im Hintergrund weiter. Du kannst dieses Fenster schließen oder die Seite neu laden.")}</p>
+    {(error || actionError) && <div className="error-box" role="alert">{systemText(error || actionError)}</div>}
+    {!jobs.length && <p className="job-help">{t("Keine offenen Aufträge für dich in diesem Workspace.")}</p>}
     <ul className="job-list">{jobs.map(job => {
       const percent = progress(job), active = isActive(job);
       return <li key={job.id} className={`job-card job-${job.status}`}>
         <div className="job-heading">
           {active ? <LoaderCircle size={18} className="spin" /> : job.status === "failed" ? <AlertCircle size={18} /> : <Check size={18} />}
           <strong title={job.filename}>{job.filename}</strong>
-          {!active && !job.needs_review && <button className="icon-button" aria-label={`${job.filename}: Auftrag ausblenden`}
+          {!active && !job.needs_review && <button className="icon-button" aria-label={t("{0}: Auftrag ausblenden", { 0: job.filename })}
             onClick={() => void onDismiss(job.id).catch(e => setActionError(errorText(e)))}><X size={16} /></button>}
         </div>
-        <small>{job.kind === "ocr" ? "Texterkennung erneuern" : job.origin === "inbox" ? "Aus Eingangsordner" : "Manuell hochgeladen"}</small>
+        <small>{job.kind === "ocr" ? t("Texterkennung erneuern") : job.origin === "inbox" ? t("Aus Eingangsordner") : t("Manuell hochgeladen")}</small>
         <div className="job-status" role="status">{label(job)}</div>
-        {active && <progress aria-label={`Fortschritt ${job.filename}`} max={100} {...(percent === null ? {} : { value: percent })} />}
-        {job.status === "uploading" && <small>{((job.loaded || 0) / 1048576).toFixed(1)} / {((job.total || 0) / 1048576).toFixed(1)} MB übertragen</small>}
-        {job.error && <p className="job-error" role="alert">{job.error}</p>}
-        {job.warning && <p className="job-warning">{job.warning}</p>}
+        {active && <progress aria-label={t("Fortschritt {0}", { 0: job.filename })} max={100} {...(percent === null ? {} : { value: percent })} />}
+        {job.status === "uploading" && <small>{((job.loaded || 0) / 1048576).toFixed(1)} / {((job.total || 0) / 1048576).toFixed(1)} {t("MB übertragen")}</small>}
+        {job.error && <p className="job-error" role="alert">{systemText(job.error)}</p>}
+        {job.warning && <p className="job-warning">{systemText(job.warning)}</p>}
         {job.status === "done" && job.available && <button className="secondary" disabled={!!opening}
           onClick={async () => { setOpening(job.id); setActionError("");
             try { await onOpen(job); } catch (e) { setActionError(errorText(e)); } finally { setOpening(undefined); }
-          }}><File size={16} />{job.needs_review ? "Prüfen & erfassen" : "Dokument öffnen"}</button>}
+          }}><File size={16} />{job.needs_review ? t("Prüfen & erfassen") : t("Dokument öffnen")}</button>}
       </li>;
     })}</ul>
-    <div className="modal-actions"><button className="secondary" onClick={onMinimize}><Minus size={17} />Minimieren</button></div>
+    <div className="modal-actions"><button className="secondary" onClick={onMinimize}><Minus size={17} />{t("Minimieren")}</button></div>
   </div>;
 }

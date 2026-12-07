@@ -58,7 +58,7 @@ test("two-step duplex capture saves each document and resumes after closing", as
   await expect(page.getByRole("heading", { name: "Ergebnis: 2 Dokumente · 5 Seiten ausgeschlossen" })).toBeVisible();
   await expect(page.getByLabel("Neues Dokument ab Seite 7", { exact: true })).toBeChecked();
   await page.getByLabel("Neues Dokument ab Seite 7", { exact: true }).uncheck();
-  await expect(page.getByRole("heading", { name: "Ergebnis: 1 Dokumente · 5 Seiten ausgeschlossen" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Ergebnis: 1 Dokument · 5 Seiten ausgeschlossen" })).toBeVisible();
   await page.getByLabel("Neues Dokument ab Seite 7", { exact: true }).check();
   await blankSwitch.uncheck();
   await expect(page.locator(".scan-planned-group").nth(0)).toContainText("Originalseiten: 2, 3, 4, 6");

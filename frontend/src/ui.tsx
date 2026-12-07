@@ -1,3 +1,4 @@
+import { t } from "./i18n";
 import React, { useEffect, useRef } from "react";
 
 import { Layers3, LoaderCircle, X } from "lucide-react";
@@ -25,7 +26,7 @@ export function ReleaseLinks() {
   return <span className="release-links">
     <span>v{appVersion}</span>
     <a href="/api/license" target="_blank" rel="noreferrer">AGPL-3.0</a>
-    <a href="/api/source" download>Quellcode</a>
+    <a href="/api/source" download>{t("Quellcode")}</a>
   </span>;
 }
 export function Modal({
@@ -68,7 +69,7 @@ export function Modal({
         <button
           className="icon-button"
           onClick={onClose}
-          aria-label="Schließen"
+          aria-label={t("Schließen")}
         >
           <X size={20} />
         </button>
