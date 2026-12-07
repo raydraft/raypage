@@ -1,14 +1,12 @@
 """Papierkorb: Soft-Delete, Wiederherstellen, endgültiges Löschen, Quellenstatus, Migration, Races."""
 import json
 import os
-import sqlite3
 
 import pytest
 
 from backend import document_lifecycle as lc
 from backend import rag as real_rag
-from backend.config import Settings
-from backend.db import connect, init_db
+from backend.db import connect
 from conftest import make_pdf, upload
 
 
@@ -19,7 +17,7 @@ def mk(client, title="Strom", pages=("Stromrechnung 2025 Gesamtkosten 100 Euro",
 
 
 def db(app):
-    return connect(app.state.settings.db_path)
+    return connect(app.state.settings.database_url)
 
 
 def files_of(app, doc_id):
@@ -484,47 +482,3 @@ def test_demo_skips_trashed_demo_documents_with_warning(client, fake_rag):
 
 
 # ---------- Migration ----------
-def test_migration_v1_to_v2_preserves_data_and_is_idempotent(tmp_path):
-    s = Settings(data_dir=tmp_path / "d")
-    init_db(s)
-    conn = connect(s.db_path)
-    conn.executescript("""
-        DROP INDEX ix_documents_ws_deleted;
-        ALTER TABLE documents DROP COLUMN deleted_at; ALTER TABLE documents DROP COLUMN purge_pending;
-        ALTER TABLE workspaces DROP COLUMN archive_revision;
-        PRAGMA user_version=1;""")
-    conn.execute("INSERT INTO users VALUES('u','u@x.de','h','t')")
-    conn.execute("INSERT INTO workspaces(id,name,created_at) VALUES('w','W','t')")
-    conn.execute("INSERT INTO documents(id,user_id,title,created_at,workspace_id) VALUES('d','u','T','t','w')")
-    conn.close()
-    init_db(s)
-    init_db(s)
-    conn = connect(s.db_path)
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == 8
-    row = conn.execute("SELECT title,deleted_at,purge_pending FROM documents WHERE id='d'").fetchone()
-    assert tuple(row) == ("T", None, 0)
-    assert conn.execute("SELECT archive_revision FROM workspaces WHERE id='w'").fetchone()[0] == 0
-    conn.close()
-
-
-def test_migration_step_failure_rolls_back(tmp_path):
-    s = Settings(data_dir=tmp_path / "d")
-    init_db(s)
-    conn = connect(s.db_path)
-    conn.executescript("""
-        DROP INDEX ix_documents_ws_deleted;
-        ALTER TABLE documents DROP COLUMN deleted_at; ALTER TABLE documents DROP COLUMN purge_pending;
-        PRAGMA user_version=1;""")
-    from backend import db as dbmod
-    orig = dbmod.INDEX_STATEMENTS_V2
-    dbmod.INDEX_STATEMENTS_V2 = ("CREATE INDEX broken ON nope(x)",)
-    try:
-        with pytest.raises(sqlite3.OperationalError):
-            dbmod.migrate(conn)
-    finally:
-        dbmod.INDEX_STATEMENTS_V2 = orig
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == 1
-    assert "deleted_at" not in {r["name"] for r in conn.execute("PRAGMA table_info(documents)")}
-    dbmod.migrate(conn)
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == 8
-    conn.close()

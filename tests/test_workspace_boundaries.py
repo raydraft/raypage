@@ -52,7 +52,7 @@ def test_membership_revoked_while_answer_runs_returns_no_answer(app, client, sec
 
     def answer(conn, scope, *args):
         assert scope == workspace
-        other = connect(app.state.settings.db_path)
+        other = connect(app.state.settings.database_url)
         other.execute("DELETE FROM workspace_members WHERE workspace_id=? AND user_id=?", (workspace, member))
         other.close()
         return {"answer": "Private Antwort", "citations": [], "warnings": []}
@@ -61,7 +61,7 @@ def test_membership_revoked_while_answer_runs_returns_no_answer(app, client, sec
     response = second_client.post("/api/chat", headers=headers, json={"question": "Stromkosten?"})
     assert response.status_code == 404
     assert "Private Antwort" not in response.text
-    db = connect(app.state.settings.db_path)
+    db = connect(app.state.settings.database_url)
     assert db.execute("SELECT COUNT(*) FROM messages").fetchone()[0] == 0
     db.close()
 
@@ -73,7 +73,7 @@ def test_membership_revoked_during_extraction_does_not_save(app, client, second_
 
     def prepare(data):
         extracted = original(data)
-        other = connect(app.state.settings.db_path)
+        other = connect(app.state.settings.database_url)
         other.execute("DELETE FROM workspace_members WHERE workspace_id=? AND user_id=?", (workspace, member))
         other.close()
         return extracted

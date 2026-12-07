@@ -3,11 +3,9 @@ import json
 import threading
 import uuid
 
-import pytest
 
 from backend import extraction
-from backend.db import connect, init_db
-from backend.config import Settings
+from backend.db import connect
 from conftest import make_pdf, upload
 from test_upload_jobs import wait_for
 
@@ -59,7 +57,7 @@ def test_real_ocr_returns_no_text_for_blank_page():
 def test_refresh_is_atomic_preserves_metadata_and_does_not_create_version(client, app, fake_rag, monkeypatch):
     original = upload(client, make_pdf(['Alter Text mit fehlenden Leerzeichen fuer einen fiktiven Brief.']), title='Eigener Titel').json()
     doc, vid = original['document'], original['version']['id']
-    c = connect(app.state.settings.db_path)
+    c = connect(app.state.settings.database_url)
     c.execute("UPDATE documents SET sender='Verein',designation='Mitgliedschaft',document_date='2026' WHERE id=?", (doc['id'],))
     before_doc = dict(c.execute('SELECT * FROM documents WHERE id=?', (doc['id'],)).fetchone())
     old_chunks = [tuple(r) for r in c.execute('SELECT * FROM chunks WHERE version_id=?', (vid,))]
@@ -104,7 +102,7 @@ def test_refresh_is_atomic_preserves_metadata_and_does_not_create_version(client
 def test_refresh_failure_leaves_previous_text_and_embeddings_intact(client, app, monkeypatch):
     original = upload(client, make_pdf(['Vorher lesbarer Text fuer einen fiktiven Brief.'])).json()
     vid = original['version']['id']
-    c = connect(app.state.settings.db_path)
+    c = connect(app.state.settings.database_url)
     before = [tuple(r) for r in c.execute('SELECT * FROM chunks WHERE version_id=?', (vid,))]
     monkeypatch.setattr(extraction, 'prepare', lambda *args, **kwargs: extraction.Prepared(b'', 'application/pdf', 1, [[]]))
     assert begin(client, vid).status_code == 202
@@ -123,7 +121,7 @@ def test_refresh_provider_failure_replaces_vectors_with_keyword_search(client, a
     job = finished(client)
     assert job['status'] == 'done' and 'Stichwort' in job['warning']
     assert 'private' not in job['warning']
-    c = connect(app.state.settings.db_path)
+    c = connect(app.state.settings.database_url)
     assert c.execute('SELECT index_status FROM versions WHERE id=?', (vid,)).fetchone()[0] == 'keyword_only'
     assert all(r[0] is None for r in c.execute('SELECT embedding FROM chunks WHERE version_id=?', (vid,)))
     c.close()
@@ -132,11 +130,11 @@ def test_refresh_provider_failure_replaces_vectors_with_keyword_search(client, a
 def test_refresh_is_scoped_and_revocation_before_commit_preserves_old_text(client, second_client, app, fake_rag, monkeypatch):
     vid = upload(client, make_pdf(['Vorher lesbarer Text fuer einen fiktiven Brief.'])).json()['version']['id']
     assert begin(second_client, vid).status_code == 404
-    c = connect(app.state.settings.db_path)
+    c = connect(app.state.settings.database_url)
     before = [tuple(r) for r in c.execute('SELECT * FROM chunks WHERE version_id=?', (vid,))]
     fake_ocr(monkeypatch)
     def revoke(texts):
-        other = connect(app.state.settings.db_path)
+        other = connect(app.state.settings.database_url)
         other.execute('DELETE FROM workspace_members')
         other.close()
         return [[1., 0.] for _ in texts]
@@ -154,16 +152,3 @@ def test_refresh_blocks_pending_capture_and_deleted_documents(client):
     assert begin(client, vid).status_code == 409
     assert client.post('/api/documents/' + result['document']['id'] + '/trash').status_code == 200
     assert begin(client, vid).status_code == 404
-
-
-def test_v4_migration_preserves_existing_jobs(tmp_path):
-    settings = Settings(data_dir=tmp_path)
-    init_db(settings)
-    c = connect(settings.db_path)
-    c.executescript("ALTER TABLE upload_jobs DROP COLUMN kind; PRAGMA user_version=4;")
-    c.close()
-    init_db(settings); init_db(settings)
-    c = connect(settings.db_path)
-    assert c.execute('PRAGMA user_version').fetchone()[0] == 8
-    assert 'kind' in {r['name'] for r in c.execute('PRAGMA table_info(upload_jobs)')}
-    c.close()

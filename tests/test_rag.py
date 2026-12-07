@@ -1,11 +1,10 @@
 """Grounding and retrieval invariants, independent of live provider responses."""
 import json
-import sqlite3
 
 import pytest
 
 from backend import rag
-from backend.db import SCHEMA
+from conftest import fresh_connection
 
 
 def source(text="Gesamtkosten: 1.198,60 EUR. Guthaben: 1,40 EUR."):
@@ -39,11 +38,9 @@ def test_explicit_abstention_and_bad_json():
 
 
 def test_retrieval_filters_owner_and_versions(monkeypatch):
-    db = sqlite3.connect(":memory:")
-    db.row_factory = sqlite3.Row
-    db.executescript(SCHEMA)
+    db = fresh_connection()
     for uid in ("alice", "bob"):
-        db.execute("INSERT INTO users VALUES(?,?,?,?)", (uid, uid+"@test.de", "x", "2025"))
+        db.execute("INSERT INTO users(id,email,password_hash,created_at) VALUES(?,?,?,?)", (uid, uid+"@test.de", "x", "2025"))
         db.execute("INSERT INTO workspaces(id,name,created_at) VALUES(?,?,?)", ("ws-"+uid, "W", "2025"))
         db.execute("INSERT INTO documents(id,user_id,title,created_at,workspace_id) VALUES(?,?,?,?,?)", (uid,uid,"Stromabrechnung","2025","ws-"+uid))
         for n in (1,2):

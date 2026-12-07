@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.1.1: unreleased
+
+PostgreSQL support and recovery improvements for the early testing release. Business readiness is the target for 0.2.0 and is not claimed for this version.
+
+### Added
+
+- Standard Compose includes PostgreSQL and a dedicated application role; an override supports independently managed servers.
+- Explicit offline SQLite import with transactional copying, content verification, preserved row order and archive binding. Existing OCR, embeddings, sessions and capture progress are retained.
+- New backups use PostgreSQL COPY snapshots. Restore accepts these and legacy SQLite backups, always into an empty PostgreSQL database and archive. Maintenance refuses a running service.
+- PostgreSQL application and migration tests in the existing required CI job, using disposable databases and fictional documents.
+
+### Changed
+
+- PostgreSQL replaces SQLite for application runtime. All application and browser tests now use PostgreSQL; SQLite remains only in the frozen legacy importer.
+
+### Fixed
+
+- Upload and scan files survive a lost PostgreSQL commit acknowledgement. Background jobs recover using their saved state; lease loss stops database access until application restart.
+- Backup and restore share reference validation, preserve interrupted permanent deletions and allow retry after failures before commit. Restore markers and durable file writes guard incomplete recovery.
+- Legacy import diagnoses embedded NUL characters and offers explicit cleanup in a temporary copy with `--strip-nul`. Original archives remain unchanged.
+
+### Upgrade notes
+
+- **Manual migration required from 0.1.0:** despite the patch version number, the storage backend changes. Back up the stopped archive with the previous release before following the [SQLite import procedure](docs/DATABASE.md#migrate-an-existing-sqlite-archive). There is no automatic conversion or SQLite runtime fallback.
+- Set `POSTGRES_PASSWORD` in the private `.env` before first startup with the bundled database. Existing document files, OCR text and embeddings are preserved by migration; no recapture is required.
+- Rollback to 0.1.0 requires its matching code and pre-migration backup. New backups restore to PostgreSQL.
+
+### Scope
+
+- One service and one background worker remain supported. Write transactions retain serialization for correctness. Vector indexing, Row-Level Security and multiple replicas are not part of this release.
+
 ## 0.1.0: candidate for public release
 
 ### Added

@@ -14,7 +14,7 @@ export default defineConfig({
   },
   webServer: {
     command:
-      ".venv/bin/python -m uvicorn backend.main:app --host 127.0.0.1 --port 8001",
+      ".venv/bin/python -m scripts.test_database",
     cwd: "..",
     env: {
       DATA_DIR: path.resolve("../.work/browser-" + Date.now()),

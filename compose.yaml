@@ -5,6 +5,7 @@ services:
       - "127.0.0.1:${PORT:-8000}:8000"
     environment:
       DATA_DIR: /app/data
+      DATABASE_URL: ${DATABASE_URL:-postgresql://raypage:${POSTGRES_PASSWORD:-}@postgres:5432/raypage}
       AI_PROVIDER: ${AI_PROVIDER:-hetzner}
       AI_BASE_URL: ${AI_BASE_URL:-}
       AI_CHAT_MODEL: ${AI_CHAT_MODEL:-}
@@ -30,6 +31,9 @@ services:
       APP_ORIGIN: ${APP_ORIGIN:-}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
       TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:
@@ -48,7 +52,25 @@ services:
     security_opt:
       - no-new-privileges:true
 
+  postgres:
+    image: postgres:19.0-trixie
+    environment:
+      POSTGRES_DB: raypage
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
+    volumes:
+      - postgres:/var/lib/postgresql
+      - ./scripts/init_postgres.sql:/docker-entrypoint-initdb.d/raypage.sql:ro
+    healthcheck:
+      test: [CMD-SHELL, "PGPASSWORD=$$POSTGRES_PASSWORD psql -h 127.0.0.1 -U raypage -d raypage -tAc 'SELECT 1' > /dev/null"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+    # No host port: only containers on this Compose network can connect.
+
 volumes:
+  postgres:
   archive:
 
 secrets:

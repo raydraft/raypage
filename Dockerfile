@@ -16,6 +16,15 @@ COPY pyproject.toml uv.lock ./
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev --no-install-project --python /usr/local/bin/python
 
+FROM python-build AS backend-test
+RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 && rm -rf /var/lib/apt/lists/*
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv sync --frozen --no-install-project --python /usr/local/bin/python
+WORKDIR /source
+COPY . .
+ENV PATH="/app/.venv/bin:$PATH" PYTHONDONTWRITEBYTECODE=1
+CMD ["python", "-m", "pytest", "-q"]
+
 FROM python:3.14.10-slim-trixie AS build-check
 WORKDIR /source
 COPY . .
@@ -32,7 +41,7 @@ RUN apt-get update \
     && chown raypage:raypage /app/data
 WORKDIR /app
 LABEL org.opencontainers.image.title="Raypage" \
-    org.opencontainers.image.version="0.1.0" \
+    org.opencontainers.image.version="0.1.1" \
     org.opencontainers.image.licenses="AGPL-3.0-only" \
     org.opencontainers.image.description="Out of mind, within reach. A document archive with verifiable sources that runs on your own server."
 ENV PATH="/app/.venv/bin:$PATH" \
@@ -52,4 +61,4 @@ USER raypage
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
     CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3).close()"]
-CMD ["uvicorn", "backend.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-proxy-headers"]
+CMD ["uvicorn", "backend.main:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000", "--no-proxy-headers"]

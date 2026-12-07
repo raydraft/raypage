@@ -1,6 +1,6 @@
 """Retrieval and grounded answers. Credentials never leave the server.
 
-For this POC vectors are kept in SQLite and ranked in-process; replace this with
+Vectors are kept in PostgreSQL and ranked in-process; replace this with
 a vector index when the archive outgrows a single-user collection.
 """
 from __future__ import annotations
@@ -11,7 +11,6 @@ from decimal import Decimal, InvalidOperation
 import json
 import math
 import re
-import sqlite3
 
 import httpx
 import numpy as np
@@ -45,7 +44,7 @@ def _embed(texts):
         raise InferenceError("Der KI-Dienst hat keine gültigen Suchvektoren geliefert.") from None
 
 
-def index_version(conn: sqlite3.Connection, version_id: str):
+def index_version(conn, version_id: str):
     rows = conn.execute("SELECT id,text FROM chunks WHERE version_id=? ORDER BY id", (version_id,)).fetchall()
     space = None
     try:
@@ -57,7 +56,7 @@ def index_version(conn: sqlite3.Connection, version_id: str):
             raise InferenceError("Der KI-Dienst hat keinen vollständigen Suchindex geliefert.")
         # Do not destroy a working index when a provider call fails. Publish once,
         # after checking that concurrent OCR has not replaced the indexed text.
-        conn.execute("BEGIN IMMEDIATE")
+        conn.begin_write()
         try:
             current = conn.execute("SELECT id,text FROM chunks WHERE version_id=? ORDER BY id", (version_id,)).fetchall()
             if [tuple(r) for r in current] != [tuple(r) for r in rows]:

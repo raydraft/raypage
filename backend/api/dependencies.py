@@ -2,7 +2,6 @@
 from __future__ import annotations
 import logging
 import re
-import sqlite3
 from fastapi import Depends, HTTPException, Request, Response
 from ..config import Settings
 from ..db import connect, ensure_personal_workspace
@@ -31,13 +30,15 @@ def valid_id(value: str | None) -> str:
     return value
 
 def get_conn(request: Request):
-    conn = connect(request.app.state.settings.db_path)
+    lease = request.app.state.database_lease
+    lease.check()
+    conn = connect(request.app.state.settings.database_url, guard=lease.check)
     try:
         yield conn
     finally:
         conn.close()
 
-def get_user(request: Request, conn: sqlite3.Connection = Depends(get_conn)):
+def get_user(request: Request, conn = Depends(get_conn)):
     user = lookup_session(conn, request.cookies.get(COOKIE_NAME))
     if user is None:
         raise HTTPException(401, "Bitte anmelden.")
@@ -49,7 +50,7 @@ def member_role(conn, workspace_id: str, user_id: str) -> str | None:
                        (workspace_id, user_id)).fetchone()
     return row["role"] if row else None
 
-def get_ctx(request: Request, user=Depends(get_user), conn: sqlite3.Connection = Depends(get_conn)):
+def get_ctx(request: Request, user=Depends(get_user), conn = Depends(get_conn)):
     """Workspace-Kontext aus X-Workspace-ID oder ?workspace_id; Datenumfang nie aus Nutzerangaben im Body."""
     header = (request.headers.get("x-workspace-id") or "").strip()
     query = (request.query_params.get("workspace_id") or "").strip()

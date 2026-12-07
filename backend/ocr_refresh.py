@@ -61,7 +61,7 @@ def refresh(conn, settings, job, progress):
     except Exception:
         warning = "Der Text wurde erneuert; der Suchindex ist nur per Stichwort verfügbar. Du kannst die Suche später erneut aufbauen."
     progress("saving", prepared.page_count, prepared.page_count)
-    conn.execute("BEGIN IMMEDIATE")
+    conn.begin_write()
     try:
         current = source(conn, wid, uid, vid)
         if current["file_path"] != row["file_path"] or current["sha256"] != row["sha256"]:

@@ -13,6 +13,10 @@ import cv2
 import pymupdf as fitz
 import numpy as np
 
+from .storage.transactions import COMMIT_FAILURES, commit_files
+from .storage.postgres import validate_text
+from .storage.lease import LeaseLost
+
 from . import extraction, document_lifecycle as lifecycle
 from .ingest import IngestError, _cleanup, _index, _write
 from .security import new_id, now_iso
@@ -70,6 +74,7 @@ def validate_plan(groups, excluded, count):
         raise IngestError(422, "Mindestens ein Dokument muss erhalten bleiben.")
     flattened = []
     for group in groups:
+        validate_text((group['title'],))
         pages = group["pages"]
         if not group["title"].strip() or not pages or pages != sorted(pages):
             raise IngestError(422, "Jedes Dokument braucht einen Titel und aufsteigend sortierte Seiten.")
@@ -111,7 +116,7 @@ def commit(conn, settings, workspace_id, user_id, version_id, groups, excluded):
             _write(target, data)
             written.append(target)
 
-        conn.execute("BEGIN IMMEDIATE")
+        conn.begin_write()
         try:
             # Atomic publication: no partial documents if permission or source changed.
             source(conn, settings, workspace_id, user_id, version_id)
@@ -132,14 +137,16 @@ def commit(conn, settings, workspace_id, user_id, version_id, groups, excluded):
                                    json.dumps(c.get("lines", []))) for c in chunks])
             conn.execute("UPDATE documents SET deleted_at=? WHERE id=?", (created, row["document_id"]))
             lifecycle.bump_revision(conn, workspace_id)
-            conn.execute("COMMIT")
+            commit_files(conn)
         except BaseException:
             if conn.in_transaction:
                 conn.execute("ROLLBACK")
             raise
+    except COMMIT_FAILURES:
+        raise
     except BaseException as e:
         _cleanup(written)
-        if isinstance(e, IngestError):
+        if isinstance(e, (IngestError, LeaseLost)):
             raise
         if not isinstance(e, Exception):
             raise

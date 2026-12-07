@@ -2,13 +2,15 @@
 
 **Out of mind, within reach.**
 
-Raypage 0.1 ist ein lokales Dokumentenarchiv mit Login, gemeinsamen Workspaces, Upload, Chat und überprüfbaren Quellen. Links Fragen stellen, rechts die zitierte Dokumentseite öffnen. Frühere Dokumentversionen und gespeicherte Gespräche bleiben erhalten.
+Raypage 0.1.1 ist ein lokales Dokumentenarchiv mit Login, gemeinsamen Workspaces, Upload, Chat und überprüfbaren Quellen. Links Fragen stellen, rechts die zitierte Dokumentseite öffnen. Frühere Dokumentversionen und gespeicherte Gespräche bleiben erhalten.
 
 ## Starten
 
 ### Mit Docker (empfohlen)
 
-Voraussetzung: Docker mit Compose, zum Beispiel Docker Desktop. Die `.token` muss im Projektordner liegen.
+Voraussetzung: Docker mit Compose, zum Beispiel Docker Desktop. Für Hetzner muss die `.token` im Projektordner liegen. Kopiere `.env.example` nach `.env`, erzeuge mit `python3 -c 'import secrets; print(secrets.token_hex(32))'` ein Passwort und trage es nach `POSTGRES_PASSWORD=` ein. PostgreSQL startet als zweiter Container.
+
+**Bestehendes Archiv aus 0.1.0:** Vor dem Start ist der ausdrückliche [Import nach PostgreSQL](DATABASE.md#migrate-an-existing-sqlite-archive) nötig. Die neue Anwendung stellt deine Datenbank nicht automatisch um.
 
 ```bash
 docker compose up --build -d --remove-orphans
@@ -22,9 +24,9 @@ docker compose down          # Stoppen; Dokumente und Konto bleiben erhalten
 docker compose up -d          # Wieder starten
 ```
 
-Der Datenspeicher liegt im persistenten Compose-Volume `archive` unter `/app/data`. **Docker startet mit einem eigenen Archiv**: ein vorhandener lokaler `data/`-Ordner wird nicht automatisch übernommen. `docker compose down -v` würde auch das Archiv löschen; zum normalen Stoppen genügt `down` ohne `-v`.
+Dateien liegen im persistenten Compose-Volume `archive` unter `/app/data`; Datenbankinhalte liegen im separaten Volume `postgres`. **Docker startet mit einem eigenen Archiv**: ein vorhandener lokaler `data/`-Ordner wird nicht automatisch übernommen. `docker compose down -v` würde beide Volumes löschen; zum normalen Stoppen genügt `down` ohne `-v`.
 
-**Update von Fundstelle auf Raypage:** Im bisherigen Projektverzeichnis starten und denselben Compose-Projektnamen verwenden. Der Dienst heißt jetzt `raypage`; `--remove-orphans` entfernt den alten Dienstcontainer, das bestehende Volume bleibt erhalten. Projektverzeichnis und Compose-Projekt nicht nebenbei umbenennen, da Compose sonst ein neues Archiv-Volume verwendet. Dokumente, Workspaces, Chats und Anmeldungen werden weiterverwendet. Der interne Session-Cookie behält dafür seinen bisherigen Namen. Diagnosebefehle verwenden jetzt `docker compose exec -T raypage …`.
+**Update von Fundstelle auf Raypage:** Zuerst den oben verlinkten Datenbankimport durchführen. Im bisherigen Projektverzeichnis starten und denselben Compose-Projektnamen verwenden. Der Dienst heißt jetzt `raypage`; `--remove-orphans` entfernt den alten Dienstcontainer, das bestehende Volume bleibt erhalten. Projektverzeichnis und Compose-Projekt nicht nebenbei umbenennen, da Compose sonst ein neues Archiv-Volume verwendet. Dokumente, Workspaces, Chats und Anmeldungen werden weiterverwendet. Der interne Session-Cookie behält dafür seinen bisherigen Namen. Diagnosebefehle verwenden jetzt `docker compose exec -T raypage …`.
 
 Der Token wird erst zur Laufzeit als schreibgeschützte Datei eingebunden. `.token`, `.env`, lokale Unterlagen und Testdaten sind vom Build ausgeschlossen. Nach Austausch der Token-Datei den Container mit `docker compose up -d --force-recreate` neu erstellen. Die Datei muss für den Containerbenutzer lesbar sein.
 
@@ -34,7 +36,7 @@ Der Build verwendet getrennte Node-/Python-Buildstufen und die bestehenden Lockd
 
 ### Ohne Docker
 
-Voraussetzungen: [uv](https://docs.astral.sh/uv/) und Node.js mit npm. `start.sh` lädt bei Bedarf Python 3.14.10, Node.js 26.14.0, npm 12.2.3 und uv 0.13.13 für das Projekt. Die systemweiten Installationen bleiben erhalten.
+Voraussetzungen: [uv](https://docs.astral.sh/uv/), Node.js mit npm und ein erreichbarer PostgreSQL-Server. Trage dessen Verbindungsadresse als `DATABASE_URL` in die private `.env` ein; siehe [Datenbankeinrichtung](DATABASE.md#use-an-existing-postgresql-server). `start.sh` lädt bei Bedarf Python 3.14.10, Node.js 26.14.0, npm 12.2.3 und uv 0.13.13 für das Projekt. Die systemweiten Installationen bleiben erhalten.
 
 ```bash
 ./start.sh
@@ -76,7 +78,7 @@ Oben neben dem Logo kannst du den **Workspace wechseln**. Über das Symbol **Wor
 - Einladungslinks sind einmalig verwendbar und sieben Tage gültig. Du gibst sie selbst weiter oder wählst bei eingerichtetem SMTP ausdrücklich den E-Mail-Versand. Neue Benutzer legen darüber ihr Passwort fest, bestehende Benutzer melden sich mit ihrem eigenen Konto an. Die E-Mail-Adresse dient als lokale Konto-ID; der Link ist der Zugangsnachweis, eine separate E-Mail-Verifizierung findet nicht statt.
 - Nach dem Entfernen verliert ein Mitglied den Zugriff. Seine hochgeladenen Dokumente bleiben im gemeinsamen Archiv. Seine privaten Workspace-Chats bleiben gespeichert und sind bei einem späteren erneuten Beitritt wieder zugänglich.
 
-Vorhandene Konten, Dokumente, Versionen und Chats werden beim ersten Start dieser Version automatisch je Benutzer einem **Persönlichen Workspace** zugeordnet. Die Migration ist wiederholbar; vorhandene PDF-Dateien werden nicht verändert.
+Beim ausdrücklichen Import sehr alter SQLite-Archive werden Konten, Dokumente, Versionen und Chats ohne Workspace in einer temporären Kopie einem **Persönlichen Workspace** zugeordnet. Bereits vorhandene Zuordnungen bleiben erhalten. Der Import verändert weder die ursprüngliche SQLite-Datei noch die PDF-Dateien und wird nicht automatisch beim Start ausgeführt.
 
 Der Docker-Dienst bleibt auf `localhost` beschränkt. Einladungen lassen sich auf demselben Rechner mit einem zweiten Browserprofil testen. Für Kollegen auf anderen Rechnern muss dieselbe Instanz über eine gemeinsame Adresse erreichbar gemacht werden; Netzwerkfreigabe und HTTPS sind durch die Workspace-Funktion nicht eingerichtet.
 
@@ -140,7 +142,8 @@ Upload und Erstindexierung des Originalscans erfolgen weiterhin vor der Erfassun
 
 ## Speicherung und Datenfluss
 
-- `data/db/app.db`: SQLite-Datenbank mit Benutzern, Workspaces, Mitgliedschaften, gehashten Passwörtern/Sessions/Einladungstokens, Dokumentmetadaten, Texten, Suchvektoren und Gesprächen.
+- PostgreSQL: Benutzer, Workspaces, Mitgliedschaften, gehashte Passwörter/Sessions/Einladungstokens, Dokumentmetadaten, Texte, Suchvektoren und Gespräche. Docker Compose speichert diese Daten im separaten Volume `postgres`.
+- `data/database.json`: Zuordnung des Dateiarchivs zur PostgreSQL-Datenbank, ohne Zugangsdaten.
 - `data/uploads/`: unveränderte PDF-Originale; bei Bildern zusätzlich das Original und eine PDF-Kopie für die Ansicht.
 - OCR läuft lokal auf der CPU über RapidOCR mit dem gebündelten Latin-Erkennungsmodell `latin_PP-OCRv5_rec_mobile.onnx`. Es unterstützt deutsche Sonderzeichen und ersetzt das zuvor verwendete Standard-Erkennungsmodell. Modellherkunft, SHA-256 und Lizenz stehen in `assets/ocr/NOTICE.txt`; beim Start erfolgt kein Download. Es ist kein zusätzliches Tesseract erforderlich.
 - Zur semantischen Indexierung werden die extrahierten Dokumenttexte an die konfigurierte Embedding-API gesendet. Beim Fragen werden Frage und gegebenenfalls Gesprächskontext eingebettet; für die Antwort werden passende Auszüge und die letzten Gesprächsnachrichten an das konfigurierte Chatmodell gesendet.
@@ -157,9 +160,9 @@ Gespeicherte Chatantworten und ihre damaligen Zitattexte bleiben als Verlauf erh
 
 ## Architektur
 
-**Frontend:** React, TypeScript, Vite, Lucide. **Backend:** FastAPI, SQLite, PyMuPDF und RapidOCR. Das Backend kann den gebauten Client selbst ausliefern, deshalb genügt für den POC ein lokaler Prozess.
+**Frontend:** React, TypeScript, Vite, Lucide. **Backend:** FastAPI, PostgreSQL, PyMuPDF und RapidOCR. Das Backend kann den gebauten Client selbst ausliefern, zusätzlich läuft PostgreSQL als eigener Dienst.
 
-Dokumente werden seitenweise in Textabschnitte mit Positionen zerlegt. Die Suche kombiniert BM25-artige Stichwortsuche mit Embedding-Ähnlichkeit über Reciprocal Rank Fusion. Workspace und Versionsumfang werden vor dem Ranking gefiltert. Jeder Archiv-Endpunkt prüft die Mitgliedschaft; der Browser sendet den Workspace explizit mit (bei PDF-/Bild-URLs als Query-Parameter). Für den POC liegen die Vektoren in SQLite und werden im Prozess verglichen; eine große Firmenablage braucht einen dafür ausgelegten Index.
+Dokumente werden seitenweise in Textabschnitte mit Positionen zerlegt. Die Suche kombiniert BM25-artige Stichwortsuche mit Embedding-Ähnlichkeit über Reciprocal Rank Fusion. Workspace und Versionsumfang werden vor dem Ranking gefiltert. Jeder Archiv-Endpunkt prüft die Mitgliedschaft; der Browser sendet den Workspace explizit mit (bei PDF-/Bild-URLs als Query-Parameter). Die Vektoren liegen in PostgreSQL und werden im Prozess verglichen; eine große Firmenablage braucht einen dafür ausgelegten Index.
 
 Das Modell liefert strukturierte Absätze mit Quellen-IDs und wörtlichen Zitaten. Der Server prüft, ob die IDs zu den Suchtreffern gehören und die zitierten Passagen tatsächlich vorkommen. Zahlen müssen im zugeordneten Quelltext vorkommen oder aus einer überprüften Decimal-Berechnung stammen. Die Quellenmetadaten werden aus der Datenbank erzeugt. Eine technisch korrekte Quellenangabe beweist trotzdem nicht, dass jede sprachliche Schlussfolgerung richtig ist.
 
@@ -178,7 +181,7 @@ Für die Entwicklung in zwei Terminals:
 
 ```bash
 # Projektwurzel
-RAYPAGE_DEV=true uv run uvicorn backend.main:app --reload --host 127.0.0.1 --port 8000 --no-proxy-headers
+RAYPAGE_DEV=true uv run uvicorn backend.main:create_app --factory --reload --host 127.0.0.1 --port 8000 --no-proxy-headers
 
 # Zweites Terminal
 cd frontend
@@ -249,3 +252,7 @@ Unter **Eingang** stehen Uploads, Scannerimporte und die erneute Texterkennung. 
 Beim Erneuern der Texterkennung bleibt digital erzeugter PDF-Text erhalten. Bildbasierte Scanseiten werden erneut erkannt, auch wenn sie bereits eine OCR-Textebene besitzen. Das Original bleibt unverändert. OCR kann Fehler enthalten; prüfe bei wichtigen Angaben die Originalseite.
 
 Wird während einer Chatantwort ein Dokument oder eine Version hinzugefügt, verwirft Raypage die Antwort mit einem Hinweis auf den geänderten Bestand. Deine Frage bleibt im Eingabefeld und kann erneut gesendet werden. KI-Feldvorschläge prüfen dagegen nur ihr eigenes Quelldokument.
+
+## PostgreSQL verwenden
+
+Ab Version 0.1.1 verwendet Raypage ausschließlich PostgreSQL. Docker Compose startet den Datenbankdienst automatisch mit. Die [Datenbankanleitung](DATABASE.md) beschreibt Docker Compose, den ausdrücklichen Import bestehender Archive und die Sicherung. Dokumentdateien bleiben im Archivordner; Metadaten, Texte, Suchvektoren, Nutzer und Gespräche liegen in PostgreSQL. Vorhandene Dokumente müssen für den Wechsel weder erneut erfasst noch neu erkannt oder eingebettet werden. Die produktive Datenbank wird niemals automatisch umgestellt.

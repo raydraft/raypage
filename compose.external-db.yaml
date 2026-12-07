@@ -1,0 +1,8 @@
+# Use with compose.yaml for an independently managed PostgreSQL server.
+services:
+  raypage:
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL for your PostgreSQL server}
+    depends_on: !reset {}
+  postgres:
+    profiles: [bundled-database]

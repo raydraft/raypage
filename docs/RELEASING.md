@@ -1,10 +1,24 @@
 # Releasing Raypage
 
+## Release milestones
+
+The 0.1.x series is for early use and validation. The current candidate is 0.1.1, including the PostgreSQL transition. During this phase, a patch number does not promise a migration-free upgrade. Every release must document required configuration, data migration and recovery steps in the changelog.
+
+Version 0.2.0 is reserved for business readiness. The scope and acceptance criteria must be agreed before that release is declared ready. The proposed gates are:
+
+- Reviewed workspace and account isolation, permission revocation and concurrent access, with documented security review findings and resolved blockers.
+- Verified upgrades, scheduled backup operations, restore rehearsals and a documented recovery procedure for supported deployments.
+- Defined workload limits and measured behavior with larger archives, concurrent users and interrupted background jobs.
+- Usable administration, account recovery and invitations, with clear error handling and an agreed authentication policy.
+- Documented deployment, monitoring, data retention and provider data flows, plus release notes and passing CI for the exact release revision.
+
+These are planning criteria, not implemented features or a compliance certification. PostgreSQL alone does not establish business readiness.
+
 ## Prepare a candidate
 
 1. Keep `backend/__init__.py`, `pyproject.toml`, `frontend/package.json` and its lockfile version aligned. Refresh `uv.lock` with `uv lock` when project metadata changes. Update the changelog and Docker version label.
 2. Review every added file; add only public source/build/documentation files to `release-files.txt`. Never add `.token`, `.env`, private documents, databases, backups or local test outputs. The original separator fixture and fictional README screenshot are intentional public assets.
-3. Run backend tests, frontend build and offline browser tests. Run `scripts/check_release.py`, the dependency audits and a Docker smoke test. Audit installed/locked dependencies, not an empty tool environment.
+3. Run backend tests with PostgreSQL as described in [database testing](DATABASE.md#development-and-ci), frontend build and offline browser tests. Run `scripts/check_release.py`, the dependency audits and the standard PostgreSQL Compose smoke test. Audit installed/locked dependencies, not an empty tool environment.
 4. Check a clean checkout of the candidate revision with frozen lockfiles and build Docker from there. Rehearse backup and restore with fictional data, never overwrite the live archive.
 5. Inspect screenshots, license/model provenance, documentation links and the release checklist. Builds keep dependency notices and Python distribution metadata. If you distribute additional binaries from other projects, fulfill their source/notices obligations as applicable.
 
@@ -27,8 +41,8 @@ The public repository is [raydraft/raypage](https://github.com/raydraft/raypage)
 - Inspect the staged file list and publish only reviewed source files. Keep the source for every deployed version available through the repository and its release tags.
 - Enable private vulnerability reporting in GitHub settings. Enable dependency alerts/secret scanning where available. Protect `main` and require the CI check; these are repository settings, not enabled by merely adding workflows.
 - Let GitHub Actions run on the actual repository; local verification is not a substitute for a successful hosted workflow run.
-- Once CI passes, create the `v0.1.0` tag and release using `CHANGELOG.md`. Publish container images together with the corresponding public source and retained notices.
-- Version 0.1 has no public image registry or automatic deployment configured.
+- Once CI passes, create the `v0.1.1` tag and release using `CHANGELOG.md`. Publish container images together with the corresponding public source and retained notices.
+- Version 0.1.1 has no public image registry or automatic deployment configured.
 
 ## Modified deployments
 

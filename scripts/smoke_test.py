@@ -8,6 +8,9 @@ import urllib.request
 import http.cookiejar
 import http.client
 
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from backend import __version__
 
 def main():
     base = sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:8000"
@@ -26,7 +29,7 @@ def main():
             if attempt == 29:
                 raise
             time.sleep(1)
-    assert health["ok"] and health["version"] == "0.1.0"
+    assert health["ok"] and health["version"] == __version__
     assert json.loads(request("/api/auth/status"))["setup_required"], "Use a fresh disposable archive"
     assert "Raypage" in request("/").decode()
     assert b"GNU AFFERO GENERAL PUBLIC LICENSE" in request("/api/license")

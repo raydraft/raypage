@@ -34,6 +34,9 @@ class Unit:
     rect: tuple[float, float, float, float]  # normalisiert
     block: int
 
+    def __post_init__(self):
+        self.text = self.text.replace("\x00", "")
+
 
 @dataclass
 class Prepared:

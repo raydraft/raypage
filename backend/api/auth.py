@@ -26,7 +26,7 @@ def register_routes(app):
             raise HTTPException(422, "Das Passwort muss mindestens 10 Zeichen lang sein.")
         pw_hash = hash_password(body.password)
         uid = new_id()
-        conn.execute("BEGIN IMMEDIATE")
+        conn.begin_write()
         try:
             if conn.execute("SELECT 1 FROM users LIMIT 1").fetchone():
                 conn.execute("ROLLBACK")

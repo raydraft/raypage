@@ -2,8 +2,8 @@ from datetime import datetime, timedelta, timezone
 
 from fastapi.testclient import TestClient
 
-from backend.db import connect, init_db
-from conftest import PASSWORD, make_pdf, upload
+from backend.db import connect
+from conftest import PASSWORD, make_pdf
 
 
 def ws_id(c):
@@ -60,7 +60,7 @@ def test_invite_flow_existing_user_and_chat_privacy(app, client, second_client):
     team = client.post("/api/workspaces", json={"name": "Team"}).json()["id"]
     inv = _invite(client, team, "B@Example.org")
     assert inv["email"] == "b@example.org" and len(inv["token"]) >= 30
-    conn = connect(app.state.settings.db_path)
+    conn = connect(app.state.settings.database_url)
     stored = conn.execute("SELECT token_hash FROM workspace_invites").fetchone()["token_hash"]
     assert stored != inv["token"] and inv["token"] not in stored
     conn.close()
@@ -123,7 +123,7 @@ def test_invite_rejections(app, client, second_client):
         assert anon.post("/api/invites/inspect", json={"token": inv2["token"]}).status_code == 404
     # abgelaufen
     inv3 = _invite(client, team, "d@example.org")
-    conn = connect(app.state.settings.db_path)
+    conn = connect(app.state.settings.database_url)
     conn.execute("UPDATE workspace_invites SET expires_at=? WHERE id=?",
                  ((datetime.now(timezone.utc) - timedelta(seconds=1)).isoformat(), inv3["id"]))
     conn.close()
@@ -152,7 +152,7 @@ def test_demo_isolated_per_workspace(client):
 def test_ingest_rechecks_membership(app, client, second_client):
     from backend.ingest import IngestError, ingest
     team = client.post("/api/workspaces", json={"name": "Team"}).json()["id"]
-    conn = connect(app.state.settings.db_path)
+    conn = connect(app.state.settings.database_url)
     uid = conn.execute("SELECT id FROM users WHERE email='b@example.org'").fetchone()["id"]
     try:
         ingest(conn, app.state.settings, team, uid, "a.pdf", make_pdf(["Text für den Test hier"]))
@@ -163,53 +163,9 @@ def test_ingest_rechecks_membership(app, client, second_client):
     conn.close()
 
 
-def test_migration_legacy_data_to_personal_workspaces(tmp_path):
-    from backend.config import Settings
-    s = Settings(data_dir=tmp_path / "d")
-    init_db(s)
-    conn = connect(s.db_path)
-    # Altzustand simulieren: Workspace-Schema zurückbauen
-    conn.executescript("""
-        DROP TABLE workspace_invites; DROP TABLE workspace_members; DROP TABLE workspace_bootstrap;
-        DROP INDEX ux_documents_ws_demo; DROP INDEX ix_documents_ws; DROP INDEX ix_conv_user;
-        DROP INDEX ix_documents_ws_deleted;
-        ALTER TABLE documents DROP COLUMN deleted_at; ALTER TABLE documents DROP COLUMN purge_pending;
-        ALTER TABLE documents DROP COLUMN workspace_id; ALTER TABLE conversations DROP COLUMN workspace_id;
-        DROP TABLE workspaces;
-        CREATE UNIQUE INDEX ux_documents_demo ON documents(user_id, demo_key) WHERE demo_key IS NOT NULL;
-        PRAGMA user_version=0;""")
-    for u in ("u1", "u2"):
-        conn.execute("INSERT INTO users VALUES(?,?,?,?)", (u, u + "@x.de", "h", "t"))
-        conn.execute("INSERT INTO documents(id,user_id,title,created_at,demo_key) VALUES(?,?,?,?,?)",
-                     ("d" + u, u, "t", "t", "k"))
-        conn.execute("INSERT INTO versions(id,document_id,number,filename,file_path,mime_type,sha256,page_count,created_at)"
-                     " VALUES(?,?,1,'f','p','application/pdf','s',1,'t')", ("v" + u, "d" + u))
-        conn.execute("INSERT INTO conversations(id,user_id,title,created_at) VALUES(?,?,?,?)", ("c" + u, u, "t", "t"))
-    conn.close()
-    init_db(s)
-    init_db(s)  # idempotent
-    conn = connect(s.db_path)
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == 8
-    assert {"deleted_at", "purge_pending"} <= {r["name"] for r in conn.execute("PRAGMA table_info(documents)")}
-    assert conn.execute("SELECT COUNT(*) FROM workspaces").fetchone()[0] == 2
-    for u in ("u1", "u2"):
-        ws = conn.execute("SELECT workspace_id FROM workspace_members WHERE user_id=?", (u,)).fetchall()
-        assert len(ws) == 1
-        assert conn.execute("SELECT workspace_id FROM documents WHERE id=?", ("d" + u,)).fetchone()[0] == ws[0][0]
-        assert conn.execute("SELECT workspace_id FROM conversations WHERE id=?", ("c" + u,)).fetchone()[0] == ws[0][0]
-    assert conn.execute("SELECT COUNT(*) FROM versions").fetchone()[0] == 2
-    # nach Austritt aus allen Workspaces kein neuer Workspace
-    conn.execute("DELETE FROM workspace_members WHERE user_id='u1'")
-    conn.close()
-    init_db(s)
-    conn = connect(s.db_path)
-    assert conn.execute("SELECT COUNT(*) FROM workspace_members WHERE user_id='u1'").fetchone()[0] == 0
-    conn.close()
-
-
 def test_legacy_direct_user_bootstrapped_on_login(app, client):
     from backend.security import hash_password, new_id, now_iso
-    conn = connect(app.state.settings.db_path)
+    conn = connect(app.state.settings.database_url)
     conn.execute("INSERT INTO users(id,email,password_hash,created_at) VALUES(?,?,?,?)",
                  (new_id(), "z@example.org", hash_password(PASSWORD), now_iso()))
     conn.close()

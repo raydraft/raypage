@@ -1,8 +1,18 @@
-# Raypage 0.1.0 release candidate
+# Raypage release verification
 
-## Latest verification: full review fixes, 2026-12-07
+## 0.1.1 candidate: PostgreSQL verification, 2026-12-08
 
-The current full suite passes 356 backend tests and 24 offline browser tests. One browser test requiring paid inference remains deliberately skipped. Frontend typecheck, production build and the release manifest check pass. Earlier counts below record previous stages, not the current total.
+The PostgreSQL change is assigned to 0.1.1. Version 0.2.0 is reserved for the [business readiness milestone](RELEASING.md#release-milestones). This candidate has not been tagged or published by the local workflow.
+
+The complete backend suite passed 385 tests with a PostgreSQL role without superuser privileges. After four final review corrections, the affected database, recovery and backup modules passed 56 tests, including six added cases. The offline browser suite passed 33 tests; one test requiring paid inference was deliberately skipped. The production Docker build and release manifest checks passed.
+
+A separate Compose setup verified backup and restore with the normal application user and database role. Restored login, document listing and byte-identical original retrieval passed. Losing the service database lock produced HTTP 503; an explicit application restart restored health. Claude Fable 5.2 found no blockers in the reviewed corrections and confirmed the four final changes in a focused follow-up. This was an AI code review, not an external security audit.
+
+The user also confirmed local upload, scan splitting and document questions after a fresh PostgreSQL installation. This manual check does not establish business readiness or replace migration and recovery tests. Hosted CI must still pass for the exact revision selected for release. Earlier verification below is historical and does not imply that old audits were rerun for this candidate.
+
+## Historical 0.1.0 verification: full review fixes, 2026-12-07
+
+At this stage, the full suite passed 356 backend tests and 24 offline browser tests. One browser test requiring paid inference remained deliberately skipped. Frontend typecheck, production build and the release manifest check passed. Counts in this historical section record earlier stages, not the current total.
 
 Regression coverage includes archive changes during chat generation, parallel title suggestions, recoverable worker/database failures, native PDF text preservation through an OCR job, capture recovery across versions, shared-workspace access, purged capture sources, metadata migration, trusted proxy chains and bounded multipart transfers. Provider responses use fictional fixtures; these runs did not send private documents or real email.
 

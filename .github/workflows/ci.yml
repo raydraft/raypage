@@ -15,6 +15,18 @@ jobs:
     env:
       HETZNER_INFERENCE_TOKEN: local-ci-placeholder
       HETZNER_BASE_URL: http://127.0.0.1:9
+      RAYPAGE_TEST_DATABASE_URL: postgresql://postgres:fictional-ci-password@localhost:5432/raypage_test
+    services:
+      postgres:
+        image: postgres:19.0-trixie
+        env:
+          POSTGRES_DB: raypage_test
+          POSTGRES_PASSWORD: fictional-ci-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d raypage_test"
+          --health-interval 5s --health-timeout 5s --health-retries 12
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -49,9 +61,13 @@ jobs:
         env:
           AI_TOKEN_FILE: ./.token.example
           INBOX_HOST_PATH: /tmp/raypage-ci-inbox
+          POSTGRES_PASSWORD: fictional-ci-password
+          DATABASE_URL: postgresql://raypage:fictional-ci-password@example.test/raypage
         run: |
           docker compose config --quiet
           docker compose -f compose.yaml -f compose.inbox.yaml config --quiet
+          docker compose -f compose.yaml -f compose.external-db.yaml config --quiet
+          docker compose -f compose.yaml -f compose.external-db.yaml -f compose.inbox.yaml config --quiet
       - name: Local OCR with network disabled
         run: |
           docker run --rm --network none --read-only --tmpfs /tmp:size=256m,mode=1777 \
@@ -67,16 +83,17 @@ jobs:
           assert result.ocr_pages == 1
           print('Bundled OCR works without network access')
           PY
-      - name: Container smoke test (isolated archive, no provider token)
+      - name: PostgreSQL Compose smoke test (isolated archive and database)
+        env:
+          AI_TOKEN_FILE: ./.token.example
+          POSTGRES_PASSWORD: fictional-ci-password
+          PORT: "8001"
         run: |
-          docker run -d --name raypage-ci --read-only --tmpfs /tmp:size=256m,mode=1777 \
-            --cap-drop ALL --security-opt no-new-privileges:true \
-            -e HETZNER_BASE_URL=http://127.0.0.1:9 \
-            -p 127.0.0.1:8000:8000 -v raypage-ci-data:/app/data raypage:ci
-          uv run --frozen python scripts/smoke_test.py http://127.0.0.1:8000
-      - name: Container cleanup
+          docker compose -p raypage-postgres-ci -f compose.yaml up --build -d --wait
+          uv run --frozen python scripts/smoke_test.py http://127.0.0.1:8001
+      - name: PostgreSQL Compose cleanup
         if: always()
-        run: |
-          docker logs raypage-ci || true
-          docker rm -f raypage-ci || true
-          docker volume rm raypage-ci-data || true
+        env:
+          AI_TOKEN_FILE: ./.token.example
+          POSTGRES_PASSWORD: fictional-ci-password
+        run: docker compose -p raypage-postgres-ci -f compose.yaml down --volumes

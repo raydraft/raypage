@@ -16,7 +16,7 @@ Optional SMTP sends the invited email address, workspace name and invitation lin
 
 ## Stored data
 
-The data volume contains documents, image originals and PDF copies, OCR text, metadata, vectors, chats, source quotes, users, hashed passwords/session tokens, workspace membership, invitations, and upload jobs. The database is SQLite; the application does not encrypt these at rest. Protect the host and backups accordingly.
+Raypage stores documents, image originals and PDF copies, OCR text, metadata, vectors, chats, source quotes, users, hashed passwords/session tokens, workspace membership, invitations, and upload jobs. Database rows are stored in PostgreSQL while original files and pending uploads remain in the archive volume. Standard Compose uses a separate PostgreSQL volume on the same host. The application does not encrypt these at rest. Protect the file host, database server and backups accordingly. See [database setup](DATABASE.md).
 
 A workspace is an authorization boundary enforced by the application. It is not a separate container/database or cryptographic boundary. Members share documents and versions; conversations are private to their author within that workspace. A host/database administrator can access all data.
 

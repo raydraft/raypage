@@ -5,6 +5,9 @@ import fcntl
 import logging
 import threading
 
+from .storage.lease import LeaseLost
+from .storage.transactions import COMMIT_FAILURES, CommitUncertain, commit_files
+
 from . import extraction, ocr_refresh
 from .db import connect
 from .ingest import IngestError, _is_member, _write, clean_filename, ingest, reindex
@@ -77,7 +80,7 @@ def enqueue(conn, settings, workspace_id, user_id, job_id, filename, data, title
         raise IngestError(422, "Nur PDF-, JPEG- und PNG-Dateien werden unterstützt.")
     path = settings.data_dir / "jobs" / (job_id + ".upload")
     created = False
-    conn.execute("BEGIN IMMEDIATE")
+    conn.begin_write()
     try:
         if not _is_member(conn, workspace_id, user_id):
             raise IngestError(404, "Nicht gefunden.")
@@ -104,16 +107,24 @@ def enqueue(conn, settings, workspace_id, user_id, job_id, filename, data, title
                 conn.execute("COMMIT")
                 return None
         path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        _write(path, data)
-        created = True
+        if path.exists():
+            # A previous attempt may have lost its COMMIT reply before publishing
+            # a job. Under WRITE_LOCK, reuse only identical staging bytes.
+            if path.is_symlink() or path.read_bytes() != data:
+                raise IngestError(409, "Diese Auftragskennung wird bereits verwendet.")
+        else:
+            _write(path, data)
+            created = True
         now = now_iso()
         conn.execute("INSERT INTO upload_jobs(id,workspace_id,user_id,filename,title,target_document_id,note,"
                      "created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)",
                      (job_id, workspace_id, user_id, clean_filename(filename), (title or "")[:200],
                       document_id, (note or "")[:500], now, now))
         result = shape(conn, owned(conn, workspace_id, user_id, job_id))
-        conn.execute("COMMIT")
+        commit_files(conn)
         return result
+    except COMMIT_FAILURES:
+        raise
     except BaseException:
         if conn.in_transaction:
             conn.execute("ROLLBACK")
@@ -123,7 +134,7 @@ def enqueue(conn, settings, workspace_id, user_id, job_id, filename, data, title
 
 
 def enqueue_ocr(conn, workspace_id, user_id, job_id, version_id):
-    conn.execute("BEGIN IMMEDIATE")
+    conn.begin_write()
     try:
         row = ocr_refresh.source(conn, workspace_id, user_id, version_id)
         if conn.execute("SELECT 1 FROM upload_jobs WHERE id=?", (job_id,)).fetchone():
@@ -152,7 +163,8 @@ def enqueue_ocr(conn, workspace_id, user_id, job_id, version_id):
 
 
 class Worker:
-    def __init__(self, settings):
+    def __init__(self, settings, lease=None):
+        self.lease = lease
         self.settings = settings
         self.stop_event = threading.Event()
         self.ready = threading.Event()
@@ -201,10 +213,12 @@ class Worker:
             while not self.stop_event.is_set():
                 conn = None
                 try:
-                    conn = connect(self.settings.db_path)
+                    if self.lease:
+                        self.lease.check()
+                    conn = connect(self.settings.database_url, guard=self.lease.check if self.lease else None)
                     conn.execute("UPDATE upload_jobs SET status='queued',stage='queued',updated_at=? "
                                  "WHERE status='running'", (now_iso(),))
-                    conn.execute("BEGIN IMMEDIATE")
+                    conn.begin_write()
                     try:
                         for path in (self.settings.data_dir / "jobs").glob("*.upload"):
                             row = conn.execute("SELECT status FROM upload_jobs WHERE id=?", (path.stem,)).fetchone()
@@ -218,13 +232,20 @@ class Worker:
                     while not self.stop_event.is_set():
                         self.wake.clear()
                         try:
+                            if self.lease:
+                                self.lease.check()
                             self.inbox.tick(conn)
+                        except LeaseLost:
+                            raise
                         except Exception as exc:
                             if conn.in_transaction:
                                 conn.execute("ROLLBACK")
                             log.warning("Eingangsordner-Prüfung fehlgeschlagen: %s", type(exc).__name__)
                         if not self.process_next(conn):
                             self.wake.wait(1)
+                except LeaseLost:
+                    self.ready.clear()
+                    return  # fail closed until the application is restarted
                 except Exception as exc:
                     self.ready.clear()
                     log.error("Verarbeitung wird nach Fehler erneut gestartet: %s", type(exc).__name__)
@@ -242,6 +263,8 @@ class Worker:
         path = self.settings.data_dir / "jobs" / (jid + ".upload")
 
         def progress(stage, page=0, total=0):
+            if self.lease:
+                self.lease.check()
             if not _is_member(conn, workspace, user):
                 raise IngestError(404, "Kein Zugriff mehr auf diesen Workspace.")
             conn.execute("UPDATE upload_jobs SET status='running',stage=?,page=?,total_pages=?,updated_at=? WHERE id=?",
@@ -269,6 +292,9 @@ class Worker:
                 raise IngestError(404, "Kein Zugriff mehr auf diesen Workspace.")
             conn.execute("UPDATE upload_jobs SET status='done',stage='done',warning=?,error=NULL,updated_at=? WHERE id=?",
                          (warning, now_iso(), jid))
+        except (CommitUncertain, LeaseLost):
+            conn.close()
+            raise  # reconnect and recover saved_at; never mark this job failed
         except Exception as exc:
             if conn.in_transaction:
                 conn.execute("ROLLBACK")
@@ -279,7 +305,8 @@ class Worker:
                          (message, now_iso(), jid))
             log.warning("Upload-Job fehlgeschlagen: %s", type(exc).__name__)
         finally:
-            state = conn.execute("SELECT status FROM upload_jobs WHERE id=?", (jid,)).fetchone()
-            if state is None or state["status"] in {"done", "failed"}:
-                remove_staging(path)
+            if not conn.raw.closed:
+                state = conn.execute("SELECT status FROM upload_jobs WHERE id=?", (jid,)).fetchone()
+                if state is None or state["status"] in {"done", "failed"}:
+                    remove_staging(path)
         return True

@@ -6,6 +6,10 @@ import json
 
 import pymupdf as fitz
 
+from .storage.transactions import COMMIT_FAILURES, commit_files
+from .storage.postgres import validate_text
+from .storage.lease import LeaseLost
+
 from . import document_lifecycle as lifecycle, scan_import
 from .ingest import IngestError, _cleanup, _write
 from .security import new_id, now_iso
@@ -68,7 +72,7 @@ def _validate(groups, excluded, count):
 
 def begin(conn, settings, workspace_id, user_id, version_id, groups, excluded):
     plan = json.dumps({"groups": groups, "excluded": sorted(excluded)}, separators=(",", ":"))
-    conn.execute("BEGIN IMMEDIATE")
+    conn.begin_write()
     try:
         existing = conn.execute("SELECT id,plan FROM scan_imports WHERE source_version_id=?", (version_id,)).fetchone()
         if existing:
@@ -104,6 +108,7 @@ def _item(conn, import_id, item_id):
 
 def save_item(conn, settings, workspace_id, user_id, import_id, item_id, metadata):
     values = {k: " ".join(metadata.get(k, "").split()) for k in ("sender", "designation", "document_date")}
+    validate_text(values.values())
     if (not values["designation"] or len(values["designation"]) > 200
             or len(values["sender"]) > 200 or len(values["document_date"]) > 100):
         raise IngestError(422, "Bitte eine Bezeichnung und gültige Dokumentangaben eingeben.")
@@ -147,7 +152,7 @@ def save_item(conn, settings, workspace_id, user_id, import_id, item_id, metadat
             _write(target, data)
             written.append(target)
 
-        conn.execute("BEGIN IMMEDIATE")
+        conn.begin_write()
         try:
             # A parallel retry may have published this item while extraction ran.
             _import(conn, workspace_id, user_id, import_id)
@@ -176,16 +181,18 @@ def save_item(conn, settings, workspace_id, user_id, import_id, item_id, metadat
                 if not remaining and not unchanged:
                     conn.execute("UPDATE documents SET deleted_at=? WHERE id=?", (created, row["document_id"]))
                 lifecycle.bump_revision(conn, workspace_id)
-            conn.execute("COMMIT")
+            commit_files(conn)
             published = not duplicate
         except BaseException:
             if conn.in_transaction:
                 conn.execute("ROLLBACK")
             raise
+    except COMMIT_FAILURES:
+        raise
     except BaseException as e:
         if not published:
             _cleanup(written)
-        if isinstance(e, IngestError) or not isinstance(e, Exception):
+        if isinstance(e, (IngestError, LeaseLost)) or not isinstance(e, Exception):
             raise
         raise IngestError(500, "Dieses Dokument konnte nicht gespeichert werden. Bereits gespeicherte Vorgänge bleiben erhalten.") from None
     if duplicate:

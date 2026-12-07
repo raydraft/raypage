@@ -4,9 +4,11 @@ Please open a focused issue or pull request. English or German is welcome. Descr
 
 ## Local workflow
 
+All application tests run on PostgreSQL. See [database testing](docs/DATABASE.md#development-and-ci) for a disposable database and the required `RAYPAGE_TEST_DATABASE_URL`. Keep the frozen SQLite import fixtures compatible with old archives; do not extend their schema with new application features.
+
 1. Use Python 3.14.10, uv 0.13.13, Node.js 26.14.0 LTS, npm 12.2.3, and the Linux OpenCV runtime libraries if needed (`libgomp1`). Docker is the supported path on Windows.
 2. Run `uv sync --frozen`, then `npm ci` in `frontend/`.
-3. Start the backend with `uv run --frozen uvicorn backend.main:app --reload --host 127.0.0.1 --port 8000`; in another terminal run `npm run dev` in `frontend/`.
+3. Export `DATABASE_URL` for a dedicated development archive, then start the backend with `uv run --frozen uvicorn backend.main:create_app --factory --reload --host 127.0.0.1 --port 8000`; in another terminal run `npm run dev` in `frontend/`.
 4. Use only a private `.token` or `HETZNER_INFERENCE_TOKEN` for manual AI testing. Normal automated tests must not use a paid provider.
 5. Run `uv run --frozen pytest -q`, `npm run build`, and `npm run test:e2e` (the latter two from `frontend/`). Install the Playwright Chromium browser first. Backend changes need focused tests for meaningful failure cases; visual copy changes usually need a build and browser check.
 6. Run `uv run --frozen python scripts/check_release.py`. Add new distributable files explicitly to `release-files.txt`.
