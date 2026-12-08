@@ -1,6 +1,7 @@
 services:
   raypage:
     build: .
+    image: ${RAYPAGE_IMAGE:-}
     ports:
       - "127.0.0.1:${PORT:-8000}:8000"
     environment:
@@ -31,6 +32,7 @@ services:
       APP_ORIGIN: ${APP_ORIGIN:-}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
       TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
+      RAYPAGE_UPDATE_CHECKS: ${RAYPAGE_UPDATE_CHECKS:-true}
     depends_on:
       postgres:
         condition: service_healthy

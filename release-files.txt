@@ -190,3 +190,13 @@ deploy/raypage-backup.timer
 docs/SCHEDULED_BACKUPS.md
 scripts/scheduled_backup.py
 tests/test_scheduled_backup.py
+.github/workflows/publish.yml
+scripts/release_info.py
+scripts/release_metadata.py
+scripts/update.py
+backend/updates.py
+frontend/src/updates.tsx
+frontend/e2e/updates.spec.ts
+tests/test_release_updates.py
+tests/test_update.py
+docs/UPDATES.md

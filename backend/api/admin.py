@@ -40,6 +40,10 @@ def events(conn, before, workspace_id=None):
 def register_routes(app):
     credentials = app.state.credentials_limiter
 
+    @app.get('/api/admin/updates')
+    def updates(user=Depends(require_operator)):
+        return app.state.update_checker.status()
+
     @app.get('/api/admin/status')
     def status(user=Depends(get_user), conn=Depends(get_conn)):
         return {'is_operator': operator(conn, user['id'])}

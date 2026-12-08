@@ -2375,3 +2375,4 @@ input:focus, textarea:focus, select:focus {
 .admin-events { list-style: none; padding: 0; max-height: 22rem; overflow: auto; }
 .admin-events li { display: grid; gap: .3rem; padding: .8rem 0; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
 .admin-events time, .admin-events span { font-size: .85rem; }
+.update-command{white-space:pre-wrap;overflow-wrap:anywhere;padding:12px;background:var(--surface-alt,#f3f4f6);border-radius:8px}

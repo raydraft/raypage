@@ -45,6 +45,8 @@ When upgrading from Fundstelle, the service name changes to `raypage`; old QR sh
 
 ## Offline backup
 
+The [release update command](UPDATES.md) takes a separate, mandatory verified backup before every installation. Its recovery record names the exact backup and previous image; scheduled retention never removes these update backups.
+
 For host scheduling, retention and machine-readable backup status, see [scheduled backups](SCHEDULED_BACKUPS.md). The scheduled runner uses the same offline snapshot format and restores through the procedure below.
 
 These commands use the bundled PostgreSQL deployment. For an external database, include `-f compose.yaml -f compose.external-db.yaml`. Leave PostgreSQL running while the application is stopped.

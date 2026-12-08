@@ -17,6 +17,7 @@ class Settings:
     session_hours: int = 24 * 7
     dev_origins: bool = False
     trusted_proxies: tuple[str, ...] = ()
+    update_checks: bool = True
 
     @property
     def uploads_dir(self) -> Path:
@@ -37,4 +38,5 @@ def load_settings(data_dir: str | os.PathLike | None = None) -> Settings:
     if not database_url.startswith(("postgresql://", "postgres://")):
         raise ValueError("DATABASE_URL is required and must be a PostgreSQL URL")
     return Settings(data_dir=Path(data_dir).resolve(), database_url=database_url, app_origin=origin, cookie_secure=secure,
-                    dev_origins=os.environ.get("RAYPAGE_DEV", "").lower() == "true", trusted_proxies=proxies)
+                    dev_origins=os.environ.get("RAYPAGE_DEV", "").lower() == "true", trusted_proxies=proxies,
+                    update_checks=os.environ.get('RAYPAGE_UPDATE_CHECKS', 'true').lower() in {'true', '1', 'yes'})

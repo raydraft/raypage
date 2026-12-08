@@ -69,6 +69,7 @@ Workspace access is checked by the server before retrieval and document access. 
 - [Architecture and limits](docs/ARCHITECTURE.md).
 - [Security policy](SECURITY.md), [contributing](CONTRIBUTING.md), [changelog](CHANGELOG.md).
 - [Release procedure](docs/RELEASING.md) and [release verification](docs/RELEASE_CHECKLIST.md).
+- [Update notices and installation with automatic backups](docs/UPDATES.md).
 
 ## Development
 

@@ -1,5 +1,15 @@
 # Raypage release verification
 
+## Towards 0.2: release updates with mandatory backups, 2026-12-08
+
+Operators can see stable release notices and a host update command. Each actual update requires a newly created, verified database/file backup before replacing the app. Update backups and recovery records are retained separately from scheduled-backup rotation. The publication workflow advertises an update only after the versioned public image is available; merging a PR does not publish or install it.
+
+The full backend suite passed **524 tests**; after review corrections and further regressions, **79 affected tests** passed. The full offline browser suite passed **44 tests**, with one paid inference test skipped. Frontend typecheck/build, the production Docker build, release manifest and whitespace checks passed. Coverage includes operator authorization, incomplete publication, disabled/offline checks, mandatory backup ordering, restart races, configuration drift, failed backups, schema downgrade refusal, environment preservation and cleanup errors after a verified update.
+
+A disposable Compose project with fictional data passed fresh setup/upload, forced backup-verification failure with recovery of the previous app, and a successful update preserving the PostgreSQL container and byte-identical original PDF. A deliberately broken target changed the schema and failed startup; the updater stopped it without reopening the old app. Its automatic pre-update backup restored into a separate empty database/archive, preserving login and original-file access. Local fixture images exercised the updater; public GHCR delivery, multi-architecture publication and a real release have not been performed. No live inference or SMTP delivery was used.
+
+Claude Fable 5.2 reviewed the implementation and two correction rounds. Its final focused review found no remaining blocker or medium finding; a remaining low-priority warning-combination issue was then fixed and regression-tested. The Docker rehearsal also passed with literal dollar signs in the env configuration and a repeated update command against a failed, stopped target. The AI review is not an external audit.
+
 ## Towards 0.2: scheduled backups, 2026-12-08
 
 The host runner adds scheduled offline Docker backups, verified retention and machine-readable status without changing the app schema, UI or account roles. Linux and macOS examples use a fixed daily 03:00 window and retain seven successful backups. Schedules require explicit installation; none was activated during development.

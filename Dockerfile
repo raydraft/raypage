@@ -41,6 +41,7 @@ RUN apt-get update \
     && chown raypage:raypage /app/data
 WORKDIR /app
 LABEL org.opencontainers.image.title="Raypage" \
+    org.opencontainers.image.source="https://github.com/raydraft/raypage" \
     org.opencontainers.image.version="0.1.1" \
     org.opencontainers.image.licenses="AGPL-3.0-only" \
     org.opencontainers.image.description="Out of mind, within reach. A document archive with verifiable sources that runs on your own server."

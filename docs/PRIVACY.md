@@ -33,6 +33,8 @@ Account operators can inspect account addresses and administrative events, but t
 
 The application includes no external analytics, advertising or fonts. The browser does not send requests directly to the inference provider. Network requests during installation/build download software dependencies. Runtime OCR models come with the application or its installed packages. The source code link opens the public GitHub repository in a new tab; it does not transmit documents or archive data.
 
+When an operator opens the app, the server checks public GitHub release metadata for update notices. These requests contain no account, document, host name or installed-version data; GitHub sees the server's IP address. Checks are cached and can be disabled with `RAYPAGE_UPDATE_CHECKS=false`. See [updates](UPDATES.md).
+
 ## Temporary chats
 
 The German **Chat speichern** switch defaults to enabled. When disabled, Raypage does not persist conversation rows, messages or citations for those requests. Follow-up context is held in browser memory and submitted with subsequent questions. Reloading or closing the page discards that local context. Requests still use the configured inference provider; disabling Raypage storage does not change the provider's data policies. Existing saved conversations are not deleted by the switch.

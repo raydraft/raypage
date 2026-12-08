@@ -4,6 +4,7 @@ import { api, errorText, User } from "./api";
 import { Language, systemText, t, useLanguage } from "./i18n";
 import { AccountSecurity } from "./account-security";
 import { Administration } from "./administration";
+import { Updates, UpdateStatus } from "./updates";
 import { Modal, Spinner } from "./ui";
 
 export function LanguageSelect() {
@@ -50,6 +51,18 @@ export function AccountMenu({ user, onLogout }: { user: User; onLogout: () => vo
   const [open, setOpen] = useState(false);
   const [operator, setOperator] = useState(false);
   const [administration, setAdministration] = useState(false);
+  const [updates, setUpdates] = useState(false);
+  const [updateStatus, setUpdateStatus] = useState<UpdateStatus | null>(null);
+  const [updateError, setUpdateError] = useState(false);
+  useEffect(() => {
+    setUpdateStatus(null); setUpdateError(false);
+    if (!operator) return;
+    const controller = new AbortController();
+    api<UpdateStatus>("/admin/updates", { signal: controller.signal })
+      .then(result => { if (!controller.signal.aborted) setUpdateStatus(result); })
+      .catch(() => { if (!controller.signal.aborted) setUpdateError(true); });
+    return () => controller.abort();
+  }, [operator, user.id]);
   useEffect(() => {
     let active = true;
     api<{ is_operator: boolean }>("/admin/status").then(result => { if (active) setOperator(result.is_operator); })
@@ -96,6 +109,8 @@ export function AccountMenu({ user, onLogout }: { user: User; onLogout: () => vo
       <strong className="account-email">{user.email}</strong>
       <LanguageSelect />
       {operator && <button className="account-logout" onClick={() => { setOpen(false); setAdministration(true); }}>{t("Konten verwalten")}</button>}
+      {operator && <button className="account-logout" onClick={() => { setOpen(false); setUpdates(true); }}>
+        {updateStatus?.status === "available" ? t("Update verfügbar") : t("Updates")}</button>}
       <button className="account-logout" onClick={() => { setOpen(false); setSecurity("password"); }}>{t("Passwort ändern")}</button>
       <button className="account-logout" onClick={() => { setOpen(false); setSecurity("sessions"); }}>{t("Andere Sitzungen abmelden")}</button>
       <button className="account-logout" onClick={() => { setOpen(false); setConfirmLogout(true); }}>
@@ -107,6 +122,9 @@ export function AccountMenu({ user, onLogout }: { user: User; onLogout: () => vo
     }} />}
     {administration && <Administration userId={user.id} onClose={() => {
       setAdministration(false); requestAnimationFrame(() => trigger.current?.focus());
+    }} />}
+    {updates && <Updates status={updateStatus} error={updateError} onClose={() => {
+      setUpdates(false); requestAnimationFrame(() => trigger.current?.focus());
     }} />}
     {confirmLogout && <LogoutConfirmation onClose={closeConfirmation} onLogout={async () => {
       await api("/auth/logout", { method: "POST" });

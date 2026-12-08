@@ -444,5 +444,20 @@
   "Konten aktualisieren": "Refresh accounts",
   "Einladungs-ID": "Invitation ID",
   "Dieses Konto erhält beim Entsperren wieder seine Betreiberrechte.": "Enabling this account restores its operator rights.",
-  "Diese Adresse kann derzeit nicht eingeladen werden.": "This address cannot be invited at this time."
+  "Diese Adresse kann derzeit nicht eingeladen werden.": "This address cannot be invited at this time.",
+  "Updates": "Updates",
+  "Installierte Version": "Installed version",
+  "Der Update-Status konnte nicht geprüft werden. Deine Installation läuft unverändert weiter.": "Could not check for updates. Your installation continues running unchanged.",
+  "Die Suche nach Updates ist auf diesem Server deaktiviert.": "Update checks are disabled on this server.",
+  "Es ist noch keine fertige Release-Version zum Herunterladen verfügbar.": "No ready release is available to download yet.",
+  "Du verwendest die aktuelle oder eine neuere Version.": "You are running the current version or a newer version.",
+  "Version {0} ist verfügbar.": "Version {0} is available.",
+  "Änderungen ansehen": "View changes",
+  "Update-Anleitung": "Update instructions",
+  "Führe diesen Befehl im Installationsverzeichnis auf dem Server aus:": "Run this command in the installation directory on the server:",
+  "Der Update-Befehl erstellt vor jeder Aktualisierung automatisch ein geprüftes Backup. Ohne erfolgreiches Backup wird das Update nicht installiert.": "The update command automatically creates a verified backup before every update. The update is not installed without a successful backup.",
+  "Die Sicherung liegt standardmäßig unter .work/update-backups. Der Befehl nennt den genauen Pfad und legt einen Wiederherstellungsvermerk dazu ab. Update-Backups werden nicht automatisch gelöscht.": "Backups are stored under .work/update-backups by default. The command prints the exact path and saves a recovery record alongside it. Update backups are never automatically deleted.",
+  "Während Backup und Update ist die App kurz nicht erreichbar. Bei einer fehlgeschlagenen Datenbankmigration kann die Rückkehr zur vorherigen Version eine Wiederherstellung benötigen.": "The app is briefly unavailable during backup and update. After a failed database migration, returning to the previous version may require restoring a backup.",
+  "Zuletzt geprüft": "Last checked",
+  "Update verfügbar": "Update available"
 }
