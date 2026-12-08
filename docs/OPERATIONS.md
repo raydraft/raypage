@@ -45,6 +45,8 @@ When upgrading from Fundstelle, the service name changes to `raypage`; old QR sh
 
 ## Offline backup
 
+For host scheduling, retention and machine-readable backup status, see [scheduled backups](SCHEDULED_BACKUPS.md). The scheduled runner uses the same offline snapshot format and restores through the procedure below.
+
 These commands use the bundled PostgreSQL deployment. For an external database, include `-f compose.yaml -f compose.external-db.yaml`. Leave PostgreSQL running while the application is stopped.
 
 A complete backup needs both the database and files. Stop the service so no document changes can occur. The helper refuses to run while the web application or upload worker holds its lock, including when the worker is recovering. Keep the backup outside `/app/data`; it contains sensitive data and is **not encrypted**.

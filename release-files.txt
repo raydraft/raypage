@@ -184,3 +184,9 @@ scripts/manage_accounts.py
 frontend/src/administration.tsx
 tests/test_administration.py
 frontend/e2e/administration.spec.ts
+deploy/org.raypage.backup.plist
+deploy/raypage-backup.service
+deploy/raypage-backup.timer
+docs/SCHEDULED_BACKUPS.md
+scripts/scheduled_backup.py
+tests/test_scheduled_backup.py
