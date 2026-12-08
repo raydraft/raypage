@@ -4,6 +4,7 @@ from fastapi import Depends, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 from .. import mailer
 from ..administration import cancel_jobs, record
+from ..upload_jobs import try_cleanup_finished_jobs
 from ..db import create_personal_workspace, ensure_personal_workspace
 from ..security import COOKIE_NAME, LoginLimiter, create_session, hash_password, lookup_session, new_id, now_iso, token_hash
 from datetime import datetime, timedelta, timezone
@@ -74,6 +75,8 @@ def register_routes(app):
         except BaseException:
             tx_abort(conn)
             raise
+        app.state.upload_worker.wake.set()
+        try_cleanup_finished_jobs(conn, settings.data_dir)
         return {"ok": True}
 
     @app.get("/api/workspaces/{workspace_id}/invites")
@@ -106,17 +109,25 @@ def register_routes(app):
         try:
             if member_role(conn, workspace_id, user["id"]) != "owner":
                 raise HTTPException(403, "Nur der Besitzer des Workspaces darf das.")
+            if conn.execute('SELECT 1 FROM users u JOIN account_controls a ON a.user_id=u.id '
+                            'WHERE u.email=? AND a.disabled_at IS NOT NULL', (email,)).fetchone():
+                raise HTTPException(409, 'Diese Adresse kann derzeit nicht eingeladen werden.')
             if conn.execute("SELECT 1 FROM users u JOIN workspace_members m ON m.user_id=u.id "
                             "WHERE m.workspace_id=? AND u.email=?", (workspace_id, email)).fetchone():
                 raise HTTPException(409, "Diese Person ist bereits Mitglied des Workspaces.")
             if body.send_email and not mail_limiter.consume(user["id"]):
                 raise HTTPException(429, "Zu viele Einladungsmails. Bitte später erneut versuchen.")
-            conn.execute("DELETE FROM workspace_invites WHERE workspace_id=? AND (email=? OR expires_at<=?)",
-                         (workspace_id, email, now.isoformat()))
+            previous = conn.execute('DELETE FROM workspace_invites WHERE workspace_id=? AND email=? RETURNING id,email,expires_at',
+                                    (workspace_id, email)).fetchall()
+            for invitation in previous:
+                if invitation['expires_at'] > now.isoformat():
+                    record(conn, 'invitation.revoked', user['id'], invitation['id'], workspace_id,
+                           invitation_id=invitation['id'], invitation_email=invitation['email'])
+            conn.execute('DELETE FROM workspace_invites WHERE workspace_id=? AND expires_at<=?', (workspace_id, now.isoformat()))
             conn.execute("INSERT INTO workspace_invites(id,workspace_id,email,token_hash,created_at,expires_at,created_by) "
                          "VALUES(?,?,?,?,?,?,?)", (iid, workspace_id, email, token_hash(token), now.isoformat(),
                                                    expires, user["id"]))
-            record(conn, 'invitation.created', user['id'], iid, workspace_id)
+            record(conn, 'invitation.created', user['id'], iid, workspace_id, invitation_id=iid, invitation_email=email)
             conn.execute("COMMIT")
         except BaseException:
             tx_abort(conn)
@@ -144,11 +155,12 @@ def register_routes(app):
         try:
             if member_role(conn, workspace_id, user["id"]) != "owner":
                 raise HTTPException(403, "Nur der Besitzer des Workspaces darf das.")
-            cur = conn.execute("DELETE FROM workspace_invites WHERE id=? AND workspace_id=?",
-                               (invite_id, workspace_id))
-            if cur.rowcount == 0:
+            invitation = conn.execute("DELETE FROM workspace_invites WHERE id=? AND workspace_id=? RETURNING email",
+                                      (invite_id, workspace_id)).fetchone()
+            if invitation is None:
                 raise nf("Einladung nicht gefunden.")
-            record(conn, 'invitation.revoked', user['id'], invite_id, workspace_id)
+            record(conn, 'invitation.revoked', user['id'], invite_id, workspace_id,
+                   invitation_id=invite_id, invitation_email=invitation['email'])
             conn.execute("COMMIT")
         except BaseException:
             tx_abort(conn)
@@ -224,7 +236,7 @@ def register_routes(app):
                          "VALUES(?,?,?,?) ON CONFLICT(workspace_id,user_id) DO NOTHING", (inv["workspace_id"], uid, "member", now_iso()))
             if pw_hash is not None:
                 token = create_session(conn, settings, uid)
-            record(conn, 'invitation.accepted', uid, uid, inv['workspace_id'])
+            record(conn, 'invitation.accepted', uid, uid, inv['workspace_id'], invitation_id=inv['id'], invitation_email=email)
             conn.execute("COMMIT")
         except BaseException:
             tx_abort(conn)  # der Versuch verbraucht die Einladung nicht

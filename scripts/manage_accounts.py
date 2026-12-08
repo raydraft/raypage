@@ -12,6 +12,7 @@ if __package__ in (None, ''):
 from backend.administration import AdministrationError, change_account, set_operator
 from backend.config import load_settings
 from backend.storage.postgres import initialize
+from backend.upload_jobs import try_cleanup_finished_jobs
 from scripts.backup import offline_database
 
 
@@ -31,10 +32,12 @@ def manage(root, database_url, action, email=None):
             else:
                 changed = change_account(conn, row['id'], action == 'disable')
             conn.execute('COMMIT')
-            return {'ok': True, 'changed': changed}
         except BaseException:
             conn.rollback()
             raise
+        if action == 'disable' and changed:
+            try_cleanup_finished_jobs(conn, root)
+        return {'ok': True, 'changed': changed}
 
 
 def main():

@@ -38,6 +38,7 @@ def create_app(data_dir=None) -> FastAPI:
     app.state.settings = settings
     app.state.database_lease = database_lease
     app.state.limiter = LoginLimiter()
+    app.state.credentials_limiter = LoginLimiter(limit=10, window=300)
     app.add_middleware(ResponseAccessMiddleware, settings=settings)
     app.add_middleware(GuardMiddleware, settings=settings)
 

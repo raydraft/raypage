@@ -44,7 +44,7 @@ def test_disable_revokes_sessions_resets_invites_and_unblock_requires_login(app,
     with closing(connect(app.state.settings.database_url)) as conn:
         conn.execute('INSERT INTO password_resets(token_hash,user_id,created_at,expires_at) VALUES(?,?,?,?)',
                      (token_hash('fictional-reset-token-that-is-long-enough'), target['id'], now_iso(), '2099-01-01T00:00:00+00:00'))
-    assert state(client, target['id']).json() == {'ok': True, 'changed': True}
+    assert state(client, target['id']).json()['changed'] is True
     assert state(client, target['id']).json()['changed'] is False
     assert second_client.get('/api/documents').status_code == 401
     assert second_client.post('/api/auth/login', json={'email': target['email'], 'password': PASSWORD}).status_code == 401
@@ -156,6 +156,7 @@ def test_cancelled_worker_does_not_resume_after_unblock(app, client, second_clie
         assert entered.wait(3)
         queued = queue(second_client).json()
         assert state(client, uid).status_code == 200
+        assert not (app.state.settings.data_dir / 'jobs' / (queued['id'] + '.upload')).exists()
         assert state(client, uid, False).status_code == 200
     finally:
         release.set()
@@ -177,7 +178,7 @@ def test_upgrade_does_not_promote_existing_accounts(app, client, version):
         conn.execute('UPDATE raypage_schema SET version=?', (version,))
         initialize(conn)
         initialize(conn)
-        assert conn.execute('SELECT version,archive_id FROM raypage_schema').fetchone() == (3, binding)
+        assert conn.execute('SELECT version,archive_id FROM raypage_schema').fetchone() == (4, binding)
         assert conn.execute('SELECT COUNT(*) FROM account_controls').fetchone()[0] == 0
     assert client.get('/api/admin/status').json() == {'is_operator': False}
     assert client.get('/api/admin/accounts').status_code == 403
@@ -204,7 +205,7 @@ def test_host_grant_revokes_sessions_and_protects_last_operator(app, client, sec
     assert second_client.get('/api/admin/accounts').status_code == 200
 
 
-@pytest.mark.parametrize('version', [2, 3])
+@pytest.mark.parametrize('version', [2, 3, 4])
 def test_backup_restore_administration_and_old_schema(app, tmp_path, version):
     from scripts.backup import create_backup, restore_backup
     from scripts.manage_accounts import manage
@@ -215,26 +216,39 @@ def test_backup_restore_administration_and_old_schema(app, tmp_path, version):
     assert manage(settings.data_dir, settings.database_url, 'list')[0]['is_operator']
     source = tmp_path / 'current.zip'
     create_backup(settings.data_dir, source, settings.database_url)
-    if version == 2:
+    if version < 4:
         previous = tmp_path / 'previous.zip'
         with zipfile.ZipFile(source) as src, zipfile.ZipFile(previous, 'w') as dst:
             metadata = json.loads(src.read('backup.json'))
-            metadata['database']['schema_version'] = 2
-            removed = {'db/tables/account_controls.csv', 'db/tables/admin_events.csv'}
-            for table in ('account_controls', 'admin_events'):
-                del metadata['database']['tables'][table]
-                del metadata['sha256'][f'db/tables/{table}.csv']
+            metadata['database']['schema_version'] = version
+            removed = set()
+            replacement = {}
+            if version == 2:
+                for table in ('account_controls', 'admin_events'):
+                    removed.add(f'db/tables/{table}.csv')
+                    del metadata['database']['tables'][table]
+                    del metadata['sha256'][f'db/tables/{table}.csv']
+            else:
+                import csv, hashlib, io
+                name = 'db/tables/admin_events.csv'
+                fields = metadata['database']['tables']['admin_events']['columns']
+                assert fields[-2:] == ['invitation_id', 'invitation_email']
+                metadata['database']['tables']['admin_events']['columns'] = fields[:-2]
+                output = io.StringIO(newline='')
+                csv.writer(output, lineterminator='\n').writerows(row[:-2] for row in csv.reader(io.StringIO(src.read(name).decode())))
+                replacement[name] = output.getvalue().encode()
+                metadata['sha256'][name] = hashlib.sha256(replacement[name]).hexdigest()
             for name in src.namelist():
                 if name not in removed | {'backup.json'}:
-                    dst.writestr(name, src.read(name))
+                    dst.writestr(name, replacement.get(name, src.read(name)))
             dst.writestr('backup.json', json.dumps(metadata))
         source = previous
     with isolated_database() as url:
         restored = tmp_path / 'restored'
         restore_backup(source, restored, url)
         with closing(connect(url)) as conn:
-            assert conn.execute('SELECT COUNT(*) FROM account_controls WHERE is_operator').fetchone()[0] == (1 if version == 3 else 0)
-            assert conn.execute('SELECT COUNT(*) FROM admin_events').fetchone()[0] == (1 if version == 3 else 0)
+            assert conn.execute('SELECT COUNT(*) FROM account_controls WHERE is_operator').fetchone()[0] == (1 if version >= 3 else 0)
+            assert conn.execute('SELECT COUNT(*) FROM admin_events').fetchone()[0] == (1 if version >= 3 else 0)
         assert manage(restored, url, 'grant-operator', 'a@example.org')['ok']
 
 
@@ -302,6 +316,7 @@ def test_reindex_revoked_during_provider_call_keeps_existing_vectors(app, client
     response = second_client.post(f'/api/versions/{vid}/reindex')
     assert response.status_code == 401
     with closing(connect(app.state.settings.database_url)) as conn:
+        assert conn.execute('SELECT index_status FROM versions WHERE id=?', (vid,)).fetchone()[0] == 'ready'
         assert all(r[0] == '[0.5,0.5]' for r in conn.execute('SELECT embedding FROM chunks WHERE version_id=?', (vid,)))
 
 
@@ -321,3 +336,172 @@ def test_account_and_event_pagination(app, client):
         second = client.get(f"/api/admin/{path}?{parameter}={first['next_cursor']}").json()
         assert len(second['items']) == 6 and second['next_cursor'] is None
         assert len({r['id'] for r in first['items'] + second['items']}) == 106
+
+
+def test_invitation_history_keeps_recipient_and_links_acceptance(client, second_client):
+    wid = client.get('/api/workspaces').json()[0]['id']
+    base = f'/api/workspaces/{wid}'
+    first = client.post(base + '/invites', json={'email': 'b@example.org'}).json()
+    invite = client.post(base + '/invites', json={'email': 'b@example.org'}).json()
+    assert second_client.post('/api/invites/accept', json={'token': invite['token']}).status_code == 200
+    events = client.get(base + '/events').json()['items']
+    assert [row['action'] for row in events] == ['invitation.accepted', 'invitation.created', 'invitation.revoked', 'invitation.created']
+    assert [row['invitation_id'] for row in events] == [invite['id'], invite['id'], first['id'], first['id']]
+    assert all(row['invitation_email'] == 'b@example.org' for row in events)
+    assert first['token'] not in json.dumps(events) and invite['token'] not in json.dumps(events)
+
+
+def test_disable_records_each_automatic_invitation_revocation(client, second_client):
+    uid = account(client)['id']
+    own = client.get('/api/workspaces').json()[0]['id']
+    other = second_client.get('/api/workspaces').json()[0]['id']
+    addressed = client.post(f'/api/workspaces/{own}/invites', json={'email': 'b@example.org'}).json()
+    created = second_client.post(f'/api/workspaces/{other}/invites', json={'email': 'future@example.org'}).json()
+    assert state(client, uid).status_code == 200
+    assert client.post(f'/api/workspaces/{own}/invites', json={'email': 'b@example.org'}).status_code == 409
+    own_events = client.get(f'/api/workspaces/{own}/events').json()['items']
+    assert own_events[0]['action'] == 'invitation.revoked'
+    assert own_events[0]['invitation_id'] == addressed['id']
+    assert own_events[0]['invitation_email'] == 'b@example.org'
+    assert own_events[0]['actor_id'] is None and own_events[0]['actor_email'] is None
+    assert own_events[0]['actor_kind'] == 'host'
+    assert state(client, uid, False).status_code == 200
+    assert second_client.post('/api/auth/login', json={'email': 'b@example.org', 'password': PASSWORD}).status_code == 200
+    events = second_client.get(f'/api/workspaces/{other}/events').json()['items']
+    assert events[0]['action'] == 'invitation.revoked'
+    assert events[0]['invitation_id'] == created['id']
+    assert events[0]['invitation_email'] == 'future@example.org'
+
+
+def test_disabled_operator_can_be_demoted_before_enabling(app, client, second_client):
+    uid = account(client)['id']
+    with closing(connect(app.state.settings.database_url)) as conn:
+        conn.begin_write()
+        set_operator(conn, uid, True)
+        conn.commit()
+    assert state(client, uid).status_code == 200
+    with closing(connect(app.state.settings.database_url)) as conn:
+        conn.begin_write()
+        with pytest.raises(AdministrationError):
+            set_operator(conn, uid, True)
+        assert set_operator(conn, uid, False)
+        conn.commit()
+    assert state(client, uid, False).json()['account']['is_operator'] is False
+    assert second_client.post('/api/auth/login', json={'email': 'b@example.org', 'password': PASSWORD}).status_code == 200
+    assert second_client.get('/api/admin/accounts').status_code == 403
+
+
+def test_password_attempt_budget_is_shared_across_account_actions(client, second_client):
+    uid = account(client)['id']
+    for _ in range(5):
+        assert state(client, uid, current_password='incorrect').status_code == 403
+        assert client.post('/api/auth/sessions/revoke-others', json={'current_password': 'incorrect'}).status_code == 403
+    assert state(client, uid).status_code == 429
+
+
+def test_successful_admin_actions_do_not_exhaust_password_budget(client, second_client):
+    uid = account(client)['id']
+    for n in range(12):
+        assert state(client, uid, disabled=n % 2 == 0).status_code == 200
+
+
+def test_schema_three_upgrade_preserves_existing_roles_and_events(app, client):
+    from backend.storage.postgres import initialize
+    with closing(connect(app.state.settings.database_url)) as conn:
+        conn.execute('ALTER TABLE admin_events DROP COLUMN invitation_id, DROP COLUMN invitation_email')
+        conn.execute('UPDATE raypage_schema SET version=3')
+        initialize(conn)
+        initialize(conn)
+        assert conn.execute('SELECT version FROM raypage_schema').fetchone()[0] == 4
+        assert conn.execute('SELECT is_operator FROM account_controls').fetchone()[0]
+        assert conn.execute('SELECT action,invitation_id,invitation_email FROM admin_events').fetchone() == ('operator.granted', None, None)
+
+
+def test_purge_finishes_metadata_after_session_revocation(app, client, second_client, monkeypatch):
+    from backend import document_lifecycle as lifecycle
+    uid = account(client)['id']
+    doc = second_client.post('/api/documents', data={'title': 'Fiktiver Beleg'},
+                             files={'file': ('fictional.pdf', make_pdf(['Fiktiver Beleg zum endgültigen Löschen.']))}).json()['document']['id']
+    assert second_client.post(f'/api/documents/{doc}/trash').status_code == 200
+    original = lifecycle.remove_files
+    def remove(*args):
+        result = original(*args)
+        assert result == 0
+        assert state(client, uid).status_code == 200
+        return result
+    monkeypatch.setattr(lifecycle, 'remove_files', remove)
+    response = second_client.request('DELETE', f'/api/documents/{doc}/permanent', json={'confirm_title': 'Fiktiver Beleg'})
+    assert response.status_code == 401  # Response publication still enforces the revoked session.
+    with closing(connect(app.state.settings.database_url)) as conn:
+        assert conn.execute('SELECT 1 FROM documents WHERE id=?', (doc,)).fetchone() is None
+        assert conn.execute('SELECT COUNT(*) FROM chunks').fetchone()[0] == 0
+
+
+@pytest.mark.parametrize('path', ['/api/admin/accounts?after=', '/api/admin/events?before='])
+def test_cursor_rejects_out_of_range_integer(client, path):
+    assert client.get(path + str(2**63)).status_code == 422
+
+
+def test_cleanup_failure_does_not_fail_committed_account_or_membership_action(client, second_client, monkeypatch):
+    from backend import upload_jobs
+    uid = account(client)['id']
+    wid = client.get('/api/workspaces').json()[0]['id']
+    invite = client.post(f'/api/workspaces/{wid}/invites', json={'email': 'b@example.org'}).json()
+    assert second_client.post('/api/invites/accept', json={'token': invite['token']}).status_code == 200
+    def fail(*args):
+        raise RuntimeError('fictional cleanup failure after commit')
+    monkeypatch.setattr(upload_jobs, 'cleanup_finished_jobs', fail)
+    assert client.delete(f'/api/workspaces/{wid}/members/{uid}').status_code == 200
+    result = state(client, uid)
+    assert result.status_code == 200 and result.json()['account']['disabled_at']
+
+
+def test_offline_cleanup_failure_does_not_fail_committed_disable(app, monkeypatch):
+    from scripts.manage_accounts import manage
+    from backend import upload_jobs
+    from backend.security import hash_password
+    settings = app.state.settings
+    with TestClient(app, base_url='http://localhost') as client:
+        client.post('/api/auth/setup', json={'email': 'a@example.org', 'password': PASSWORD})
+    with closing(connect(settings.database_url)) as conn:
+        conn.execute('INSERT INTO users(id,email,password_hash,created_at) VALUES(?,?,?,?)',
+                     (new_id(), 'b@example.org', hash_password(PASSWORD), now_iso()))
+    def fail(*args):
+        raise RuntimeError('fictional cleanup failure')
+    monkeypatch.setattr(upload_jobs, 'cleanup_finished_jobs', fail)
+    assert manage(settings.data_dir, settings.database_url, 'disable', 'b@example.org')['changed']
+    assert next(row for row in manage(settings.data_dir, settings.database_url, 'list') if row['email'] == 'b@example.org')['disabled_at']
+
+
+def test_idle_cleanup_skips_write_lock_when_no_staging_files(app, client, monkeypatch):
+    from backend.upload_jobs import cleanup_finished_jobs
+    with closing(connect(app.state.settings.database_url)) as conn:
+        monkeypatch.setattr(conn, 'begin_write', lambda: pytest.fail('Empty staging must not contend with writes'))
+        cleanup_finished_jobs(conn, app.state.settings.data_dir)
+
+
+def test_replacement_does_not_record_expired_invitation_as_revoked(app, client):
+    wid = client.get('/api/workspaces').json()[0]['id']
+    base = f'/api/workspaces/{wid}'
+    first = client.post(base + '/invites', json={'email': 'future@example.org'}).json()
+    with closing(connect(app.state.settings.database_url)) as conn:
+        conn.execute("UPDATE workspace_invites SET expires_at='2000-01-01T00:00:00+00:00' WHERE id=?", (first['id'],))
+    assert client.post(base + '/invites', json={'email': 'future@example.org'}).status_code == 200
+    assert [row['action'] for row in client.get(base + '/events').json()['items']] == ['invitation.created', 'invitation.created']
+
+
+def test_cleanup_lock_timeout_rolls_back_and_keeps_connection_usable(app, client):
+    from backend.upload_jobs import try_cleanup_finished_jobs
+    with closing(connect(app.state.settings.database_url)) as holder, closing(connect(app.state.settings.database_url)) as cleaner:
+        cleaner.execute("SET lock_timeout = '20ms'")
+        holder.begin_write()
+        try:
+            path = app.state.settings.data_dir / 'jobs' / (new_id() + '.upload')
+            path.parent.mkdir(exist_ok=True)
+            path.write_bytes(b'fictional staging')
+            try_cleanup_finished_jobs(cleaner, app.state.settings.data_dir)
+            assert not cleaner.in_transaction
+            assert cleaner.execute('SELECT 1').fetchone()[0] == 1
+            assert path.exists()  # No deletion without acquiring the lock.
+        finally:
+            holder.rollback()

@@ -146,6 +146,8 @@ def table_names(version=None):
         return list(BASELINE_TABLE_NAMES)
     if version == 2:
         return [*BASELINE_TABLE_NAMES, 'password_resets']
+    if version in (3, 4):
+        return [*BASELINE_TABLE_NAMES, 'password_resets', 'account_controls', 'admin_events']
     return re.findall(r"CREATE TABLE IF NOT EXISTS (\w+)\(", TABLES)
 
 
@@ -157,7 +159,7 @@ def initialize(conn):
         conn.execute("SELECT pg_advisory_xact_lock(?)", (SCHEMA_LOCK,))
         conn.execute("CREATE TABLE IF NOT EXISTS raypage_schema (singleton INTEGER PRIMARY KEY CHECK(singleton=1), version INTEGER NOT NULL, archive_id TEXT NOT NULL)")
         row = conn.execute("SELECT version FROM raypage_schema WHERE singleton=1").fetchone()
-        if row and row[0] not in (1, 2, SCHEMA_VERSION):
+        if row and row[0] not in (1, 2, 3, SCHEMA_VERSION):
             raise ValueError("Unsupported PostgreSQL schema version; use matching Raypage code")
         if row and row[0] == 1:
             conn.execute(PASSWORD_RESETS)
@@ -165,6 +167,8 @@ def initialize(conn):
             for statement in ADMINISTRATION.split(';'):
                 if statement.strip():
                     conn.execute(statement)
+            conn.execute('ALTER TABLE admin_events ADD COLUMN IF NOT EXISTS invitation_id TEXT')
+            conn.execute('ALTER TABLE admin_events ADD COLUMN IF NOT EXISTS invitation_email TEXT')
             conn.execute("UPDATE raypage_schema SET version=? WHERE singleton=1", (SCHEMA_VERSION,))
         if not row:
             for statement in SCHEMA.split(";"):

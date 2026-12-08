@@ -94,7 +94,7 @@ def register_routes(app):
     reset_ip = LoginLimiter(limit=10, window=900)
     reset_email = LoginLimiter(limit=3, window=900)
     reset_global = LoginLimiter(limit=100, window=900)
-    credentials_limiter = LoginLimiter(limit=10, window=300)
+    credentials_limiter = app.state.credentials_limiter
     reset_attempts = LoginLimiter(limit=20, window=300)
 
     @app.get("/api/auth/recovery-options")
@@ -123,6 +123,7 @@ def register_routes(app):
         row = conn.execute('SELECT password_hash FROM users WHERE id=?', (user['id'],)).fetchone()
         if not verify_password(row['password_hash'], password):
             raise HTTPException(403, "Das aktuelle Passwort ist falsch.")
+        credentials_limiter.reset(key)
         return user
 
     @app.post("/api/auth/password")

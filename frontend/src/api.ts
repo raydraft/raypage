@@ -7,22 +7,39 @@ export type WorkspaceInfo = {
 };
 export const WorkspaceContext = createContext<WorkspaceInfo | null>(null);
 
+const sessionChanges = new Set<Promise<void>>();
+let sessionRevision = 0;
+export const getSessionRevision = () => sessionRevision;
+export async function waitForSessionChanges() {
+  while (sessionChanges.size) await Promise.all([...sessionChanges]);
+}
+
 export async function api<T>(url: string, options: RequestInit = {}): Promise<T> {
-  const headers = new Headers(options.headers);
-  if (options.body && !(options.body instanceof FormData))
-    headers.set("Content-Type", "application/json");
-  const res = await fetch("/api" + url, { ...options, headers, credentials: "same-origin" });
-  if (!res.ok) {
-    let detail = `Die Anfrage ist fehlgeschlagen (${res.status}).`;
-    try {
-      const payload = await res.json();
-      if (typeof payload.detail === "string") detail = payload.detail;
-    } catch { /* non-JSON */ }
-    if (res.status === 401 && !url.startsWith("/auth/"))
-      window.dispatchEvent(new Event("session-expired"));
-    throw new Error(detail);
+  // A stale request may return 401 while a password change is setting a new
+  // cookie. Let the app validate that cookie after session-changing calls settle.
+  let settle: (() => void) | undefined;
+  const sessionChange = options.method === "POST" && ["/auth/password", "/auth/login", "/auth/setup", "/auth/logout", "/invites/accept"].includes(url)
+    ? new Promise<void>(resolve => { settle = resolve; }) : null;
+  if (sessionChange) { sessionChanges.add(sessionChange); sessionRevision++; }
+  try {
+    const headers = new Headers(options.headers);
+    if (options.body && !(options.body instanceof FormData))
+      headers.set("Content-Type", "application/json");
+    const res = await fetch("/api" + url, { ...options, headers, credentials: "same-origin" });
+    if (!res.ok) {
+      let detail = `Die Anfrage ist fehlgeschlagen (${res.status}).`;
+      try {
+        const payload = await res.json();
+        if (typeof payload.detail === "string") detail = payload.detail;
+      } catch { /* non-JSON */ }
+      if (res.status === 401 && !url.startsWith("/auth/"))
+        window.dispatchEvent(new Event("session-expired"));
+      throw new Error(detail);
+    }
+    return res.status === 204 ? undefined as T : await res.json();
+  } finally {
+    if (sessionChange) { sessionChanges.delete(sessionChange); sessionRevision++; settle!(); }
   }
-  return res.status === 204 ? undefined as T : res.json();
 }
 
 // Capture the workspace per mounted view. In-flight requests from an old view

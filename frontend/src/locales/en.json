@@ -439,5 +439,10 @@
   "Der letzte aktive Betreiber kann nicht gesperrt werden.": "The last active operator cannot be disabled.",
   "Der Auftrag wurde wegen eines Rechteentzugs beendet.": "The job was stopped because access was revoked.",
   "Der Eingangsordner wurde wegen einer Kontosperre pausiert.": "The inbox was paused because the account was disabled.",
-  "Die Zugriffsprüfung ist derzeit nicht verfügbar.": "Access verification is currently unavailable."
+  "Die Zugriffsprüfung ist derzeit nicht verfügbar.": "Access verification is currently unavailable.",
+  "Protokoll aktualisieren": "Refresh log",
+  "Konten aktualisieren": "Refresh accounts",
+  "Einladungs-ID": "Invitation ID",
+  "Dieses Konto erhält beim Entsperren wieder seine Betreiberrechte.": "Enabling this account restores its operator rights.",
+  "Diese Adresse kann derzeit nicht eingeladen werden.": "This address cannot be invited at this time."
 }

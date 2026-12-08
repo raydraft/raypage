@@ -7,11 +7,13 @@ class AdministrationError(ValueError):
     pass
 
 
-def record(conn, action, actor_id=None, target_id=None, workspace_id=None, actor_kind='account'):
+def record(conn, action, actor_id=None, target_id=None, workspace_id=None, actor_kind='account',
+           invitation_id=None, invitation_email=None):
     if not conn.in_transaction:
         raise RuntimeError('Administrative events must share the action transaction')
-    conn.execute('INSERT INTO admin_events(id,created_at,actor_id,actor_kind,action,target_id,workspace_id) VALUES(?,?,?,?,?,?,?)',
-                 (new_id(), now_iso(), actor_id, actor_kind, action, target_id, workspace_id))
+    conn.execute('INSERT INTO admin_events(id,created_at,actor_id,actor_kind,action,target_id,workspace_id,invitation_id,invitation_email) '
+                 'VALUES(?,?,?,?,?,?,?,?,?)',
+                 (new_id(), now_iso(), actor_id, actor_kind, action, target_id, workspace_id, invitation_id, invitation_email))
 
 
 def cancel_jobs(conn, user_id, workspace_id=None):
@@ -42,7 +44,13 @@ def change_account(conn, target_id, disabled, actor_id=None):
     if disabled:
         conn.execute('DELETE FROM sessions WHERE user_id=?', (target_id,))
         conn.execute('DELETE FROM password_resets WHERE user_id=?', (target_id,))
-        conn.execute('DELETE FROM workspace_invites WHERE created_by=? OR email=(SELECT email FROM users WHERE id=?)', (target_id, target_id))
+        invitations = conn.execute('DELETE FROM workspace_invites WHERE created_by=? OR email=(SELECT email FROM users WHERE id=?) '
+                                   'RETURNING id,workspace_id,email', (target_id, target_id)).fetchall()
+        for invitation in invitations:
+            # Workspace owners see the automatic revocation, not an unrelated
+            # operator's identity. The instance account event retains the actor.
+            record(conn, 'invitation.revoked', target_id=invitation['id'], workspace_id=invitation['workspace_id'],
+                   actor_kind='host', invitation_id=invitation['id'], invitation_email=invitation['email'])
         cancel_jobs(conn, target_id)
         conn.execute('UPDATE inbox_bindings SET enabled=0,notice=? WHERE user_id=?',
                      ('Der Eingangsordner wurde wegen einer Kontosperre pausiert.', target_id))
@@ -54,12 +62,14 @@ def change_account(conn, target_id, disabled, actor_id=None):
 def set_operator(conn, target_id, enabled):
     if not conn.in_transaction:
         raise RuntimeError('Operator changes require a transaction')
-    if not active_account(conn, target_id):
+    if (not conn.execute('SELECT 1 FROM users WHERE id=?', (target_id,)).fetchone()
+            or (enabled and not active_account(conn, target_id))):
         raise AdministrationError('Das Konto fehlt oder ist gesperrt.')
-    current = operator(conn, target_id)
+    row = conn.execute('SELECT is_operator FROM account_controls WHERE user_id=?', (target_id,)).fetchone()
+    current = bool(row and row['is_operator'])
     if current == enabled:
         return False
-    if not enabled and conn.execute('SELECT COUNT(*) FROM account_controls WHERE is_operator AND disabled_at IS NULL').fetchone()[0] <= 1:
+    if not enabled and active_account(conn, target_id) and conn.execute('SELECT COUNT(*) FROM account_controls WHERE is_operator AND disabled_at IS NULL').fetchone()[0] <= 1:
         raise AdministrationError('Die Rechte des letzten aktiven Betreibers können nicht entzogen werden.')
     conn.execute('INSERT INTO account_controls(user_id,is_operator) VALUES(?,?) ON CONFLICT(user_id) DO UPDATE SET is_operator=excluded.is_operator',
                  (target_id, enabled))

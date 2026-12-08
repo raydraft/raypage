@@ -29,6 +29,26 @@ def count(conn, table):
     return conn.execute('SELECT COUNT(*) FROM ' + table).fetchone()[0]
 
 
+def test_concurrent_account_disable_preserves_pause_notice(setup_inbox, second_client, monkeypatch):
+    from backend.administration import set_operator, change_account
+    _, conn, monitor, _, workspace, _ = setup_inbox
+    uid = conn.execute("SELECT id FROM users WHERE email='a@example.org'").fetchone()[0]
+    other = conn.execute("SELECT id FROM users WHERE email='b@example.org'").fetchone()[0]
+    conn.begin_write()
+    set_operator(conn, other, True)
+    conn.commit()
+    def scan(*args):
+        conn.begin_write()
+        change_account(conn, uid, True, actor_id=other)
+        conn.commit()
+        return None
+    monkeypatch.setattr(monitor, 'scan', scan)
+    monitor.tick(conn, 0)
+    binding = conn.execute('SELECT enabled,notice FROM inbox_bindings WHERE workspace_id=?', (workspace,)).fetchone()
+    assert binding['enabled'] == 0
+    assert binding['notice'] == 'Der Eingangsordner wurde wegen einer Kontosperre pausiert.'
+
+
 def test_stable_copy_and_restart_dedup_never_touch_sources(setup_inbox, app):
     folder, conn, monitor, _, _, _ = setup_inbox
     path = folder / 'brief.pdf'

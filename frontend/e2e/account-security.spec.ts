@@ -22,6 +22,60 @@ async function openSecurity(page: Page, action: string) {
   return page.getByRole('dialog', { name: action, exact: true });
 }
 
+test('a stale 401 waits for password rotation and validates the fresh session', async ({ page }) => {
+  await createAccount(page.request);
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: 'Benutzermenü' })).toBeVisible();
+  let releasePassword!: () => void;
+  let passwordReached!: () => void;
+  const held = new Promise<void>(resolve => { releasePassword = resolve; });
+  const reached = new Promise<void>(resolve => { passwordReached = resolve; });
+  await page.route('**/api/auth/password', async route => {
+    const response = await route.fetch();
+    passwordReached();
+    await held;
+    await route.fulfill({ response });
+  });
+  const dialog = await openSecurity(page, 'Passwort ändern');
+  await dialog.getByLabel('Aktuelles Passwort', { exact: true }).fill(original);
+  await dialog.getByLabel('Neues Passwort', { exact: true }).fill(changed);
+  await dialog.getByLabel('Neues Passwort wiederholen', { exact: true }).fill(changed);
+  let statusRequests = 0;
+  await page.route('**/api/auth/status', async route => { statusRequests++; await route.continue(); });
+  try {
+    await dialog.getByRole('button', { name: 'Passwort ändern', exact: true }).click();
+    await reached;
+    await page.evaluate(() => window.dispatchEvent(new Event('session-expired')));
+    await expect(dialog).toBeVisible();
+    expect(statusRequests).toBe(0);
+  } finally { releasePassword(); }
+  await expect(dialog.getByRole('status')).toHaveText('Dein Passwort wurde geändert.');
+  await expect.poll(() => statusRequests).toBeGreaterThan(0);
+  await expect(page.getByRole('button', { name: 'Benutzermenü' })).toBeVisible();
+  await dialog.locator('.modal-header').getByRole('button', { name: 'Schließen', exact: true }).click();
+  // A second expiry during an older status response must trigger another check.
+  let releaseStatus!: () => void;
+  let statusReached!: () => void;
+  const heldStatus = new Promise<void>(resolve => { releaseStatus = resolve; });
+  const statusRead = new Promise<void>(resolve => { statusReached = resolve; });
+  let first = true;
+  await page.route('**/api/upload-jobs', route => route.fulfill({ json: [] }));
+  await page.route('**/api/auth/status', async route => {
+    if (!first) { await route.continue(); return; }
+    first = false;
+    const response = await route.fetch();
+    statusReached(); await heldStatus;
+    await route.fulfill({ response });
+  });
+  try {
+    await page.evaluate(() => window.dispatchEvent(new Event('session-expired')));
+    await statusRead;
+    await page.request.post('/api/auth/logout');
+    await page.evaluate(() => window.dispatchEvent(new Event('session-expired')));
+  } finally { releaseStatus(); }
+  await expect(page.getByRole('button', { name: 'Anmelden', exact: true })).toBeVisible();
+});
+
 test('password change validates confirmation, handles wrong password, rotates sessions and supports English', async ({ page, browser }) => {
   await createAccount(page.request);
   const other = await browser.newContext();

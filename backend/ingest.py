@@ -80,7 +80,6 @@ def _index(conn, version_id: str) -> str | None:
 
 def reindex(conn, version_id: str) -> tuple[str, str | None]:
     """Indexiert eine Version erneut; das Dokument bleibt bei Fehlern erhalten."""
-    conn.execute("UPDATE versions SET index_status='pending' WHERE id=?", (version_id,))
     warning = _index(conn, version_id)
     row = conn.execute(
         "SELECT v.index_status FROM versions v JOIN documents d ON d.id=v.document_id "

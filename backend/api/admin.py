@@ -4,7 +4,8 @@ from pydantic import BaseModel, Field, StrictBool
 
 from ..access import operator
 from ..administration import AdministrationError, change_account
-from ..security import LoginLimiter, verify_password
+from ..security import verify_password
+from ..upload_jobs import try_cleanup_finished_jobs
 from .dependencies import get_conn, get_user, require_owner, valid_id
 
 
@@ -37,14 +38,14 @@ def events(conn, before, workspace_id=None):
 
 
 def register_routes(app):
-    credentials = LoginLimiter(limit=10, window=300)
+    credentials = app.state.credentials_limiter
 
     @app.get('/api/admin/status')
     def status(user=Depends(get_user), conn=Depends(get_conn)):
         return {'is_operator': operator(conn, user['id'])}
 
     @app.get('/api/admin/accounts')
-    def accounts(after: int = Query(default=0, ge=0), user=Depends(require_operator), conn=Depends(get_conn)):
+    def accounts(after: int = Query(default=0, ge=0, le=2**63-1), user=Depends(require_operator), conn=Depends(get_conn)):
         rows = conn.execute('SELECT u.rowid,u.id,u.email,u.created_at,a.disabled_at,COALESCE(a.is_operator,FALSE) AS is_operator '
                             'FROM users u LEFT JOIN account_controls a ON a.user_id=u.id WHERE u.rowid>? '
                             'ORDER BY u.rowid LIMIT 101', (after,)).fetchall()
@@ -61,11 +62,14 @@ def register_routes(app):
         password_hash = conn.execute('SELECT password_hash FROM users WHERE id=?', (user['id'],)).fetchone()[0]
         if not verify_password(password_hash, body.current_password):
             raise HTTPException(403, 'Das aktuelle Passwort ist falsch.')
+        credentials.reset(conn.request_grant.session_hash)
         conn.begin_write()
         try:
             if conn.execute('SELECT password_hash FROM users WHERE id=?', (user['id'],)).fetchone()[0] != password_hash:
                 raise HTTPException(401, 'Bitte anmelden.')
             changed = change_account(conn, user_id, body.disabled, actor_id=user['id'])
+            account = dict(conn.execute('SELECT u.id,u.email,a.disabled_at,COALESCE(a.is_operator,FALSE) AS is_operator '
+                                        'FROM users u LEFT JOIN account_controls a ON a.user_id=u.id WHERE u.id=?', (user_id,)).fetchone())
             conn.execute('COMMIT')
         except AdministrationError as exc:
             conn.rollback()
@@ -74,13 +78,15 @@ def register_routes(app):
             conn.rollback()
             raise
         app.state.upload_worker.wake.set()
-        return {'ok': True, 'changed': changed}
+        if changed and body.disabled:
+            try_cleanup_finished_jobs(conn, app.state.settings.data_dir)
+        return {'ok': True, 'changed': changed, 'account': account}
 
     @app.get('/api/admin/events')
-    def all_events(before: int = Query(default=0, ge=0), user=Depends(require_operator), conn=Depends(get_conn)):
+    def all_events(before: int = Query(default=0, ge=0, le=2**63-1), user=Depends(require_operator), conn=Depends(get_conn)):
         return events(conn, before)
 
     @app.get('/api/workspaces/{workspace_id}/events')
-    def workspace_events(workspace_id: str, before: int = Query(default=0, ge=0), user=Depends(get_user), conn=Depends(get_conn)):
+    def workspace_events(workspace_id: str, before: int = Query(default=0, ge=0, le=2**63-1), user=Depends(get_user), conn=Depends(get_conn)):
         require_owner(conn, user, workspace_id)
         return events(conn, before, workspace_id)

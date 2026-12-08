@@ -178,7 +178,7 @@ class Monitor:
                     notice = exc.message
                 else:
                     error = exc.message if isinstance(exc, IngestError) else str(exc) if isinstance(exc, InboxError) else 'Der Eingangsordner ist nicht lesbar. Bitte Einbindung und Leserechte prüfen.'
-            conn.execute('UPDATE inbox_bindings SET last_checked=?,error=?,notice=? WHERE workspace_id=? AND source_id=?',
+            conn.execute('UPDATE inbox_bindings SET last_checked=?,error=?,notice=? WHERE workspace_id=? AND source_id=? AND enabled=1',
                          (now_iso(), error, notice, binding['workspace_id'], binding['source_id']))
         def keep(key):
             return key[:3] in active and (key[:3] not in complete or key in seen)

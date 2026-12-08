@@ -1,6 +1,6 @@
 """PostgreSQL schema. SQLite v8 is frozen separately for one-time imports."""
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 # Frozen names for PostgreSQL schema-1 snapshots and the SQLite-v8 importer.
 # Future tables belong only to their own schema version, never to this tuple.
@@ -29,7 +29,7 @@ CREATE TABLE IF NOT EXISTS admin_events(
   actor_kind TEXT NOT NULL CHECK(actor_kind IN ('account','host','setup')),
   action TEXT NOT NULL CHECK(action IN ('account.disabled','account.enabled','operator.granted','operator.revoked',
     'member.removed','invitation.created','invitation.revoked','invitation.accepted')),
-  target_id TEXT, workspace_id TEXT);
+  target_id TEXT, workspace_id TEXT, invitation_id TEXT, invitation_email TEXT);
 CREATE INDEX IF NOT EXISTS ix_admin_events_workspace ON admin_events(workspace_id,rowid);
 """
 
