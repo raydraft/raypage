@@ -2,9 +2,9 @@
 
 ## Release milestones
 
-The 0.1.x series is for early use and validation. The current candidate is 0.1.1, including the PostgreSQL transition. During this phase, a patch number does not promise a migration-free upgrade. Every release must document required configuration, data migration and recovery steps in the changelog.
+The 0.1.x series is for early use and validation; 0.1.1 was published on 2026-12-08. The current candidate is 0.2.0. During this phase, a patch number does not promise a migration-free upgrade. Every release must document required configuration, data migration and recovery steps in the changelog.
 
-Version 0.2.0 is reserved for business readiness. The scope and acceptance criteria must be agreed before that release is declared ready. The proposed gates are:
+Version 0.2.0 prepares the documented single-instance deployment for personal archives and small, trusted teams. Its operational scope and measured workload are defined in [capacity](CAPACITY.md). The release criteria are:
 
 - Reviewed workspace and account isolation, permission revocation and concurrent access, with documented security review findings and resolved blockers.
 - Verified upgrades, scheduled backup operations, restore rehearsals and a documented recovery procedure for supported deployments.
@@ -12,7 +12,7 @@ Version 0.2.0 is reserved for business readiness. The scope and acceptance crite
 - Usable administration, account recovery and invitations, with clear error handling and an agreed authentication policy.
 - Documented deployment, monitoring, data retention and provider data flows, plus release notes and passing CI for the exact release revision.
 
-These are planning criteria, not implemented features or a compliance certification. PostgreSQL alone does not establish business readiness.
+Track evidence and remaining limits in [release verification](RELEASE_CHECKLIST.md). These criteria are not a compliance certification or a claim of unlimited capacity. Optional SMTP delivery into an external mailbox remains a check for the configured mail service; the release tests use actual loopback SMTP/TLS and fictional recipients.
 
 ## Prepare a candidate
 
@@ -43,7 +43,7 @@ The public repository is [raydraft/raypage](https://github.com/raydraft/raypage)
 - Let GitHub Actions run on the actual repository; local verification is not a substitute for a successful hosted workflow run.
 - Require `CI / verify`, which combines the parallel backend, frontend and Docker jobs. CI runs automatically for PRs targeting `main`; manual runs remain available. Direct pushes and merges do not trigger another CI run. Protect `main` from direct pushes and require PR branches to be up to date before merging.
 - If a merge queue is introduced later, add its `merge_group` trigger before enabling the queue so it can obtain the required check. The current workflow targets ordinary PR merges.
-- Once CI passes, create the `v0.1.1` tag and release using `CHANGELOG.md`. Publish container images together with the corresponding public source and retained notices.
+- Once CI passes for the selected candidate, create the matching tag (for example `v0.2.0`) and release using `CHANGELOG.md`. Never move an already published version tag. Publish container images together with the corresponding public source and retained notices.
 - The [release publication workflow](UPDATES.md#publishing-releases) publishes versioned GHCR images and ready metadata after CI passes. The first publication requires making the package public. Merging changes does not publish a release or deploy it; installing an update remains an explicit host command with a mandatory backup.
 
 ## Modified deployments

@@ -17,18 +17,19 @@ from .dependencies import NO_STORE, get_conn, get_ctx, nf, valid_id
 from .schemas import CaptureFieldsIn, CapturePlanIn, OCRRefreshIn, PermanentIn, ScanPlanIn, TitleSuggestionIn
 
 
-def version_shape(r, conn) -> dict:
+def version_shape(r, conn, *, mismatch=None) -> dict:
     from ..inference import InferenceError, load_config
     status = r["index_status"]
     if status in {"ready", "indexed"}:
-        try:
-            space = load_config().embedding_space
-            mismatch = conn.execute("SELECT 1 FROM chunks WHERE version_id=? AND "
-                                    "(embedding IS NULL OR embedding_space IS NULL OR embedding_space<>?) LIMIT 1",
-                                    (r["id"], space)).fetchone()
-            if mismatch:
-                status = "keyword_only"
-        except InferenceError:
+        if mismatch is None:
+            try:
+                space = load_config().embedding_space
+                mismatch = conn.execute("SELECT 1 FROM chunks WHERE version_id=? AND "
+                                        "(embedding IS NULL OR embedding_space IS NULL OR embedding_space<>?) LIMIT 1",
+                                        (r["id"], space)).fetchone() is not None
+            except InferenceError:
+                mismatch = True
+        if mismatch:
             status = "keyword_only"
     return {"id": r["id"], "number": r["number"], "filename": r["filename"], "page_count": r["page_count"],
             "created_at": r["created_at"], "note": r["note"], "index_status": status}
@@ -36,26 +37,32 @@ def version_shape(r, conn) -> dict:
 def fetch_documents(conn, workspace_id: str, document_id: str | None = None, trashed: bool = False,
                     user_id: str | None = None) -> list[dict]:
     """Standard: nur aktive Dokumente. trashed=True: nur Papierkorb (inkl. purge_pending), nach Löschzeit."""
+    from ..inference import InferenceError, load_config
+    try:
+        space = load_config().embedding_space
+    except InferenceError:
+        space = None
     sql = (
         "SELECT d.id AS d_id, d.title, d.created_at AS d_created, d.deleted_at, d.purge_pending, "
         f"d.sender,d.designation,d.document_date,{CAPTURE_PENDING_SQL} AS capture_pending, "
-        "(SELECT COUNT(*) FROM versions x WHERE x.document_id=d.id) AS version_count, v.* "
+        "(SELECT COUNT(*) FROM versions x WHERE x.document_id=d.id) AS version_count, v.*, "
+        "EXISTS(SELECT 1 FROM chunks c WHERE c.version_id=v.id AND "
+        "(c.embedding IS NULL OR c.embedding_space IS NULL OR c.embedding_space<>?)) AS embedding_mismatch, "
+        f"EXISTS(SELECT 1 FROM upload_jobs j WHERE j.workspace_id=? AND j.user_id=? AND j.result_version_id=v.id AND {upload_jobs.REVIEW_PENDING_SQL}) AS capture_required "
         "FROM documents d JOIN versions v ON v.document_id=d.id "
         "AND v.number=(SELECT MAX(number) FROM versions WHERE document_id=d.id) WHERE d.workspace_id=?")
     sql += " AND (d.deleted_at IS NOT NULL OR d.purge_pending=1)" if trashed else f" AND {ACTIVE_SQL}"
-    args = [workspace_id]
+    args = [space, workspace_id, user_id, workspace_id]
     if document_id:
         sql += " AND d.id=?"
         args.append(document_id)
     sql += (" ORDER BY d.deleted_at DESC, d.rowid DESC" if trashed else " ORDER BY v.created_at DESC, d.rowid DESC")
     return [{"id": r["d_id"], "title": r["title"], "created_at": r["d_created"],
-             "version_count": r["version_count"], "latest_version": version_shape(r, conn),
+             "version_count": r["version_count"], "latest_version": version_shape(r, conn, mismatch=space is None or bool(r['embedding_mismatch'])),
              "deleted_at": r["deleted_at"], "purge_pending": bool(r["purge_pending"]),
              "sender": r["sender"], "designation": r["designation"], "document_date": r["document_date"],
              "capture_pending": bool(r["capture_pending"]),
-             "capture_required": bool(user_id and conn.execute(
-                 f"SELECT 1 FROM upload_jobs j WHERE j.workspace_id=? AND j.user_id=? AND j.result_version_id=? AND {upload_jobs.REVIEW_PENDING_SQL}",
-                 (workspace_id, user_id, r["id"])).fetchone())}
+             "capture_required": bool(r['capture_required'])}
             for r in conn.execute(sql, args)]
 
 def owned_version(conn, workspace_id: str, version_id: str):

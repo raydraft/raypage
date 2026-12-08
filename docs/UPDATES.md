@@ -4,6 +4,10 @@ Operators see **Updates** in their account menu. When a newer stable release has
 
 ## Install a selected version
 
+Operators can choose **Jetzt prüfen / Check now** to bypass the cached result. Manual checks share a sixty-second server cooldown across sessions; the dialog shows progress, the result, check time and remaining cooldown. Disabled checks stay disabled, including manual requests.
+
+If an upgraded instance has no active operator, signed-in users see **Betreiber fehlt / No operator** with setup guidance. The host update command also checks this condition, prints commands using the selected Compose/env files and records it as `operator_setup_required`. It never chooses an account or grants privileges automatically. After assigning the role, sign in again.
+
 This procedure supports the local Docker Compose deployment with one `raypage` service. Keep the project's Compose files, host scripts and private env file. Run from that installation directory with Python 3.11+ and access to Docker. The Compose service must include `image: ${RAYPAGE_IMAGE:-}` as in the supplied configuration. Existing source installations need this configuration and the host scripts once before using this update path; a normal source build remains available when `RAYPAGE_IMAGE` is unset.
 
 For example, when version **0.2.1 has actually been published**:

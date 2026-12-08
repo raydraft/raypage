@@ -165,6 +165,24 @@ def test_unknown_vectors_and_dynamic_status_show_reindex_need(monkeypatch):
     db.close()
 
 
+def test_document_list_batches_status_checks_and_preserves_workspace_scope(monkeypatch):
+    local(monkeypatch);db=archive()
+    from backend.api.documents import fetch_documents
+    db.execute("UPDATE versions SET index_status='ready'")
+    db.execute("UPDATE chunks SET embedding_space=? WHERE version_id='own'",(inference.load_config().embedding_space,))
+    execute=db.execute;calls=[]
+    def counted(sql,args=None):
+        calls.append(sql);return execute(sql,args)
+    monkeypatch.setattr(db,'execute',counted)
+    rows=fetch_documents(db,'own',user_id='u')
+    assert len(calls)==1 and len(rows)==1 and rows[0]['id']=='own'
+    assert rows[0]['latest_version']['index_status']=='ready'
+    assert rows[0]['capture_required'] is False
+    execute("UPDATE chunks SET embedding_space=NULL WHERE version_id='own'")
+    assert fetch_documents(db,'own',user_id='u')[0]['latest_version']['index_status']=='keyword_only'
+    db.close()
+
+
 def test_failed_reindex_retains_working_vectors(monkeypatch):
     local(monkeypatch);db=archive();space=inference.load_config().embedding_space
     db.execute("UPDATE chunks SET embedding_space=? WHERE id='own'",(space,));db.commit()

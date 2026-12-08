@@ -1,5 +1,19 @@
 # Raypage release verification
 
+## 0.2.0 candidate completion round, 2026-12-08
+
+The candidate adds an operator-only **Check now** button, a shared 60-second manual-check cooldown, and a visible setup notice when an existing installation has no active operator. Disabled update checks stay disabled. Document-list status checks are now batched; workspace access, personal capture state and stale-vector handling remain covered by regressions. Versions are prepared as 0.2.0, with PostgreSQL schema 4 unchanged. This section supersedes earlier publication and verification status below; those entries record their historical stage.
+
+The full backend suite passed **543 tests** and the full offline browser suite passed **47 tests**, with one paid inference test skipped. Frontend typecheck/build, the production candidate Docker build, frozen dependency-lock validation, source manifest and whitespace checks passed. Four backend tests use actual loopback SMTP sockets with authenticated STARTTLS/implicit TLS, trusted and untrusted certificates, delivery refusal and the full password-reset/login flow. No external mailbox delivery was attempted; SMTP is not configured in the local test installation. Each operator must verify delivery with their own SMTP service as described in [mail setup](MAIL.md).
+
+The public `v0.1.1` release and its successful publication workflow were checked, and its advertised GHCR digest was pulled. A separate fictional Compose archive upgraded from that image to the locally built 0.2.0 candidate through the host updater, with a newly verified mandatory backup, preserved original PDF bytes and a missing-operator notice. Explicit host assignment restored operator access. The same pre-update backup restored into a separate empty 0.1.1 instance with preserved permissions and byte-identical original access. Both temporary projects and their volumes were removed afterward. The candidate itself has not been published or tagged.
+
+A temporary macOS launchd job actually fired at its scheduled calendar time, created and verified a schema-4 backup, restarted the app and reported completion. The temporary job was removed afterward. This extends the earlier direct-run backup tests; an actual Linux systemd calendar trigger remains unverified. CI now also runs the scheduled-backup helper against a real Docker archive on Linux. Hosted CI must pass for the final committed candidate; local success does not establish that result.
+
+The [capacity report](CAPACITY.md) records repeatable synthetic HTTP measurements for 1,000 and 5,000 documents, three versions per document and fully populated matching vector metadata, with 1/5/10 concurrent users. All operations and final archive counts passed. At 5,000 documents and ten users, list p95 was 0.538 seconds. The supported starting profile is personal archives and small trusted teams; these short bursts do not measure OCR/AI throughput, browser rendering, large-file storage pressure or prolonged load.
+
+Claude Fable reviewed the implementation and a correction round, finding no remaining blocker or medium finding. Its documentation and benchmark findings were corrected: the public 0.1.1 tag contains the features attributed to it, this evidence section was added, and the final benchmark uses matching vectors and an explicit subprocess environment. The review is an AI code review, not an external audit. Private deployment records, backup archives and test logs remain outside the release manifest.
+
 ## Towards 0.2: release updates with mandatory backups, 2026-12-08
 
 Operators can see stable release notices and a host update command. Each actual update requires a newly created, verified database/file backup before replacing the app. Update backups and recovery records are retained separately from scheduled-backup rotation. The publication workflow advertises an update only after the versioned public image is available; merging a PR does not publish or install it.
@@ -104,14 +118,14 @@ The source package was extracted and built in a separate directory. Backup/resto
 
 Claude Fable 5.2 reviewed the runtime migration and found no confirmed release blocker. Its open checks for AMD64 binaries and the license files in the PyMuPDF 2.2 wheel were followed up locally. Dependency notices, runtime drift checks and changelog duplication were corrected. The review was performed by an AI model and is not an external security audit.
 
-## Steps on GitHub after publication is authorized
+## Historical pre-0.1.0 publication checklist
 
 - [ ] Select/create canonical repository and inspect staged source files.
 - [ ] Enable private vulnerability reporting, appropriate repository protections and dependency/secret alerts.
 - [ ] First GitHub CI and dependency workflows pass.
 - [ ] Create `v0.1.0` tag/release with the corresponding public source.
 
-This file records concrete verification. It does not claim that repository settings, hosted CI, publication, or an external security audit have happened.
+These unchecked items record the pre-0.1.0 planning state. Current publication and verification evidence appears at the top of this file; this historical section does not establish repository settings or an external security audit.
 
 ## Provider and mail integration verification
 

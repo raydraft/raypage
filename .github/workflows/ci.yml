@@ -137,6 +137,11 @@ jobs:
         run: |
           docker compose -p raypage-postgres-ci -f compose.yaml up --no-build -d --wait
           uv run --no-project --python "$(cat .python-version)" python scripts/smoke_test.py http://127.0.0.1:8001
+      - name: Verified scheduled backup on Linux
+        run: |
+          sudo install -d -o 10001 -g 10001 -m 700 "$PWD/.work/ci-scheduled-backups"
+          sudo python3 scripts/scheduled_backup.py run --container raypage-postgres-ci-raypage-1 --destination "$PWD/.work/ci-scheduled-backups" --keep 2
+          sudo python3 scripts/scheduled_backup.py status --destination "$PWD/.work/ci-scheduled-backups"
       - name: PostgreSQL Compose cleanup
         if: always()
         env:

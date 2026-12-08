@@ -456,7 +456,8 @@ textarea::placeholder {
 .avatar:hover svg {
   display: block;
 }
-.account-menu { position: relative; flex-shrink: 0; }
+.account-menu { position: relative; flex-shrink: 0; display: flex; align-items: center; gap: 8px; }
+.operator-setup-trigger { max-width: 150px; font-size: 12px; }
 .account-popover {
   position: absolute;
   top: calc(100% + 10px);

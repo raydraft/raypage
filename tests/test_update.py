@@ -39,6 +39,8 @@ class Docker(BackupDocker):
     def call(self,*args,**kwargs):
         if args[0]=='exec':
             self.calls.append(args)
+            if 'operator_setup_required' in args[-1]:
+                return json.dumps({'operator_setup_required':getattr(self,'operator_missing',False)})
             return json.dumps({'version':'0.2.0','schema':4})
         return super().call(*args,**kwargs)
 
@@ -49,6 +51,7 @@ class Compose:
         self.env_file=tmp_path/'.env'
         self.env_file.write_text('SECRET="fictional\nRAYPAGE_IMAGE=inside-secret\nvalue"\nRAYPAGE_IMAGE=old\n')
         self.project=tmp_path
+        self.args=['compose','--project-directory',str(tmp_path),'--env-file',str(self.env_file)]
         self.calls=[]
         self.installed=False
         self.base={'name':'fixture','services':{'raypage':{'image':'old','environment':{
@@ -218,8 +221,18 @@ def test_unreplaceable_environment_fails_before_download_or_downtime(tmp_path,mo
     monkeypatch.setattr(update.os,'fchmod',denied)
     with pytest.raises(scheduled_backup.BackupError,match='ownership and permissions'):
         update.install(RELEASE,compose,tmp_path/'backups')
-    assert not docker.calls and not compose.calls
+    assert not any(c[0] in ('pull','stop','create') for c in docker.calls) and not compose.calls
     assert not list(tmp_path.glob('.raypage-env-*'))
+
+
+def test_missing_operator_warns_without_granting_rights(tmp_path,capsys):
+    docker=Docker();docker.operator_missing=True;compose=Compose(tmp_path,docker)
+    result=update.install(RELEASE,compose,tmp_path/'backups')
+    assert result['operator_setup_required'] is True and result['phase']=='complete'
+    output=capsys.readouterr().out
+    assert 'No active operator' in output and 'grant-operator --email YOUR_EMAIL' in output
+    assert str(compose.env_file) in output
+    assert not any('grant-operator' in arg for call in docker.calls for arg in call)
 
 
 def test_compose_dollar_escaping_is_decoded_for_runtime_comparison(tmp_path,monkeypatch):

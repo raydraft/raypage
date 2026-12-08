@@ -2,6 +2,7 @@
 from datetime import datetime, timezone
 import threading
 import time
+import math
 
 from . import __version__
 from scripts.release_info import ReleaseError, fetch_release, version_tuple
@@ -13,14 +14,18 @@ class UpdateChecker:
         self.lock = threading.Lock()
         self.expires = 0
         self.result = None
+        self.manual_after = 0
 
-    def status(self):
-        base = {'installed': __version__, 'status': 'disabled', 'latest': None, 'checked_at': None}
+    def status(self, *, force=False):
+        base = {'installed': __version__, 'status': 'disabled', 'latest': None, 'checked_at': None, 'retry_after': 0}
         if not self.enabled:
             return base
         with self.lock:
-            if self.result is not None and time.monotonic() < self.expires:
-                return dict(self.result)
+            instant = time.monotonic()
+            if self.result is not None and ((not force and instant < self.expires) or (force and instant < self.manual_after)):
+                return {**self.result, 'retry_after': max(0, math.ceil(self.manual_after - instant))}
+            if force:
+                self.manual_after = instant + 60
             try:
                 release = fetch_release()
                 state = 'unpublished' if release is None else ('available' if version_tuple(release['version']) > version_tuple(__version__) else 'current')
@@ -29,4 +34,4 @@ class UpdateChecker:
             except ReleaseError:
                 self.result = {**base, 'status': 'unavailable', 'checked_at': datetime.now(timezone.utc).isoformat()}
                 self.expires = time.monotonic() + 15 * 60
-            return dict(self.result)
+            return {**self.result, 'retry_after': max(0, math.ceil(self.manual_after - time.monotonic()))}

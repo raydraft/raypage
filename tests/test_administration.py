@@ -21,8 +21,8 @@ def state(client, uid, disabled=True, **extra):
 
 
 def test_operator_scope_confirmation_and_self_protection(client, second_client):
-    assert client.get('/api/admin/status').json() == {'is_operator': True}
-    assert second_client.get('/api/admin/status').json() == {'is_operator': False}
+    assert client.get('/api/admin/status').json() == {'is_operator': True, 'operator_setup_required': False}
+    assert second_client.get('/api/admin/status').json() == {'is_operator': False, 'operator_setup_required': False}
     target = account(client)
     assert second_client.get('/api/admin/accounts').status_code == 403
     assert second_client.get('/api/admin/events').status_code == 403
@@ -180,7 +180,7 @@ def test_upgrade_does_not_promote_existing_accounts(app, client, version):
         initialize(conn)
         assert conn.execute('SELECT version,archive_id FROM raypage_schema').fetchone() == (4, binding)
         assert conn.execute('SELECT COUNT(*) FROM account_controls').fetchone()[0] == 0
-    assert client.get('/api/admin/status').json() == {'is_operator': False}
+    assert client.get('/api/admin/status').json() == {'is_operator': False, 'operator_setup_required': True}
     assert client.get('/api/admin/accounts').status_code == 403
 
 
