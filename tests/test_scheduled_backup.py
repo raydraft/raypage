@@ -124,6 +124,16 @@ def test_cross_destination_reservation_failure_never_stops_service(tmp_path):
     assert not any(call[0] in ('stop', 'start', 'rm') for call in docker.calls)
 
 
+@pytest.mark.parametrize('owned',[True,False])
+def test_interrupted_create_only_removes_its_own_reservation(tmp_path,owned):
+    docker=Docker(fail='create')
+    docker.info['Config']['Labels']['org.raypage.maintenance-run']='.raypage-pending-123456abcdef' if owned else 'another-run'
+    with pytest.raises(runner.BackupError):
+        runner.create_snapshot_helper(docker,docker.info,tmp_path,'.raypage-pending-123456abcdef')
+    removed=[c for c in docker.calls if c[0]=='rm']
+    assert removed==([('rm','--force','a'*64)] if owned else [])
+
+
 def test_destination_lock_excludes_concurrent_runner(tmp_path):
     with runner.destination_lock(tmp_path):
         with pytest.raises(runner.BackupError, match='Another backup'):
@@ -311,6 +321,18 @@ def test_recovery_does_not_accept_old_health_while_shutdown_is_pending(monkeypat
     assert calls == [('start', 'fixture')]
     with pytest.raises(StopIteration):
         next(states)
+
+
+def test_stale_recovery_never_restarts_a_later_stopped_generation(monkeypatch):
+    docker=runner.Docker();calls=[]
+    clock=iter([0,0,2])
+    monkeypatch.setattr(runner.time,'monotonic',lambda:next(clock))
+    monkeypatch.setattr(runner.time,'sleep',lambda seconds:None)
+    monkeypatch.setattr(docker,'inspect',lambda name:{'State':{'Running':False,'StartedAt':'new'}})
+    monkeypatch.setattr(docker,'call',lambda *args:calls.append(args))
+    with pytest.raises(runner.BackupError):
+        docker.healthy('fixture',timeout=1,previous_started_at='old')
+    assert not calls
 
 
 def test_interrupted_stop_is_completed_before_restart(tmp_path):

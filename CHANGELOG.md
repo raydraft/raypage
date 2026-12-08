@@ -4,6 +4,10 @@
 
 ### Added
 
+- Operator-only release notices with cached public metadata, release notes and a host update command. Checks can be disabled for offline deployments.
+- Explicit version updates with a mandatory verified pre-update archive, named recovery record, immutable image selection and shared maintenance exclusion with scheduled backups. Update backups are retained separately without automatic pruning; uncertain migrations never trigger an automatic downgrade.
+- A stable-release publication workflow with CI, AMD64/ARM64 images and ready metadata published only after anonymous registry access succeeds. No release is published automatically on merge.
+
 - Host-side scheduled Docker backups with restart attempts on failure, checksum and table-count verification, configurable retention, machine-readable status and systemd/launchd examples. Backup helpers use the deployed image and runtime database settings; scheduling is explicitly installed on the host.
 
 - Explicit instance operator role, account disable/enable actions with password confirmation, and German/English administration views. Fresh setup grants operator rights to the first account; upgrades require an explicit offline host grant.

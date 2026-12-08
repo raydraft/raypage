@@ -17,6 +17,7 @@ export default defineConfig({
       ".venv/bin/python -m scripts.test_database",
     cwd: "..",
     env: {
+      RAYPAGE_UPDATE_CHECKS: "false",
       DATA_DIR: path.resolve("../.work/browser-" + Date.now()),
       ...(process.env.RAYPAGE_LIVE_TEST === "1" ? {} : {
         HETZNER_INFERENCE_TOKEN: "local-browser-test",

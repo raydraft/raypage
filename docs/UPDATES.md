@@ -1,0 +1,57 @@
+# Updates with a mandatory backup
+
+Operators see **Updates** in their account menu. When a newer stable release has finished publication, the menu shows **Update available**, release notes and the host command. The web app cannot replace containers. It checks public GitHub release metadata when an operator signs in, caching successful checks for six hours and errors for fifteen minutes. Offline/network failures are displayed as unknown, never as “up to date”. Set `RAYPAGE_UPDATE_CHECKS=false` in the deployment environment to disable these checks. Requests contain no account, document, host name or installed-version data; GitHub sees the requesting server's IP address.
+
+## Install a selected version
+
+This procedure supports the local Docker Compose deployment with one `raypage` service. Keep the project's Compose files, host scripts and private env file. Run from that installation directory with Python 3.11+ and access to Docker. The Compose service must include `image: ${RAYPAGE_IMAGE:-}` as in the supplied configuration. Existing source installations need this configuration and the host scripts once before using this update path; a normal source build remains available when `RAYPAGE_IMAGE` is unset.
+
+For example, when version **0.2.1 has actually been published**:
+
+```sh
+python3 scripts/update.py --version 0.2.1
+```
+
+For a different env file, backup location or Compose overrides, use the same files as the running installation:
+
+```sh
+python3 scripts/update.py --version 0.2.1 \
+  --env-file .env \
+  --compose-file compose.yaml --compose-file compose.inbox.yaml \
+  --backup-dir /var/backups/raypage-updates
+```
+
+The host and image user must be able to access the backup directory. On Linux, prepare this specific directory as described for [scheduled backups](SCHEDULED_BACKUPS.md#first-run-and-status); Docker Desktop normally uses `.work/update-backups`. Use a filesystem supporting POSIX permissions and hardlinks. A ready public release is required: `latest`, prereleases, arbitrary images, downgrades and versions below the supported upgrade path are refused. Selecting the already installed version performs no update and creates no backup.
+
+The command:
+
+1. Checks the deployment, release metadata and existing settings. It downloads the selected image by immutable digest and verifies its version, source and revision before stopping anything.
+2. Reserves the same maintenance slot as scheduled backups. A concurrent backup or update is refused. It retains the previous image under a local `raypage-before-update:…` tag.
+3. Stops the app and creates a database-and-file snapshot with the **old image**. It verifies checksums and table row counts while the old app stays stopped. There is no write window between backup and installation.
+4. Prints the full ZIP path and writes a private recovery record alongside it. **There is no option to skip this backup.** Failed backups abort the update and attempt to restart the old container.
+5. Appends the selected immutable `RAYPAGE_IMAGE` to the chosen env file, preserving other configuration, then recreates only the app. It verifies health, actual application version and database schema. PostgreSQL is not upgraded by this command.
+
+Expect an outage during snapshot, verification and restart. Do not edit configuration or run other deployment commands during the update. Configuration changes beyond the image must be applied and verified separately. The selected env file controls subsequent `docker compose up -d --no-build` runs; do not override `RAYPAGE_IMAGE` in the shell or combine a released digest with `--build`. Compose uses the final assignment in the env file; previous assignments are preserved so quoted multiline values elsewhere are never accidentally rewritten.
+
+If the installation uses a custom Compose project name, set `COMPOSE_PROJECT_NAME` in its env file to the existing project name. Startup and migrations have a default fifteen-minute limit; use `--start-timeout SECONDS` for larger installations. Backup creation has a separate `--timeout` (default one hour). A release awaiting ready metadata is retried after fifteen minutes.
+
+## Find the backup and recover
+
+Each update creates a uniquely named `before-update-<old>-to-<new>-<time>-<id>.zip` and a JSON recovery record in the selected directory. The record includes the old image, target image, backup checksum, phase and exact backup path. They are separate from scheduled-backup retention and **never automatically deleted**. Review and remove obsolete update backups manually after the new version has been verified. Copy important backups to a separate protected location. ZIPs contain credentials and documents and are not encrypted; provider secrets, private configuration and external scanner folders remain outside the archive backup.
+
+If the new image cannot be verified after it may have started, the updater attempts to stop it and reports `recovery_required`. It does **not** automatically reopen the old image against a potentially migrated database. Check the printed JSON record and use its exact backup and old image tag:
+
+1. Keep the failed deployment stopped and retain its database/archive, especially if users could already have written new data.
+2. Follow the [restore rehearsal procedure](OPERATIONS.md#restore-rehearsal-into-a-new-volume) with a new Compose project, empty database/archive and separate loopback port. In that project's private env file, set `RAYPAGE_IMAGE` to the record's `old_image_tag`; pass `--no-build` when starting it. Restore the record's `backup` ZIP using that old image's `scripts/backup.py`.
+3. Verify login, workspace access and original documents. The restored archive contains data up to the pre-update snapshot; reconcile later writes before cutover.
+4. Use the [actual cutover procedure](OPERATIONS.md#restore-for-an-actual-cutover) to move access to the verified restored deployment. Never restore over the failed archive or delete its volumes merely to retry.
+
+Normal cancellation and timeouts trigger cleanup/recovery attempts. Power loss, SIGKILL or an unavailable Docker daemon can require manual recovery from the recorded phase. A stale maintenance helper deliberately blocks another attempt; inspect it before removing it, as described in [scheduled backup recovery](SCHEDULED_BACKUPS.md#failure-recovery-and-restore-rehearsal).
+
+A `complete` result with `cleanup_warning` means the new version and schema were verified, but a later host cleanup or status write failed. Keep the printed backup path and resolve that warning; it alone is not a reason to restore the previous version.
+
+## Publishing releases
+
+The [publication workflow](../.github/workflows/publish.yml) runs only when a stable GitHub release is explicitly published. It reruns CI on the release revision, validates the tag against the source version, builds AMD64/ARM64 images and publishes `ghcr.io/raydraft/raypage:vX.Y.Z`. It checks anonymous registry access before uploading `raypage-release.json` as the **last** release artifact. The app and updater ignore releases without that ready metadata. Existing metadata is never overwritten. No release or image is published merely by merging a PR.
+
+For the first publication, the repository owner must make the GHCR package public; a private package fails the anonymous-access check without advertising an unusable update. The workflow uses GitHub's short-lived token and pinned actions. Before publishing, complete the [release checks](RELEASING.md#prepare-a-candidate), update all version fields and tag the exact tested source. The release manifest records the minimum supported starting version and target schema; review both when changing migration compatibility. Publishing to GHCR and the first real release remain separate operator actions, not a local test result.

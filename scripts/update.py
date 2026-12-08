@@ -1,0 +1,343 @@
+"""Install an explicit stable release, always taking a verified pre-update backup."""
+from __future__ import annotations
+
+import argparse
+from datetime import datetime, timezone
+import json
+import os
+from pathlib import Path
+import signal
+import sys
+import tempfile
+import uuid
+
+if __package__ in (None, ''):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from scripts.release_info import SOURCE, ReleaseError, fetch_release, version_tuple
+from scripts.scheduled_backup import (BackupError, CANCEL_SIGNALS, Docker, create_snapshot_helper,
+                                      file_hash, now, protect_restart, remove_pending, reservation_name,
+                                      snapshot_context, verify_backup, write_json)
+
+
+def write_environment(path, text):
+    if path.is_symlink():
+        raise BackupError('The env file must not be a symlink.')
+    original = path.stat()
+    fd, temporary = tempfile.mkstemp(prefix='.raypage-env-', dir=path.parent)
+    try:
+        with os.fdopen(fd, 'wb') as handle:
+            current = os.fstat(handle.fileno())
+            if (current.st_uid, current.st_gid) != (original.st_uid, original.st_gid):
+                os.fchown(handle.fileno(), original.st_uid, original.st_gid)
+            os.fchmod(handle.fileno(), original.st_mode & 0o777)
+            handle.write(text if isinstance(text, bytes) else text.encode())
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, path)
+        descriptor = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(descriptor)
+        finally:
+            os.close(descriptor)
+    finally:
+        Path(temporary).unlink(missing_ok=True)
+
+
+def environment_with_image(original, image):
+    # Compose's final assignment wins. Appending preserves quoted multiline
+    # secrets byte-for-byte; never search/replace apparent keys inside them.
+    suffix = '# Raypage updater: selected image\nRAYPAGE_IMAGE=' + image + '\n'
+    if isinstance(original, bytes):
+        return original + (b'' if original.endswith(b'\n') else b'\n') + suffix.encode()
+    return original + ('' if original.endswith('\n') else '\n') + suffix
+
+
+class Compose:
+    def __init__(self, project, env_file, files, docker):
+        self.project, self.env_file, self.docker = project, env_file, docker
+        self.args = ['compose', '--project-directory', str(project), '--env-file', str(env_file)]
+        for path in files:
+            self.args += ['-f', str(path)]
+
+    def call(self, *args, image=None, timeout=60):
+        env = dict(os.environ)
+        if image is not None:
+            env['RAYPAGE_IMAGE'] = image
+        return self.docker.call(*self.args, *args, env=env, cwd=self.project, timeout=timeout)
+
+    def config(self, image=None):
+        return json.loads(self.call('config', '--format', 'json', image=image))
+
+    def container(self):
+        ids = self.call('ps', '--all', '-q', 'raypage').splitlines()
+        if len(ids) != 1:
+            raise BackupError('Expected exactly one existing Raypage Compose container.')
+        return self.docker.inspect(ids[0])
+
+
+def same_configuration(before, after):
+    before, after = json.loads(json.dumps(before)), json.loads(json.dumps(after))
+    for value in (before, after):
+        value['services']['raypage'].pop('image', None)
+    if before != after:
+        raise BackupError('Compose configuration changed beyond the image; apply configuration changes separately.')
+
+
+def validate_running_configuration(info, config):
+    service = config['services']['raypage']
+    if info['Config']['Labels'].get('com.docker.compose.project') != config['name']:
+        raise BackupError('Compose project does not match the running container.')
+    if service.get('command') or service.get('entrypoint'):
+        raise BackupError('Custom application commands require a manual upgrade.')
+    environment = dict(item.split('=', 1) for item in info['Config']['Env'] if '=' in item)
+    for key, value in service.get('environment', {}).items():
+        if key == 'RAYPAGE_UPDATE_CHECKS' and key not in environment:
+            continue  # First installation of the release notice feature.
+        if environment.get(key) != str(value if value is not None else ''):
+            raise BackupError('Compose environment differs from the running app; reconcile it before updating.')
+    expected_mounts = {}
+    for mount in service.get('volumes', []):
+        source = mount['source']
+        if mount['type'] == 'volume':
+            source = config['volumes'][source]['name']
+        expected_mounts[mount['target']] = (mount['type'], source, not mount.get('read_only', False))
+    for secret in service.get('secrets', []):
+        source = config.get('secrets', {}).get(secret['source'], {}).get('file')
+        target = secret.get('target', secret['source'])
+        if not target.startswith('/'):
+            target = '/run/secrets/' + target
+        if not source:
+            raise BackupError('External secrets require a manual upgrade.')
+        expected_mounts[target] = ('bind', source, False)
+    actual_mounts = {m['Destination']: (m['Type'], m.get('Name') or m['Source'], m['RW']) for m in info['Mounts']
+                     if m['Type'] != 'tmpfs'}
+    if expected_mounts != actual_mounts:
+        raise BackupError('Compose mounts differ from the running app; refusing to change archive or secret locations.')
+    ports = {(str(p['target']), p.get('protocol', 'tcp'), p.get('host_ip', ''), str(p['published']))
+             for p in service.get('ports', [])}
+    actual_ports = {(port.split('/')[0], port.split('/')[1], binding['HostIp'], binding['HostPort'])
+                    for port, bindings in (info['HostConfig'].get('PortBindings') or {}).items() for binding in bindings or []}
+    if ports != actual_ports:
+        raise BackupError('Compose ports differ from the running app.')
+    networks = {config['networks'][name]['name'] for name in service.get('networks', {})}
+    if networks != set(info['NetworkSettings']['Networks']):
+        raise BackupError('Compose networks differ from the running app.')
+
+
+def install(release, compose, destination, *, timeout=3600, start_timeout=900):
+    docker = compose.docker
+    docker.require_local()
+    if os.environ.get('RAYPAGE_IMAGE'):
+        raise BackupError('Unset the shell RAYPAGE_IMAGE override; the updater persists the image in the selected env file.')
+    if compose.env_file.is_symlink() or not compose.env_file.is_file():
+        raise BackupError('Select an existing, regular private Compose env file.')
+    original_env = compose.env_file.read_bytes()
+    updated_env = environment_with_image(original_env, release['image'])
+    original_config = compose.config()
+    target_config = compose.config(image=release['image'])
+    if target_config['services']['raypage'].get('image') != release['image']:
+        raise BackupError('Compose must use image: ${RAYPAGE_IMAGE:-}; follow the update setup instructions.')
+    same_configuration(original_config, target_config)
+    info = compose.container()
+    current = info['Config'].get('Labels', {}).get('org.opencontainers.image.version', '')
+    if version_tuple(release['version']) == version_tuple(current):
+        return {'phase': 'current', 'version': current, 'message': 'This version is already installed; no update was performed.'}
+    if version_tuple(release['version']) < version_tuple(current):
+        raise BackupError('Downgrades require a matching backup restore; in-place downgrades are refused.')
+    if version_tuple(current) < version_tuple(release['minimum_version']):
+        raise BackupError('This installation requires an intermediate/manual upgrade; see the release notes.')
+    destination = destination.resolve()
+    _, _, _, identity = snapshot_context(info, destination)
+    if not info['State'].get('Running') or info['State'].get('Health', {}).get('Status') != 'healthy':
+        raise BackupError('The existing application must be healthy before updating.')
+    validate_running_configuration(info, original_config)
+    docker.call('pull', release['image'], timeout=600)
+    target = docker.inspect(release['image'])
+    labels = target['Config'].get('Labels') or {}
+    if (labels.get('org.opencontainers.image.version') != release['version']
+            or labels.get('org.opencontainers.image.revision') != release['revision']
+            or labels.get('org.opencontainers.image.source') != SOURCE):
+        raise BackupError('Downloaded image does not match the selected release metadata.')
+    if (target['Config'].get('User') != info['Config'].get('User')
+            or not target['Config'].get('Healthcheck')):
+        raise BackupError('The new image needs a manual deployment review (user or health check changed).')
+    destination.mkdir(parents=True, exist_ok=True, mode=0o700)
+    run = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ') + '-' + uuid.uuid4().hex[:12]
+    pending = '.raypage-pending-' + uuid.uuid4().hex[:12]
+    backup_path = destination / f'before-update-{current}-to-{release["version"]}-{run}.zip'
+    journal_path = backup_path.with_suffix('.json')
+    old_image_tag = 'raypage-before-update:' + run.lower()
+    journal = {'format': 1, 'phase': 'preparing', 'started_at': now(), 'from_version': current,
+               'to_version': release['version'], 'old_image': info['Image'], 'old_image_tag': old_image_tag,
+               'target_image': release['image'], 'backup': str(backup_path), 'backup_verified': False,
+               'container': info['Name'], 'container_id': info['Id'], 'helper': reservation_name(identity),
+               'env_file': str(compose.env_file), 'pending': pending, 'recovery_url': SOURCE + '/blob/main/docs/UPDATES.md'}
+    helper = None
+    stopped = False
+    cutover = False
+    env_written = False
+    success = False
+    failure = None
+    write_json(journal_path, journal)
+    try:
+        # Held until verification of the new application, including recreation.
+        helper = create_snapshot_helper(docker, info, destination, pending)
+        fresh = compose.container()
+        if (fresh['Id'] != info['Id'] or not fresh['State'].get('Running')
+                or fresh['State'].get('StartedAt') != info['State']['StartedAt']
+                or fresh['State'].get('Health', {}).get('Status') != 'healthy'):
+            raise BackupError('The running deployment changed during update preparation.')
+        same_configuration(original_config, compose.config())
+        if compose.env_file.read_bytes() != original_env:
+            raise BackupError('The env file changed during update preparation.')
+        docker.call('tag', info['Image'], old_image_tag)
+        journal['phase'] = 'backing_up'
+        write_json(journal_path, journal)
+        stopped = True
+        docker.call('stop', '-t', '30', info['Id'])
+        docker.call('start', '--attach', helper, timeout=timeout)
+        if docker.inspect(helper)['State']['ExitCode'] != 0:
+            raise BackupError('Pre-update backup failed; the update was not started.')
+        partial = destination / pending / 'snapshot.zip'
+        schema = verify_backup(partial)
+        checksum = file_hash(partial)
+        os.link(partial, backup_path)
+        journal.update(phase='backup_verified', backup_verified=True, backup_sha256=checksum, old_schema=schema)
+        write_json(journal_path, journal)
+        print(f'Verified pre-update backup: {backup_path}', flush=True)
+        print(f'Update/recovery record: {journal_path}', flush=True)
+        if schema > release['schema_version']:
+            raise BackupError('The installed database schema is newer than the target release; downgrade refused.')
+        if compose.env_file.read_bytes() != original_env:
+            raise BackupError('The env file changed during backup; the update was not started.')
+        same_configuration(target_config, compose.config(image=release['image']))
+        # Cancellation is deferred across the mutation boundary. Never reopen
+        # the old app after a potentially applied database migration.
+        with protect_restart():
+            env_written = True
+            write_environment(compose.env_file, updated_env)
+            persisted = compose.config()
+            if persisted['services']['raypage'].get('image') != release['image']:
+                raise BackupError('The selected env file did not persist the new image.')
+            same_configuration(target_config, persisted)
+            journal['phase'] = 'installing'
+            write_json(journal_path, journal)
+            cutover = True
+            compose.call('up', '-d', '--no-deps', '--no-build', '--pull', 'never', '--force-recreate', 'raypage',
+                         image=release['image'], timeout=180)
+            installed = compose.container()
+            if installed['Image'] != target['Id']:
+                raise BackupError('Compose did not start the selected image.')
+            docker.healthy(installed['Id'], timeout=start_timeout)
+            check = ('import json,urllib.request; from backend.config import load_settings; from backend.db import connect; '
+                     'c=connect(load_settings().database_url); '
+                     'h=json.load(urllib.request.urlopen("http://127.0.0.1:8000/api/health",timeout=5)); '
+                     'print(json.dumps({"version":h["version"],"schema":c.execute("SELECT version FROM raypage_schema WHERE singleton=1").fetchone()[0]})); c.close()')
+            actual = json.loads(docker.call('exec', installed['Id'], 'python', '-c', check))
+            if actual != {'version': release['version'], 'schema': release['schema_version']}:
+                raise BackupError('The running version or database schema does not match the release.')
+            success = True
+            journal.update(phase='complete', finished_at=now(), new_container_id=installed['Id'])
+            write_json(journal_path, journal)
+    except BaseException as exc:
+        failure = exc
+    finally:
+        with protect_restart():
+            if failure and cutover and not success:
+                try:
+                    compose.call('stop', '-t', '30', 'raypage', image=release['image'])
+                except BaseException:
+                    pass
+                journal['phase'] = 'recovery_required'
+            helper_removed = helper is None
+            if helper:
+                try:
+                    docker.call('rm', '--force', helper)
+                    helper_removed = True
+                except BaseException:
+                    failure = BackupError('Update helper cleanup failed; inspect the recovery record before continuing.')
+            if failure and stopped and not success:
+                if cutover:
+                    # Preserve the backup; a failed health check is not proof
+                    # that the database still has the old schema.
+                    journal['phase'] = 'recovery_required'
+                elif helper_removed:
+                    try:
+                        if env_written and compose.env_file.read_bytes() == updated_env:
+                            write_environment(compose.env_file, original_env)
+                        # Re-complete an interrupted stop, then require a new generation.
+                        try:
+                            docker.call('stop', '-t', '30', info['Id'])
+                        except BackupError:
+                            pass
+                        docker.call('start', info['Id'])
+                        docker.healthy(info['Id'], previous_started_at=info['State']['StartedAt'])
+                        journal['phase'] = 'aborted_old_version_running'
+                    except BaseException:
+                        journal['phase'] = 'recovery_required'
+                        failure = BackupError('Could not verify recovery of the previous version; inspect the update record.')
+                else:
+                    journal['phase'] = 'recovery_required'
+            if helper_removed:
+                try:
+                    remove_pending(destination, pending)
+                    journal['pending'] = None
+                except BaseException:
+                    failure = BackupError('Temporary backup cleanup failed; the verified backup is retained.')
+            if failure and success:
+                journal.update(phase='complete', error=None, cleanup_warning=str(failure) if isinstance(failure, BackupError)
+                               else 'Version verified, but a post-update host operation failed. Do not restore solely for this warning.')
+                failure = None
+            elif failure:
+                journal.update(error=str(failure) if isinstance(failure, (BackupError, ReleaseError))
+                               else 'Update interrupted or host operation failed.', finished_at=now())
+                if journal['phase'] not in ('recovery_required', 'aborted_old_version_running'):
+                    journal['phase'] = 'failed'
+            elif success:
+                journal['error'] = None
+            try:
+                write_json(journal_path, journal)
+            except OSError:
+                if not success:
+                    raise
+                journal['cleanup_warning'] = 'Version installed and verified, but final status could not be saved. Keep the printed backup path; do not roll back solely for this warning.'
+    if failure:
+        raise BackupError(f'{journal["error"]} Recovery record: {journal_path}; backup: {backup_path if journal["backup_verified"] else "not completed"}') from None
+    return journal
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--version', required=True)
+    parser.add_argument('--project-dir', type=Path, default=Path.cwd())
+    parser.add_argument('--env-file', type=Path, default=Path('.env'))
+    parser.add_argument('--compose-file', action='append', type=Path, default=[])
+    parser.add_argument('--backup-dir', type=Path, default=Path('.work/update-backups'))
+    parser.add_argument('--timeout', type=int, default=3600)
+    parser.add_argument('--start-timeout', type=int, default=900, help='Seconds allowed for new-version startup and migrations')
+    args = parser.parse_args()
+    if sys.version_info < (3, 11) or args.timeout < 1 or args.start_timeout < 1:
+        parser.error('Python 3.11+ and a positive timeout are required.')
+    def interrupted(signum, frame):
+        for sig in CANCEL_SIGNALS:
+            signal.signal(sig, signal.SIG_IGN)
+        raise BackupError('Update interrupted.')
+    for sig in CANCEL_SIGNALS:
+        signal.signal(sig, interrupted)
+    try:
+        project = args.project_dir.resolve()
+        resolve = lambda path: path if path.is_absolute() else project / path
+        release = fetch_release(args.version)
+        if release is None:
+            raise ReleaseError('This release has no ready image metadata yet; nothing was changed.')
+        compose = Compose(project, resolve(args.env_file), [resolve(p) for p in args.compose_file], Docker())
+        print(json.dumps(install(release, compose, resolve(args.backup_dir), timeout=args.timeout, start_timeout=args.start_timeout), indent=2))
+    except (BackupError, ReleaseError) as exc:
+        parser.exit(1, str(exc) + '\n')
+    except (OSError, ValueError, KeyError, TypeError):
+        parser.exit(1, 'Update failed; inspect the private update record and host configuration.\n')
+
+
+if __name__ == '__main__':
+    main()

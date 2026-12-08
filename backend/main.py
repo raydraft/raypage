@@ -7,6 +7,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from . import upload_jobs
 from .config import REPO_ROOT, load_settings
 from . import __version__
+from .updates import UpdateChecker
 from .archive_lock import archive_lock
 from .db import DATABASE_ERRORS, init_db
 from .storage.lease import DatabaseLease, LeaseLost
@@ -36,6 +37,7 @@ def create_app(data_dir=None) -> FastAPI:
     app = FastAPI(title="Raypage", version=__version__, docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     app.state.upload_worker = worker
     app.state.settings = settings
+    app.state.update_checker = UpdateChecker(settings.update_checks)
     app.state.database_lease = database_lease
     app.state.limiter = LoginLimiter()
     app.state.credentials_limiter = LoginLimiter(limit=10, window=300)

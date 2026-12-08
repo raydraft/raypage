@@ -44,7 +44,7 @@ The public repository is [raydraft/raypage](https://github.com/raydraft/raypage)
 - Require `CI / verify`, which combines the parallel backend, frontend and Docker jobs. CI runs automatically for PRs targeting `main`; manual runs remain available. Direct pushes and merges do not trigger another CI run. Protect `main` from direct pushes and require PR branches to be up to date before merging.
 - If a merge queue is introduced later, add its `merge_group` trigger before enabling the queue so it can obtain the required check. The current workflow targets ordinary PR merges.
 - Once CI passes, create the `v0.1.1` tag and release using `CHANGELOG.md`. Publish container images together with the corresponding public source and retained notices.
-- Version 0.1.1 has no public image registry or automatic deployment configured.
+- The [release publication workflow](UPDATES.md#publishing-releases) publishes versioned GHCR images and ready metadata after CI passes. The first publication requires making the package public. Merging changes does not publish a release or deploy it; installing an update remains an explicit host command with a mandatory backup.
 
 ## Modified deployments
 

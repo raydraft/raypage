@@ -6,6 +6,7 @@ import types
 _TMP = tempfile.mkdtemp(prefix="raypage-test-")
 os.environ["DATA_DIR"] = _TMP  # verhindert Schreiben nach repo/data beim Import von backend.main
 os.environ.pop("DATABASE_URL", None)  # tests never inherit a real archive connection
+os.environ['RAYPAGE_UPDATE_CHECKS'] = 'false'  # tests never contact GitHub
 
 import pymupdf as fitz  # noqa: E402
 import pytest  # noqa: E402
