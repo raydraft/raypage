@@ -3,6 +3,8 @@ from __future__ import annotations
 from fastapi import BackgroundTasks, Depends, HTTPException, Request, Response
 from .. import mailer
 from ..account_recovery import deliver_reset, replace_password
+from ..access import active_account
+from ..administration import record
 from ..db import create_personal_workspace
 from ..security import COOKIE_NAME, DUMMY_HASH, LoginLimiter, create_session, delete_session, hash_password, lookup_session, new_id, now_iso, purge_expired, verify_password, token_hash
 from .dependencies import EMAIL_RE, NO_STORE, get_conn, set_session_cookie
@@ -36,6 +38,8 @@ def register_routes(app):
             conn.execute("INSERT INTO users(id,email,password_hash,created_at) VALUES(?,?,?,?)",
                          (uid, email, pw_hash, now_iso()))
             create_personal_workspace(conn, uid)
+            conn.execute('INSERT INTO account_controls(user_id,is_operator) VALUES(?,TRUE)', (uid,))
+            record(conn, 'operator.granted', target_id=uid, actor_kind='setup')
             token = create_session(conn, settings, uid)
             conn.execute("COMMIT")
         except HTTPException:
@@ -58,6 +62,7 @@ def register_routes(app):
             raise HTTPException(429, "Zu viele Anmeldeversuche. Bitte später erneut versuchen.")
         row = conn.execute("SELECT id,email,password_hash FROM users WHERE email=?", (email,)).fetchone()
         ok = verify_password(row["password_hash"] if row else DUMMY_HASH, body.password) and row is not None
+        ok = ok and active_account(conn, row['id'])
         if not ok:
             limiter.fail(*keys)
             raise HTTPException(401, "E-Mail oder Passwort ist falsch.")
@@ -66,7 +71,7 @@ def register_routes(app):
         conn.begin_write()
         try:
             current = conn.execute('SELECT password_hash FROM users WHERE id=?', (row['id'],)).fetchone()
-            if current is None or current['password_hash'] != row['password_hash']:
+            if current is None or current['password_hash'] != row['password_hash'] or not active_account(conn, row['id']):
                 raise HTTPException(401, "E-Mail oder Passwort ist falsch.")
             token = create_session(conn, settings, row["id"])
             conn.execute('COMMIT')
@@ -89,7 +94,7 @@ def register_routes(app):
     reset_ip = LoginLimiter(limit=10, window=900)
     reset_email = LoginLimiter(limit=3, window=900)
     reset_global = LoginLimiter(limit=100, window=900)
-    credentials_limiter = LoginLimiter(limit=10, window=300)
+    credentials_limiter = app.state.credentials_limiter
     reset_attempts = LoginLimiter(limit=20, window=300)
 
     @app.get("/api/auth/recovery-options")
@@ -118,6 +123,7 @@ def register_routes(app):
         row = conn.execute('SELECT password_hash FROM users WHERE id=?', (user['id'],)).fetchone()
         if not verify_password(row['password_hash'], password):
             raise HTTPException(403, "Das aktuelle Passwort ist falsch.")
+        credentials_limiter.reset(key)
         return user
 
     @app.post("/api/auth/password")
@@ -159,7 +165,7 @@ def register_routes(app):
         try:
             row = conn.execute('SELECT user_id FROM password_resets WHERE token_hash=? AND expires_at>?',
                                (token_hash(body.token), now_iso())).fetchone()
-            if row is None:
+            if row is None or not active_account(conn, row['user_id']):
                 raise HTTPException(400, "Der Reset-Link ist ungültig oder abgelaufen.")
             replace_password(conn, row['user_id'], hash_password(body.new_password))
             conn.execute('COMMIT')

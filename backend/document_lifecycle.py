@@ -12,6 +12,7 @@ import re
 from pathlib import Path
 
 from .security import now_iso
+from .access import membership
 
 log = logging.getLogger("raypage")
 UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
@@ -43,8 +44,7 @@ def bump_revision(conn, workspace_id: str) -> None:
 
 
 def _role(conn, workspace_id: str, user_id: str) -> str | None:
-    row = conn.execute("SELECT role FROM workspace_members WHERE workspace_id=? AND user_id=?",
-                       (workspace_id, user_id)).fetchone()
+    row = membership(conn, workspace_id, user_id)
     return row["role"] if row else None
 
 
@@ -191,13 +191,16 @@ def remove_files(uploads_dir: Path, inventory: list[dict]) -> int:
     return failures
 
 
-def finish_purge(conn, workspace_id: str, user_id: str, document_id: str, inventory: list[dict]) -> None:
-    """Stufe 3: erst nach erfolgreichem Löschen aller Dateien Zeilen entfernen."""
+def finish_purge(conn, workspace_id: str, document_id: str, inventory: list[dict]) -> None:
+    """Complete an already-authorized purge using begin_purge's server-side inventory.
+
+    Files have irreversibly gone. Finish bookkeeping even if the initiating
+    session was revoked, while retaining the database lease and write lock.
+    Never call this with client-supplied inventory or before remove_files succeeds.
+    """
     removed = {i["id"] for i in inventory}
 
     def run():
-        if _role(conn, workspace_id, user_id) != "owner":
-            raise LifecycleError(403, "Nur der Besitzer des Workspaces darf das.")
         doc = conn.execute("SELECT * FROM documents WHERE id=? AND workspace_id=?", (document_id, workspace_id)).fetchone()
         if doc is None:
             return  # gleichzeitiger Löschvorgang war schneller: idempotent
@@ -210,7 +213,12 @@ def finish_purge(conn, workspace_id: str, user_id: str, document_id: str, invent
         conn.execute("DELETE FROM versions WHERE document_id=?", (document_id,))
         conn.execute("DELETE FROM documents WHERE id=?", (document_id,))
         bump_revision(conn, workspace_id)
-    _tx(conn, run)
+    previous_guard = conn.access_guard
+    conn.access_guard = None
+    try:
+        _tx(conn, run)
+    finally:
+        conn.access_guard = previous_guard
 
 
 def purge_document(conn, uploads_dir: Path, workspace_id: str, user_id: str, document_id: str,
@@ -219,7 +227,7 @@ def purge_document(conn, uploads_dir: Path, workspace_id: str, user_id: str, doc
     if remove_files(uploads_dir, inventory):
         raise LifecycleError(503, "Nicht alle Dateien konnten gelöscht werden. Das Dokument bleibt im Papierkorb; "
                                   "bitte das endgültige Löschen erneut versuchen.")
-    finish_purge(conn, workspace_id, user_id, document_id, inventory)
+    finish_purge(conn, workspace_id, document_id, inventory)
 
 
 # ---------- Quellenstatus ----------

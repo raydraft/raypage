@@ -2372,3 +2372,6 @@ input:focus, textarea:focus, select:focus {
 
 .account-security-form { display: grid; gap: 16px; margin: 20px 0; }
 .account-security-form label { display: grid; gap: 6px; }
+.admin-events { list-style: none; padding: 0; max-height: 22rem; overflow: auto; }
+.admin-events li { display: grid; gap: .3rem; padding: .8rem 0; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+.admin-events time, .admin-events span { font-size: .85rem; }

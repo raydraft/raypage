@@ -215,10 +215,12 @@ def test_restore_schema_one_postgres_backup(app, tmp_path):
     with zipfile.ZipFile(source) as src, zipfile.ZipFile(previous, 'w') as dst:
         metadata = json.loads(src.read('backup.json'))
         metadata['database']['schema_version'] = 1
-        del metadata['database']['tables']['password_resets']
-        del metadata['sha256']['db/tables/password_resets.csv']
+        removed = {'password_resets', 'account_controls', 'admin_events'}
+        for table in removed:
+            del metadata['database']['tables'][table]
+            del metadata['sha256'][f'db/tables/{table}.csv']
         for name in src.namelist():
-            if name not in ('backup.json', 'db/tables/password_resets.csv'):
+            if name not in {'backup.json', *(f'db/tables/{table}.csv' for table in removed)}:
                 dst.writestr(name, src.read(name))
         dst.writestr('backup.json', json.dumps(metadata))
     with isolated_database() as url:

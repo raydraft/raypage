@@ -1,4 +1,5 @@
 """Grounding and retrieval invariants, independent of live provider responses."""
+from unittest.mock import Mock
 import json
 
 import pytest
@@ -163,7 +164,7 @@ def test_answer_retains_actual_chat_usage_even_when_no_citation_is_accepted(monk
     monkeypatch.setattr(rag,'_post',lambda *args:{
         'choices':[{'message':{'content':json.dumps({'insufficient':True,'paragraphs':[]})}}],
         'usage':{'prompt_tokens':1200,'completion_tokens':80,'total_tokens':1280}})
-    result=rag.answer_question(None,'workspace','Question')
+    result=rag.answer_question(Mock(spec=['check_access']),'workspace','Question')
     assert result['answer']==rag.NO_EVIDENCE
     assert result['chat_usage']=={'input_tokens':1200,'output_tokens':80,'total_tokens':1280}
 
@@ -171,5 +172,5 @@ def test_answer_retains_actual_chat_usage_even_when_no_citation_is_accepted(monk
 def test_no_retrieved_sources_uses_no_chat_tokens(monkeypatch):
     monkeypatch.setattr(rag,'_retrieve',lambda *args:([],[]))
     monkeypatch.setattr(rag,'_post',lambda *args:pytest.fail('No chat call without sources'))
-    result=rag.answer_question(None,'workspace','Question')
+    result=rag.answer_question(Mock(spec=['check_access']),'workspace','Question')
     assert result['chat_usage']=={'input_tokens':0,'output_tokens':0,'total_tokens':0}

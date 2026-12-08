@@ -5,6 +5,7 @@ import { Check, Copy, Plus, Settings2, Users, X } from "lucide-react";
 import { api, errorText, User, WorkspaceContext, WorkspaceInfo } from "./api";
 
 import { InboxSettings } from "./inbox-settings";
+import { AuditLog } from "./administration";
 import { ReleaseLinks } from "./ui";
 
 type Member = { id: string; email: string; role: string };
@@ -28,6 +29,7 @@ function WorkspaceDialog({ workspace, onClose, onCreated, onChanged }: {
   const [loading, setLoading] = useState(!!workspace);
   const [error, setError] = useState("");
   const [remove, setRemove] = useState<Member | null>(null);
+  const [auditRevision, setAuditRevision] = useState(0);
   const base = workspace ? `/workspaces/${workspace.id}` : "";
   const refresh = async () => {
     if (!workspace) return;
@@ -37,6 +39,7 @@ function WorkspaceDialog({ workspace, onClose, onCreated, onChanged }: {
       workspace.role === "owner" ? api<{ email_available: boolean }>(base + "/invitation-options") : Promise.resolve({ email_available: false }),
     ]);
     setMembers(people); setInvites(pending); setEmailAvailable(options.email_available);
+    setAuditRevision(value => value + 1);
   };
   useEffect(() => {
     ref.current?.showModal();
@@ -106,6 +109,7 @@ function WorkspaceDialog({ workspace, onClose, onCreated, onChanged }: {
       </>}
     </section>}
     {workspace?.role === "owner" && <InboxSettings key={workspace.id} workspaceId={workspace.id} />}
+    {workspace?.role === "owner" && <AuditLog workspaceId={workspace.id} revision={auditRevision} />}
     <section className="workspace-section">
       <h3>{t("Neuen Workspace anlegen")}</h3>
       <form className="workspace-form" onSubmit={e => { e.preventDefault(); run(async () => {

@@ -245,8 +245,8 @@ def test_concurrent_purge_is_idempotent(client, app):
     inv2 = lc.begin_purge(c2, ws, uid, d, "Strom")  # zweite Anfrage kommt während der ersten an
     assert lc.remove_files(app.state.settings.uploads_dir, inv1) == 0
     assert lc.remove_files(app.state.settings.uploads_dir, inv2) == 0  # fehlende Dateien: ok
-    lc.finish_purge(c1, ws, uid, d, inv1)
-    lc.finish_purge(c2, ws, uid, d, inv2)  # Dokument schon weg: kein Fehler
+    lc.finish_purge(c1, ws, d, inv1)
+    lc.finish_purge(c2, ws, d, inv2)  # Dokument schon weg: kein Fehler
     assert c1.execute("SELECT COUNT(*) FROM documents").fetchone()[0] == 0
     c1.close()
     c2.close()

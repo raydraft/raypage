@@ -51,6 +51,7 @@ def index_version(conn, version_id: str):
         space = load_config().embedding_space
         vectors = []
         for offset in range(0, len(rows), 24):
+            conn.check_access()
             vectors.extend(_embed([r["text"] for r in rows[offset:offset+24]]))
         if len(vectors) != len(rows) or len({len(v) for v in vectors}) != 1:
             raise InferenceError("Der KI-Dienst hat keinen vollständigen Suchindex geliefert.")
@@ -343,6 +344,7 @@ def _parse_answer(raw, rows):
 
 
 def answer_question(conn, workspace_id, question, include_history=False, history=None):
+    conn.check_access()
     history = history or []
     rows, warnings = _retrieve(conn, workspace_id, question, include_history, history)
     if not rows:
@@ -360,6 +362,7 @@ Prüfe vor der Ausgabe für JEDEN Absatz: Beantwortet er die gestellte Frage? We
 Beispiel zur Antwortauswahl (keine Fakten für die aktuelle Antwort): Gefragt sind Vereinsmitgliedschaften. Die Auszüge enthalten eine Vereinsaufnahme und eine Unfallversicherung derselben Person. Die Antwort nennt ausschließlich die Vereinsaufnahme mit Beleg. Die Unfallversicherung wird weder erwähnt noch als Nicht-Mitgliedschaft abgegrenzt. Auch ein Satz wie „Ob die Versicherung als Vereinsmitgliedschaft gilt, ist nicht ersichtlich“ gehört NICHT in die Antwort. Sind ausschließlich Versicherungsunterlagen vorhanden, lautet die Antwort insufficient:true. Nur bei einer ausdrücklich nach beiden Themen fragenden Frage werden beide behandelt."""
     sources = [{"id": i+1, "document": r["title"], "version": r["version"], "latest_uploaded_version": bool(r["is_latest"]), "page": r["page"], "text": r["text"]} for i, r in enumerate(rows)]
     messages = [{"role": "system", "content": system}, {"role": "user", "content": json.dumps({"conversation_context": history[-6:], "question": question, "historical_versions_included": include_history, "source_excerpts": sources}, ensure_ascii=False)}]
+    conn.check_access()
     response = _post("/chat/completions", {"model": _config()["chat_model"], "messages": messages, "max_tokens": 2400, "temperature": .1, "reasoning_effort": "low", "response_format": {"type": "json_object"}})
     try:
         raw = response["choices"][0]["message"]["content"]

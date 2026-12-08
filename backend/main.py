@@ -13,7 +13,8 @@ from .storage.lease import DatabaseLease, LeaseLost
 from .storage.transactions import CommitUncertain
 from .storage.postgres import InvalidText
 from .security import GuardMiddleware, LoginLimiter
-from .api import public, auth, documents, conversations, workspaces, inboxes
+from .access import AccessRevoked, ResponseAccessMiddleware
+from .api import public, auth, documents, conversations, workspaces, inboxes, admin
 from .api.dependencies import nf, log
 
 
@@ -37,7 +38,13 @@ def create_app(data_dir=None) -> FastAPI:
     app.state.settings = settings
     app.state.database_lease = database_lease
     app.state.limiter = LoginLimiter()
+    app.state.credentials_limiter = LoginLimiter(limit=10, window=300)
+    app.add_middleware(ResponseAccessMiddleware, settings=settings)
     app.add_middleware(GuardMiddleware, settings=settings)
+
+    @app.exception_handler(AccessRevoked)
+    async def _access_revoked(request, exc):
+        return JSONResponse({'detail': exc.message}, status_code=exc.status, headers={'Cache-Control': 'no-store'})
 
     @app.exception_handler(RequestValidationError)
     async def _validation(request, exc):  # keine Eingabewerte (Passwörter!) zurückspiegeln
@@ -71,6 +78,7 @@ def create_app(data_dir=None) -> FastAPI:
     conversations.register_routes(app)
     workspaces.register_routes(app)
     inboxes.register_routes(app)
+    admin.register_routes(app)
 
     # ---------- Statisches Frontend ----------
     dist = (REPO_ROOT / "frontend" / "dist").resolve()

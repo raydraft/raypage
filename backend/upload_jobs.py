@@ -13,6 +13,7 @@ from .db import connect
 from .ingest import IngestError, _is_member, _write, clean_filename, ingest, reindex
 from .document_lifecycle import capture_pending
 from .security import now_iso
+from .access import AccessRevoked, membership
 
 log = logging.getLogger("raypage")
 
@@ -23,6 +24,35 @@ def remove_staging(path):
         path.unlink(missing_ok=True)
     except OSError as exc:
         log.warning("Temporäre Datei konnte nicht entfernt werden: %s", type(exc).__name__)
+
+
+def cleanup_finished_jobs(conn, data_dir):
+    """Remove terminal job files under WRITE_LOCK, including jobs canceled before pickup.
+
+    Called after administrative commits and retried by the idle worker. Checking
+    under the lock prevents deleting a newly queued file if a job ID is reused.
+    """
+    candidates = list((data_dir / 'jobs').glob('*.upload'))
+    if not candidates:
+        return
+    conn.begin_write()
+    try:
+        for path in candidates:
+            row = conn.execute('SELECT status FROM upload_jobs WHERE id=?', (path.stem,)).fetchone()
+            if row is None or row['status'] in {'done', 'failed'}:
+                remove_staging(path)
+        conn.commit()
+    except BaseException:
+        conn.rollback()
+        raise
+
+
+def try_cleanup_finished_jobs(conn, data_dir):
+    """Best-effort follow-up to committed actions; idle worker retries failures."""
+    try:
+        cleanup_finished_jobs(conn, data_dir)
+    except Exception as exc:
+        log.warning('Auftragsdateien werden später bereinigt: %s', type(exc).__name__)
 
 CAPTURE_COMPLETE_SQL = (
     "EXISTS (SELECT 1 FROM scan_imports si WHERE si.source_version_id=j.result_version_id "
@@ -218,16 +248,7 @@ class Worker:
                     conn = connect(self.settings.database_url, guard=self.lease.check if self.lease else None)
                     conn.execute("UPDATE upload_jobs SET status='queued',stage='queued',updated_at=? "
                                  "WHERE status='running'", (now_iso(),))
-                    conn.begin_write()
-                    try:
-                        for path in (self.settings.data_dir / "jobs").glob("*.upload"):
-                            row = conn.execute("SELECT status FROM upload_jobs WHERE id=?", (path.stem,)).fetchone()
-                            if row is None or row["status"] in {"done", "failed"}:
-                                remove_staging(path)
-                        conn.execute("COMMIT")
-                    except BaseException:
-                        conn.execute("ROLLBACK")
-                        raise
+                    cleanup_finished_jobs(conn, self.settings.data_dir)
                     self.ready.set()
                     while not self.stop_event.is_set():
                         self.wake.clear()
@@ -242,6 +263,7 @@ class Worker:
                                 conn.execute("ROLLBACK")
                             log.warning("Eingangsordner-Prüfung fehlgeschlagen: %s", type(exc).__name__)
                         if not self.process_next(conn):
+                            try_cleanup_finished_jobs(conn, self.settings.data_dir)
                             self.wake.wait(1)
                 except LeaseLost:
                     self.ready.clear()
@@ -261,10 +283,24 @@ class Worker:
             return False
         jid, workspace, user = row["id"], row["workspace_id"], row["user_id"]
         path = self.settings.data_dir / "jobs" / (jid + ".upload")
+        original_guard = conn.access_guard
+        initial_member = membership(conn, workspace, user)
+
+        def job_access():
+            if original_guard:
+                original_guard()
+            current = membership(conn, workspace, user)
+            job = conn.execute('SELECT status FROM upload_jobs WHERE id=?', (jid,)).fetchone()
+            if (initial_member is None or current is None or current['rowid'] != initial_member['rowid']
+                    or job is None or job['status'] == 'failed'):
+                raise AccessRevoked(404, 'Der Auftrag wurde wegen eines Rechteentzugs beendet.')
+
+        conn.access_guard = job_access
 
         def progress(stage, page=0, total=0):
             if self.lease:
                 self.lease.check()
+            conn.check_access()
             if not _is_member(conn, workspace, user):
                 raise IngestError(404, "Kein Zugriff mehr auf diesen Workspace.")
             conn.execute("UPDATE upload_jobs SET status='running',stage=?,page=?,total_pages=?,updated_at=? WHERE id=?",
@@ -298,13 +334,16 @@ class Worker:
         except Exception as exc:
             if conn.in_transaction:
                 conn.execute("ROLLBACK")
-            message = exc.message if isinstance(exc, IngestError) else (
+            conn.access_guard = original_guard  # Failure bookkeeping is a worker action.
+            message = exc.message if isinstance(exc, (IngestError, AccessRevoked)) else (
                 "Die Texterkennung ist fehlgeschlagen. Bitte starte sie erneut." if row["kind"] == "ocr" else
                 "Die Verarbeitung ist fehlgeschlagen. Bitte lade die Datei erneut hoch.")
-            conn.execute("UPDATE upload_jobs SET status='failed',stage='failed',error=?,updated_at=? WHERE id=?",
+            conn.execute("UPDATE upload_jobs SET status='failed',stage='failed',"
+                         "error=COALESCE(CASE WHEN status='failed' THEN error ELSE NULL END,?),updated_at=? WHERE id=?",
                          (message, now_iso(), jid))
             log.warning("Upload-Job fehlgeschlagen: %s", type(exc).__name__)
         finally:
+            conn.access_guard = original_guard
             if not conn.raw.closed:
                 state = conn.execute("SELECT status FROM upload_jobs WHERE id=?", (jid,)).fetchone()
                 if state is None or state["status"] in {"done", "failed"}:

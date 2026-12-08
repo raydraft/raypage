@@ -5,6 +5,8 @@ async function english(page: Page) {
 }
 
 async function archive(page: Page) {
+  await page.route("**/api/admin/status", route => route.fulfill({ json: { is_operator: false } }));
+  await page.route("**/api/workspaces/*/events?*", route => route.fulfill({ json: { items: [], next_cursor: null } }));
   await page.route("**/api/auth/status", route => route.fulfill({ json: {
     setup_required: false, user: { id: "language-user", email: "reader@example.test" },
   } }));

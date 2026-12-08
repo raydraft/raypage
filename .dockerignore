@@ -67,8 +67,11 @@ frontend/src/locales/**
 !assets/ocr/latin_PP-OCRv5_rec_mobile.onnx
 !assets/raypage-trennblatt.pdf
 !backend/__init__.py
+!backend/access.py
 !backend/account_recovery.py
+!backend/administration.py
 !backend/api/__init__.py
+!backend/api/admin.py
 !backend/api/auth.py
 !backend/api/conversations.py
 !backend/api/dependencies.py
@@ -127,6 +130,7 @@ frontend/src/locales/**
 !frontend/.nvmrc
 !frontend/e2e/account-menu.spec.ts
 !frontend/e2e/account-security.spec.ts
+!frontend/e2e/administration.spec.ts
 !frontend/e2e/archive.spec.ts
 !frontend/e2e/chats.spec.ts
 !frontend/e2e/inbox.spec.ts
@@ -145,6 +149,7 @@ frontend/src/locales/**
 !frontend/playwright.config.ts
 !frontend/src/account-menu.tsx
 !frontend/src/account-security.tsx
+!frontend/src/administration.tsx
 !frontend/src/api.ts
 !frontend/src/auth.tsx
 !frontend/src/conversations.tsx
@@ -176,6 +181,7 @@ frontend/src/locales/**
 !scripts/generate_scan_fixture.py
 !scripts/generate_separator.py
 !scripts/init_postgres.sql
+!scripts/manage_accounts.py
 !scripts/migrate_database.py
 !scripts/release_manifest.py
 !scripts/reset_password.py
@@ -187,6 +193,7 @@ frontend/src/locales/**
 !tests/fixtures/legacy-fundstelle-trennblatt.pdf
 !tests/legacy_archive.py
 !tests/test_account_security.py
+!tests/test_administration.py
 !tests/test_auth.py
 !tests/test_backup.py
 !tests/test_chat_demo.py

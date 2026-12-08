@@ -5,7 +5,7 @@ import { createRoot } from "react-dom/client";
 
 import "./styles.css";
 
-import { api, errorText, User } from "./api";
+import { api, errorText, User, waitForSessionChanges, getSessionRevision } from "./api";
 import { Invitation, WorkspaceShell } from "./workspaces";
 
 import { Brand, Spinner } from "./ui";
@@ -45,11 +45,34 @@ function App() {
       .catch((e) => setError(errorText(e)));
   useEffect(() => {
     refresh();
-    const handler = () => {
-      setState((s) => (s ? { ...s, user: null } : null));
+    let active = true;
+    let checking = false;
+    let requested = 0;
+    const handler = async () => {
+      requested++;
+      if (checking) return;
+      checking = true;
+      try {
+        while (active) {
+          await waitForSessionChanges();
+          const revision = getSessionRevision();
+          const requestNumber = requested;
+          try {
+            const current = await api<{ setup_required: boolean; user: User | null }>("/auth/status");
+            if (revision !== getSessionRevision() || requestNumber !== requested) continue;
+            if (active) setState(current);
+            break;
+          } catch (e) {
+            if (revision !== getSessionRevision() || requestNumber !== requested) continue;
+            throw e;
+          }
+        }
+      } catch {
+        if (active) setState(s => s ? { ...s, user: null } : null);
+      } finally { checking = false; }
     };
     window.addEventListener("session-expired", handler);
-    return () => window.removeEventListener("session-expired", handler);
+    return () => { active = false; window.removeEventListener("session-expired", handler); };
   }, []);
   if (!state)
     return (

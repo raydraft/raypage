@@ -6,6 +6,7 @@ from fastapi import Depends, HTTPException
 from fastapi.responses import JSONResponse
 from .. import document_lifecycle as lifecycle
 from ..security import new_id, now_iso
+from ..access import AccessRevoked
 from .dependencies import DEFAULT_CONV_TITLE, NO_STORE, get_conn, get_ctx, log, member_role, nf, valid_id
 from .schemas import ChatIn, DeleteConversationIn
 
@@ -144,6 +145,8 @@ def register_routes(app):
             if context_warning:
                 warnings.append(context_warning)
             json.dumps(citations)
+        except AccessRevoked:
+            raise
         except Exception as e:
             log.error("Chat fehlgeschlagen: %s", type(e).__name__)
             inference_error = getattr(rag, "InferenceError", None)

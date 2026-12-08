@@ -5,7 +5,8 @@ import re
 from fastapi import Depends, HTTPException, Request, Response
 from ..config import Settings
 from ..db import connect, ensure_personal_workspace
-from ..security import COOKIE_NAME, lookup_session
+from ..security import COOKIE_NAME, lookup_session, token_hash
+from ..access import RequestGrant, membership
 
 
 INVITE_DAYS = 7
@@ -42,12 +43,15 @@ def get_user(request: Request, conn = Depends(get_conn)):
     user = lookup_session(conn, request.cookies.get(COOKIE_NAME))
     if user is None:
         raise HTTPException(401, "Bitte anmelden.")
+    grant = RequestGrant(user['id'], token_hash(request.cookies[COOKIE_NAME]))
+    request.state.access_grant = grant
+    conn.request_grant = grant
+    conn.access_guard = lambda: grant.check(conn)
     ensure_personal_workspace(conn, user["id"])  # Altnutzer ohne Workspace (einmalig)
     return {"id": user["id"], "email": user["email"]}
 
 def member_role(conn, workspace_id: str, user_id: str) -> str | None:
-    row = conn.execute("SELECT role FROM workspace_members WHERE workspace_id=? AND user_id=?",
-                       (workspace_id, user_id)).fetchone()
+    row = membership(conn, workspace_id, user_id)
     return row["role"] if row else None
 
 def get_ctx(request: Request, user=Depends(get_user), conn = Depends(get_conn)):
@@ -67,9 +71,12 @@ def get_ctx(request: Request, user=Depends(get_user), conn = Depends(get_conn)):
         if row is None:
             raise nf()
         wid, role = row["workspace_id"], row["role"]
+    conn.request_grant.scope_workspace(conn, wid)
     return {**user, "workspace_id": wid, "role": role}
 
 def require_member(conn, user, workspace_id: str) -> str:
+    if getattr(conn, 'request_grant', None):
+        conn.request_grant.scope_workspace(conn, valid_id(workspace_id))
     role = member_role(conn, valid_id(workspace_id), user["id"])
     if role is None:
         raise nf()
@@ -78,6 +85,8 @@ def require_member(conn, user, workspace_id: str) -> str:
 def require_owner(conn, user, workspace_id: str) -> None:
     if require_member(conn, user, workspace_id) != "owner":
         raise HTTPException(403, "Nur der Besitzer des Workspaces darf das.")
+    if getattr(conn, 'request_grant', None):
+        conn.request_grant.scope_workspace(conn, workspace_id, owner=True)
 
 def workspace_shape(conn, workspace_id: str, user_id: str) -> dict:
     r = conn.execute(

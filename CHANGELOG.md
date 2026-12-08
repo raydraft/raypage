@@ -4,6 +4,8 @@
 
 ### Added
 
+- Explicit instance operator role, account disable/enable actions with password confirmation, and German/English administration views. Fresh setup grants operator rights to the first account; upgrades require an explicit offline host grant.
+- Transactional administration events for account controls, operator privileges, invitations and member removal, visible to operators or scoped workspace owners.
 - German/English account actions for password changes and signing out other sessions, requiring the current password.
 - Password recovery by email with a 30-minute, single-use link, generic request responses and separate request limits. Links are hashed in storage and removed from the browser address bar when opened.
 - Interactive offline operator recovery without SMTP; no password command-line argument, account recreation or archive deletion.
@@ -12,7 +14,15 @@
 
 - Password replacement revokes all old sessions and reset links atomically. An authenticated password change rotates the current session; email and operator recovery require a fresh login.
 - Login rechecks the verified password hash under the write lock so a concurrent password replacement cannot issue a stale session.
-- PostgreSQL schema 1 upgrades transactionally to schema 2 on startup. Existing PostgreSQL and legacy SQLite backups remain restorable into empty targets. Back up with the old release before upgrading; rollback requires its matching pre-upgrade backup.
+- Account disabling revokes sessions, recovery links and pending invitations, cancels jobs and pauses incoming folders. Pending request writes and successful responses revalidate account/session/workspace access; membership recreation cannot revive earlier requests.
+- PostgreSQL schema 1, 2 or 3 upgrades transactionally to schema 4 on startup. Existing PostgreSQL and legacy SQLite backups remain restorable into empty targets. Back up with the old release before upgrading; rollback requires its matching pre-upgrade backup.
+
+### Fixed
+
+- Canceled queued uploads release staging files after commit; the idle worker retries cleanup. Invitation events preserve recipient addresses and invitation IDs, including automatic revocations caused by account disabling or invitation replacement.
+- Credential actions share a session-specific password-attempt budget and reset it after successful verification. Disabled operators can be demoted before re-enabling, and disabled accounts cannot receive new invitations.
+- Revoked reindexing preserves the previous status; concurrent inbox scans preserve pause notices. Already-authorized permanent deletions complete metadata cleanup after file removal even if their initiating session expires.
+- Account confirmation receives focus, preserves loaded pages and explains restored operator rights. Administration logs refresh after workspace changes and discard superseded responses. A stale unauthorized response during password rotation revalidates the new session before signing out the UI.
 
 ## 0.1.1
 

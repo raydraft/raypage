@@ -52,6 +52,9 @@ _token_hash = token_hash
 
 
 def create_session(conn, settings: Settings, user_id: str) -> str:
+    from .access import active_account, AccessRevoked
+    if not active_account(conn, user_id):
+        raise AccessRevoked()
     token = secrets.token_urlsafe(32)
     now = datetime.now(timezone.utc)
     conn.execute(
@@ -68,7 +71,8 @@ def lookup_session(conn, token: str | None):
         return None
     return conn.execute(
         "SELECT u.id, u.email FROM sessions s JOIN users u ON u.id=s.user_id "
-        "WHERE s.token_hash=? AND s.expires_at>?",
+        "WHERE s.token_hash=? AND s.expires_at>? AND NOT EXISTS "
+        "(SELECT 1 FROM account_controls a WHERE a.user_id=u.id AND a.disabled_at IS NOT NULL)",
         (_token_hash(token), now_iso()),
     ).fetchone()
 

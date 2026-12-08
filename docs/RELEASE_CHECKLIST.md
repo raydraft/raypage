@@ -1,5 +1,29 @@
 # Raypage release verification
 
+## Account-administration review corrections, 2026-12-08
+
+Claude Fable 5.2 identified two medium findings in `aad06c3`: canceled queued uploads retained staging files, and invitation history omitted recipients and automatic revocations. Both were independently reproduced, corrected and covered by regressions. The eight lower-priority findings were also addressed. A focused follow-up confirmed all ten original findings resolved and found no new medium-or-higher issue. Its cleanup, privacy and late-session-event notes were then addressed in a final delta. The final review found no blocker. These are AI code reviews, not an external security audit.
+
+The final review's conditional concern about a failed `begin_write` leaving a transaction open does not apply: the adapter rolls back failures itself. A regression using a real PostgreSQL advisory-lock timeout confirmed that cleanup leaves the connection usable and does not delete a file without the lock. The remaining review prerequisites were checked: `record` defaults `actor_id` to `None`, frozen schema-3/4 table order matches the current schema, and `/auth/status` returns 200 with a null user for an expired session without recursively emitting browser expiry events.
+
+Verification: the full backend suite passed **450 tests** after the original corrections. After the final cleanup refinements and four additional regressions, **133 affected tests** passed; the subsequent real-lock-timeout regression also passed. The final full offline browser run passed **41 tests**, with one paid inference test skipped. Coverage includes delayed session rotation, another expiry during status validation, confirmation focus and later account pages, refreshed invitation history, and superseded audit responses. Frontend typecheck/build, final production Docker build, release-manifest and whitespace checks passed.
+
+A separate disposable Compose project passed setup/upload/download. With the ordinary application/database roles, its stopped archive also passed schema 3→4 migration with preserved row counts, a schema-4 backup and restoration into a new empty schema/archive, preserved operator rights and restored original-file access. Schema-1/2/3 backup compatibility is covered by the backend tests. The disposable project and volumes were removed afterward. No live SMTP or paid provider calls were made.
+
+Invitation recipient addresses now remain in administrative history. The documented privacy tradeoff is that a workspace owner who knows an address can infer a disabled account from invitation rejection; automatic workspace revocations hide the unrelated operator identity. Older schema-3 events retain unknown invitation details as null. The normal pre-upgrade backup and explicit operator assignment for an existing archive still apply.
+
+## Towards 0.2: account administration, 2026-12-08
+
+The account-administration branch adds explicit operator rights, account disable/enable actions, transactional administrative events and authorization rechecks during ongoing requests and jobs. This remains an unreleased part of the 0.2 milestone.
+
+The full backend suite passed **439 tests**. The full offline browser suite passed **38 tests**, with one paid inference test skipped. Frontend typecheck/build, production Docker build, release-manifest checks and whitespace checks passed. Existing language test doubles were extended to include the new operator-status request.
+
+Regression coverage includes operator/workspace isolation, password confirmation, self/last-operator protection, session/reset/invitation revocation, fresh login after re-enabling, audit rollback, owner-scoped events and pagination. Tests disable accounts during chat, upload, image rendering, original-file delivery and embedding generation. Removing and recreating a membership cannot revive an earlier request; canceled workers stay canceled after re-enabling. Schema-1/2 migration grants no operator rights, and schema-1/2/3 backup restore plus legacy SQLite regressions pass.
+
+A separate disposable Compose project passed setup, upload and original-file access with the ordinary application/database roles. Its administration checks passed account disabling/enabling, stale-session rejection, scoped operator access and event creation. With that test service stopped, the host helper granted operator rights and produced a schema-3 backup containing both account controls and events. The disposable project and its volumes were removed afterward.
+
+These checks use fictional data and no live inference or SMTP delivery. No new Fable review or hosted CI result is asserted for this package. Deployment requires a pre-upgrade backup and explicit host assignment of operator rights for an existing archive; see [account administration](OPERATIONS.md#account-administration).
+
 ## Towards 0.2: account security, 2026-12-08
 
 The development tree adds authenticated password changes, signing out other sessions, email password recovery and offline operator recovery. This is one part of the 0.2 milestone, not a business-readiness declaration or a published release.

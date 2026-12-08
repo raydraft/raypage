@@ -9,10 +9,12 @@ from . import extraction
 from .inference import load_config
 from .document_lifecycle import bump_revision, capture_pending
 from .ingest import IngestError
+from .access import AccessRevoked
 from .security import new_id, now_iso
 
 
 def source(conn, workspace_id, user_id, version_id):
+    conn.check_access()
     row = conn.execute("SELECT v.*,d.id AS did FROM versions v JOIN documents d ON d.id=v.document_id "
                        "JOIN workspace_members m ON m.workspace_id=d.workspace_id "
                        "WHERE v.id=? AND d.workspace_id=? AND m.user_id=? AND d.deleted_at IS NULL AND d.purge_pending=0",
@@ -56,7 +58,7 @@ def refresh(conn, settings, job, progress):
             raise ValueError("Invalid embeddings")
         embedding_space = load_config().embedding_space
         embeddings = [json.dumps(v) for v in vectors]
-    except IngestError:
+    except (IngestError, AccessRevoked):
         raise
     except Exception:
         warning = "Der Text wurde erneuert; der Suchindex ist nur per Stichwort verfügbar. Du kannst die Suche später erneut aufbauen."
