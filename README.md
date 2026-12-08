@@ -97,7 +97,7 @@ On Linux, Playwright may need `npm exec playwright -- install --with-deps chromi
 
 ## Current limitations
 
-This is not yet a managed service or an enterprise document management system. There is no SSO, audit trail, approval workflow, mailbox import, automatic document matching, or guarantee of accounting/legal completeness. Files are limited to **25 MiB / 100 pages** each. One worker handles OCR jobs; vector search runs in memory. Large archives need further performance work.
+This is not yet a managed service or an enterprise document management system. There is no SSO, tamper-evident audit ledger, approval workflow, mailbox import, automatic document matching, or guarantee of accounting/legal completeness. Account operators can disable accounts and inspect a transactional administration log; see [account administration](docs/OPERATIONS.md#account-administration). Files are limited to **25 MiB / 100 pages** each. One worker handles OCR jobs; vector search runs in memory. Large archives need further performance work.
 
 Do not expose an unconfigured instance directly to the internet. TLS, network access controls, disk encryption, backups, monitoring, and external limits on resources and request rates are operator responsibilities. See [security](SECURITY.md).
 

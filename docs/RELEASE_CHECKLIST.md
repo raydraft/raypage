@@ -1,5 +1,17 @@
 # Raypage release verification
 
+## Towards 0.2: account administration, 2026-12-08
+
+The account-administration branch adds explicit operator rights, account disable/enable actions, transactional administrative events and authorization rechecks during ongoing requests and jobs. This remains an unreleased part of the 0.2 milestone.
+
+The full backend suite passed **439 tests**. The full offline browser suite passed **38 tests**, with one paid inference test skipped. Frontend typecheck/build, production Docker build, release-manifest checks and whitespace checks passed. Existing language test doubles were extended to include the new operator-status request.
+
+Regression coverage includes operator/workspace isolation, password confirmation, self/last-operator protection, session/reset/invitation revocation, fresh login after re-enabling, audit rollback, owner-scoped events and pagination. Tests disable accounts during chat, upload, image rendering, original-file delivery and embedding generation. Removing and recreating a membership cannot revive an earlier request; canceled workers stay canceled after re-enabling. Schema-1/2 migration grants no operator rights, and schema-1/2/3 backup restore plus legacy SQLite regressions pass.
+
+A separate disposable Compose project passed setup, upload and original-file access with the ordinary application/database roles. Its administration checks passed account disabling/enabling, stale-session rejection, scoped operator access and event creation. With that test service stopped, the host helper granted operator rights and produced a schema-3 backup containing both account controls and events. The disposable project and its volumes were removed afterward.
+
+These checks use fictional data and no live inference or SMTP delivery. No new Fable review or hosted CI result is asserted for this package. Deployment requires a pre-upgrade backup and explicit host assignment of operator rights for an existing archive; see [account administration](OPERATIONS.md#account-administration).
+
 ## Towards 0.2: account security, 2026-12-08
 
 The development tree adds authenticated password changes, signing out other sessions, email password recovery and offline operator recovery. This is one part of the 0.2 milestone, not a business-readiness declaration or a published release.

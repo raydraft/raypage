@@ -4,6 +4,8 @@
 
 ### Added
 
+- Explicit instance operator role, account disable/enable actions with password confirmation, and German/English administration views. Fresh setup grants operator rights to the first account; upgrades require an explicit offline host grant.
+- Transactional administration events for account controls, operator privileges, invitations and member removal, visible to operators or scoped workspace owners.
 - German/English account actions for password changes and signing out other sessions, requiring the current password.
 - Password recovery by email with a 30-minute, single-use link, generic request responses and separate request limits. Links are hashed in storage and removed from the browser address bar when opened.
 - Interactive offline operator recovery without SMTP; no password command-line argument, account recreation or archive deletion.
@@ -12,7 +14,8 @@
 
 - Password replacement revokes all old sessions and reset links atomically. An authenticated password change rotates the current session; email and operator recovery require a fresh login.
 - Login rechecks the verified password hash under the write lock so a concurrent password replacement cannot issue a stale session.
-- PostgreSQL schema 1 upgrades transactionally to schema 2 on startup. Existing PostgreSQL and legacy SQLite backups remain restorable into empty targets. Back up with the old release before upgrading; rollback requires its matching pre-upgrade backup.
+- Account disabling revokes sessions, recovery links and pending invitations, cancels jobs and pauses incoming folders. Pending request writes and successful responses revalidate account/session/workspace access; membership recreation cannot revive earlier requests.
+- PostgreSQL schema 1 or 2 upgrades transactionally to schema 3 on startup. Existing PostgreSQL and legacy SQLite backups remain restorable into empty targets. Back up with the old release before upgrading; rollback requires its matching pre-upgrade backup.
 
 ## 0.1.1
 

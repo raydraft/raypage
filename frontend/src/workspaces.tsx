@@ -5,6 +5,7 @@ import { Check, Copy, Plus, Settings2, Users, X } from "lucide-react";
 import { api, errorText, User, WorkspaceContext, WorkspaceInfo } from "./api";
 
 import { InboxSettings } from "./inbox-settings";
+import { AuditLog } from "./administration";
 import { ReleaseLinks } from "./ui";
 
 type Member = { id: string; email: string; role: string };
@@ -106,6 +107,7 @@ function WorkspaceDialog({ workspace, onClose, onCreated, onChanged }: {
       </>}
     </section>}
     {workspace?.role === "owner" && <InboxSettings key={workspace.id} workspaceId={workspace.id} />}
+    {workspace?.role === "owner" && <AuditLog workspaceId={workspace.id} />}
     <section className="workspace-section">
       <h3>{t("Neuen Workspace anlegen")}</h3>
       <form className="workspace-form" onSubmit={e => { e.preventDefault(); run(async () => {

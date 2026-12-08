@@ -7,6 +7,7 @@ import secrets
 from . import mailer
 from .db import connect
 from .security import now_iso, token_hash
+from .access import active_account
 
 RESET_MINUTES = 30
 log = logging.getLogger('raypage')
@@ -29,7 +30,7 @@ def deliver_reset(settings, lease, email, outbound_limiter):
             conn.begin_write()
             try:
                 user = conn.execute('SELECT id,email FROM users WHERE email=?', (email,)).fetchone()
-                if user is None:
+                if user is None or not active_account(conn, user['id']):
                     conn.execute('COMMIT')
                     return
                 if not outbound_limiter.consume('outbound'):

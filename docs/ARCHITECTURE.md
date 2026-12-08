@@ -24,11 +24,15 @@ The model produces structured answers and citations. The server verifies source 
 
 ## Data compatibility
 
-Database initialization creates the current PostgreSQL schema, transactionally upgrades schema 1 to 2 for password-reset tokens, and rejects unsupported schema versions. Snapshot restore accepts both PostgreSQL schema versions. Older SQLite archives require an explicit offline import; legacy upgrades run only in a private copy during that import. Take a full offline backup before upgrades. There is no general downgrade migration; rollback restores the old code and its matching backup together.
+Database initialization creates PostgreSQL schema 3 and transactionally upgrades schema 1 or 2. Schema 2 adds password-reset tokens; schema 3 adds account controls and administrative events without promoting existing users. Snapshot restore accepts schemas 1, 2 and 3. Older SQLite archives require an explicit offline import; legacy upgrades run only in a private copy during that import. Take a full offline backup before upgrades. There is no general downgrade migration; rollback restores the old code and its matching backup together.
 
 Document paths are absolute in the database. The backup restore tool rewrites document paths when restoring into another data directory. Docker keeps `/app/data` stable. Do not copy only `app.db`: uploads and pending jobs are also required.
 
 The QR payload printed on separator sheets and session cookie keep their historical Fundstelle identifiers intentionally. Renaming Raypage does not invalidate printed sheets or sessions. The fixed original PDF is a regression fixture.
+
+## Authorization changes
+
+Authenticated requests capture the session and workspace membership identity. The PostgreSQL adapter checks that grant under the advisory write lock before each write transaction. Middleware rechecks successful responses immediately before sending HTTP headers. Removing and recreating a membership does not revive an existing request. Background jobs check account status, membership identity and cancellation state before publishing progress or data. Long OCR/model calls remain outside the write transaction; already-started response streams may finish. Operator rights grant no workspace bypass. Administrative actions and their events commit or roll back together.
 
 ## Limits
 

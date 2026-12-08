@@ -16,6 +16,7 @@ import numpy as np
 from .storage.transactions import COMMIT_FAILURES, commit_files
 from .storage.postgres import validate_text
 from .storage.lease import LeaseLost
+from .access import AccessRevoked
 
 from . import extraction, document_lifecycle as lifecycle
 from .ingest import IngestError, _cleanup, _index, _write
@@ -24,6 +25,7 @@ from .scan_protocol import SEPARATOR_MARKER
 
 
 def source(conn, settings, workspace_id, user_id, version_id):
+    conn.check_access()
     row = conn.execute(
         "SELECT v.*,d.title,d.deleted_at,d.purge_pending, "
         "v.number=(SELECT MAX(x.number) FROM versions x WHERE x.document_id=d.id) AS latest "
@@ -146,7 +148,7 @@ def commit(conn, settings, workspace_id, user_id, version_id, groups, excluded):
         raise
     except BaseException as e:
         _cleanup(written)
-        if isinstance(e, (IngestError, LeaseLost)):
+        if isinstance(e, (IngestError, LeaseLost, AccessRevoked)):
             raise
         if not isinstance(e, Exception):
             raise
@@ -160,6 +162,8 @@ def commit(conn, settings, workspace_id, user_id, version_id, groups, excluded):
             warning = _index(conn, vid)
             if warning:
                 warnings.append(warning)
+        except AccessRevoked:
+            raise
         except Exception:
             warnings.append("Die Aufteilung ist gespeichert. Die Suche konnte nicht für alle Dokumente aufgebaut werden.")
         if prep.ocr_pages:

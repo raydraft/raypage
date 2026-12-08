@@ -176,3 +176,11 @@ frontend/src/account-security.tsx
 scripts/reset_password.py
 tests/test_account_security.py
 frontend/e2e/account-security.spec.ts
+
+backend/access.py
+backend/administration.py
+backend/api/admin.py
+scripts/manage_accounts.py
+frontend/src/administration.tsx
+tests/test_administration.py
+frontend/e2e/administration.spec.ts

@@ -11,6 +11,7 @@ import unicodedata
 from .storage.transactions import COMMIT_FAILURES, commit_files
 from .storage.postgres import validate_text
 from .storage.lease import LeaseLost
+from .access import AccessRevoked, membership
 
 from . import extraction
 from .document_lifecycle import capture_pending, bump_revision
@@ -62,6 +63,8 @@ def _index(conn, version_id: str) -> str | None:
     try:
         rag = importlib.import_module("backend.rag")
         warning = rag.index_version(conn, version_id)
+    except AccessRevoked:
+        raise
     except Exception:
         failed = True
         warning = ("Das Dokument wurde gespeichert, konnte aber nicht semantisch indexiert werden. "
@@ -88,8 +91,7 @@ def reindex(conn, version_id: str) -> tuple[str, str | None]:
 
 
 def _is_member(conn, workspace_id: str, user_id: str) -> bool:
-    return conn.execute("SELECT 1 FROM workspace_members WHERE workspace_id=? AND user_id=?",
-                        (workspace_id, user_id)).fetchone() is not None
+    return membership(conn, workspace_id, user_id) is not None
 
 
 def ingest(conn, settings: Settings, workspace_id: str, user_id: str, filename: str,
@@ -188,7 +190,7 @@ def ingest(conn, settings: Settings, workspace_id: str, user_id: str, filename: 
             raise
     except COMMIT_FAILURES:
         raise
-    except LeaseLost:
+    except (LeaseLost, AccessRevoked):
         _cleanup(written)
         raise
     except IngestError:

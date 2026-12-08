@@ -3,6 +3,7 @@ import { LogOut, UserRound } from "lucide-react";
 import { api, errorText, User } from "./api";
 import { Language, systemText, t, useLanguage } from "./i18n";
 import { AccountSecurity } from "./account-security";
+import { Administration } from "./administration";
 import { Modal, Spinner } from "./ui";
 
 export function LanguageSelect() {
@@ -47,6 +48,14 @@ export function LogoutConfirmation({ onLogout, onClose }: {
 
 export function AccountMenu({ user, onLogout }: { user: User; onLogout: () => void }) {
   const [open, setOpen] = useState(false);
+  const [operator, setOperator] = useState(false);
+  const [administration, setAdministration] = useState(false);
+  useEffect(() => {
+    let active = true;
+    api<{ is_operator: boolean }>("/admin/status").then(result => { if (active) setOperator(result.is_operator); })
+      .catch(() => { if (active) setOperator(false); });
+    return () => { active = false; };
+  }, [user.id]);
   const [confirmLogout, setConfirmLogout] = useState(false);
   const [security, setSecurity] = useState<"password" | "sessions" | null>(null);
   const wrapper = useRef<HTMLDivElement>(null);
@@ -86,6 +95,7 @@ export function AccountMenu({ user, onLogout }: { user: User; onLogout: () => vo
     {open && <div ref={menu} id={id} role="dialog" aria-label={t("Benutzerkonto")} className="account-popover">
       <strong className="account-email">{user.email}</strong>
       <LanguageSelect />
+      {operator && <button className="account-logout" onClick={() => { setOpen(false); setAdministration(true); }}>{t("Konten verwalten")}</button>}
       <button className="account-logout" onClick={() => { setOpen(false); setSecurity("password"); }}>{t("Passwort ändern")}</button>
       <button className="account-logout" onClick={() => { setOpen(false); setSecurity("sessions"); }}>{t("Andere Sitzungen abmelden")}</button>
       <button className="account-logout" onClick={() => { setOpen(false); setConfirmLogout(true); }}>
@@ -94,6 +104,9 @@ export function AccountMenu({ user, onLogout }: { user: User; onLogout: () => vo
     </div>}
     {security && <AccountSecurity mode={security} onClose={() => {
       setSecurity(null); requestAnimationFrame(() => trigger.current?.focus());
+    }} />}
+    {administration && <Administration userId={user.id} onClose={() => {
+      setAdministration(false); requestAnimationFrame(() => trigger.current?.focus());
     }} />}
     {confirmLogout && <LogoutConfirmation onClose={closeConfirmation} onLogout={async () => {
       await api("/auth/logout", { method: "POST" });

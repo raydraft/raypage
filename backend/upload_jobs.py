@@ -13,6 +13,7 @@ from .db import connect
 from .ingest import IngestError, _is_member, _write, clean_filename, ingest, reindex
 from .document_lifecycle import capture_pending
 from .security import now_iso
+from .access import AccessRevoked, membership
 
 log = logging.getLogger("raypage")
 
@@ -261,10 +262,24 @@ class Worker:
             return False
         jid, workspace, user = row["id"], row["workspace_id"], row["user_id"]
         path = self.settings.data_dir / "jobs" / (jid + ".upload")
+        original_guard = conn.access_guard
+        initial_member = membership(conn, workspace, user)
+
+        def job_access():
+            if original_guard:
+                original_guard()
+            current = membership(conn, workspace, user)
+            job = conn.execute('SELECT status FROM upload_jobs WHERE id=?', (jid,)).fetchone()
+            if (initial_member is None or current is None or current['rowid'] != initial_member['rowid']
+                    or job is None or job['status'] == 'failed'):
+                raise AccessRevoked(404, 'Der Auftrag wurde wegen eines Rechteentzugs beendet.')
+
+        conn.access_guard = job_access
 
         def progress(stage, page=0, total=0):
             if self.lease:
                 self.lease.check()
+            conn.check_access()
             if not _is_member(conn, workspace, user):
                 raise IngestError(404, "Kein Zugriff mehr auf diesen Workspace.")
             conn.execute("UPDATE upload_jobs SET status='running',stage=?,page=?,total_pages=?,updated_at=? WHERE id=?",
@@ -298,13 +313,15 @@ class Worker:
         except Exception as exc:
             if conn.in_transaction:
                 conn.execute("ROLLBACK")
-            message = exc.message if isinstance(exc, IngestError) else (
+            conn.access_guard = original_guard  # Failure bookkeeping is a worker action.
+            message = exc.message if isinstance(exc, (IngestError, AccessRevoked)) else (
                 "Die Texterkennung ist fehlgeschlagen. Bitte starte sie erneut." if row["kind"] == "ocr" else
                 "Die Verarbeitung ist fehlgeschlagen. Bitte lade die Datei erneut hoch.")
             conn.execute("UPDATE upload_jobs SET status='failed',stage='failed',error=?,updated_at=? WHERE id=?",
                          (message, now_iso(), jid))
             log.warning("Upload-Job fehlgeschlagen: %s", type(exc).__name__)
         finally:
+            conn.access_guard = original_guard
             if not conn.raw.closed:
                 state = conn.execute("SELECT status FROM upload_jobs WHERE id=?", (jid,)).fetchone()
                 if state is None or state["status"] in {"done", "failed"}:

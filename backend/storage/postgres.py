@@ -58,6 +58,7 @@ def validate_text(args):
 class Connection:
     def __init__(self, url, guard=None):
         self.guard = guard
+        self.access_guard = None
         try:
             self.raw = psycopg.connect(url, autocommit=True, row_factory=row_factory,
                                        connect_timeout=10, application_name="raypage",
@@ -77,10 +78,15 @@ class Connection:
             result = self.raw.execute("SELECT pg_advisory_xact_lock(%s)", (WRITE_LOCK,))
             if self.guard:
                 self.guard()
+            self.check_access()
             return result
         except BaseException:
             self.raw.execute("ROLLBACK")
             raise
+
+    def check_access(self):
+        if self.access_guard:
+            self.access_guard()
 
     def execute(self, sql, args=None):
         validate_text(args)
@@ -138,21 +144,27 @@ def table_names(version=None):
     from .schema import TABLES, BASELINE_TABLE_NAMES
     if version == 1:
         return list(BASELINE_TABLE_NAMES)
+    if version == 2:
+        return [*BASELINE_TABLE_NAMES, 'password_resets']
     return re.findall(r"CREATE TABLE IF NOT EXISTS (\w+)\(", TABLES)
 
 
 def initialize(conn):
     """Versioned PG schema; DDL and version publication share one transaction."""
-    from .schema import SCHEMA, SCHEMA_VERSION, PASSWORD_RESETS
+    from .schema import SCHEMA, SCHEMA_VERSION, PASSWORD_RESETS, ADMINISTRATION
     conn.execute("BEGIN")
     try:
         conn.execute("SELECT pg_advisory_xact_lock(?)", (SCHEMA_LOCK,))
         conn.execute("CREATE TABLE IF NOT EXISTS raypage_schema (singleton INTEGER PRIMARY KEY CHECK(singleton=1), version INTEGER NOT NULL, archive_id TEXT NOT NULL)")
         row = conn.execute("SELECT version FROM raypage_schema WHERE singleton=1").fetchone()
-        if row and row[0] not in (1, SCHEMA_VERSION):
+        if row and row[0] not in (1, 2, SCHEMA_VERSION):
             raise ValueError("Unsupported PostgreSQL schema version; use matching Raypage code")
         if row and row[0] == 1:
             conn.execute(PASSWORD_RESETS)
+        if row and row[0] < SCHEMA_VERSION:
+            for statement in ADMINISTRATION.split(';'):
+                if statement.strip():
+                    conn.execute(statement)
             conn.execute("UPDATE raypage_schema SET version=? WHERE singleton=1", (SCHEMA_VERSION,))
         if not row:
             for statement in SCHEMA.split(";"):

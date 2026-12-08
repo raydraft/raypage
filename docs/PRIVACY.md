@@ -20,6 +20,8 @@ Raypage stores documents, image originals and PDF copies, OCR text, metadata, ve
 
 A workspace is an authorization boundary enforced by the application. It is not a separate container/database or cryptographic boundary. Members share documents and versions; conversations are private to their author within that workspace. A host/database administrator can access all data.
 
+Account operators can inspect account addresses and administrative events, but their role does not grant document or conversation access. Administrative events retain actor/target IDs, action types, workspace IDs and timestamps for account controls, operator privileges, invitations and member removal. The UI resolves current email addresses. Events contain no passwords, tokens or document contents, are included in backups and have no automatic expiry. Workspace owners see only events scoped to their workspace. The log is not protected against modification by a host/database administrator.
+
 ## Deletion
 
 - Trash excludes a document from new retrieval and ordinary file access; restoration retains all versions.

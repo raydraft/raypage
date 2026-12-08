@@ -9,6 +9,7 @@ import pymupdf as fitz
 from .storage.transactions import COMMIT_FAILURES, commit_files
 from .storage.postgres import validate_text
 from .storage.lease import LeaseLost
+from .access import AccessRevoked
 
 from . import document_lifecycle as lifecycle, scan_import
 from .ingest import IngestError, _cleanup, _write
@@ -192,7 +193,7 @@ def save_item(conn, settings, workspace_id, user_id, import_id, item_id, metadat
     except BaseException as e:
         if not published:
             _cleanup(written)
-        if isinstance(e, (IngestError, LeaseLost)) or not isinstance(e, Exception):
+        if isinstance(e, (IngestError, LeaseLost, AccessRevoked)) or not isinstance(e, Exception):
             raise
         raise IngestError(500, "Dieses Dokument konnte nicht gespeichert werden. Bereits gespeicherte Vorgänge bleiben erhalten.") from None
     if duplicate:

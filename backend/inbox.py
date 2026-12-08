@@ -51,7 +51,7 @@ def sources():
 def authorized(conn, binding, configured):
     source = configured.get(binding['source_id'])
     user = conn.execute('SELECT u.email FROM users u JOIN workspace_members m ON m.user_id=u.id '
-                        "WHERE u.id=? AND m.workspace_id=? AND m.role='owner'",
+                        "WHERE u.id=? AND m.workspace_id=? AND m.role='owner' AND NOT EXISTS (SELECT 1 FROM account_controls a WHERE a.user_id=u.id AND a.disabled_at IS NOT NULL)",
                         (binding['user_id'], binding['workspace_id'])).fetchone()
     return bool(source and user and user['email'].lower() == source['owner_email']
                 and binding['path_key'] == source['path_key'])

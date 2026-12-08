@@ -12,6 +12,7 @@ import re
 from pathlib import Path
 
 from .security import now_iso
+from .access import membership
 
 log = logging.getLogger("raypage")
 UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
@@ -43,8 +44,7 @@ def bump_revision(conn, workspace_id: str) -> None:
 
 
 def _role(conn, workspace_id: str, user_id: str) -> str | None:
-    row = conn.execute("SELECT role FROM workspace_members WHERE workspace_id=? AND user_id=?",
-                       (workspace_id, user_id)).fetchone()
+    row = membership(conn, workspace_id, user_id)
     return row["role"] if row else None
 
 

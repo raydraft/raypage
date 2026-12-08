@@ -264,3 +264,11 @@ Im Benutzermenü oben rechts findest du **Passwort ändern** und **Andere Sitzun
 Bei vergessenem Passwort wählst du auf der Anmeldeseite **Passwort vergessen?**. Ist Mailversand eingerichtet, kannst du einen Link anfordern. Die Bestätigung verrät nicht, ob die Adresse registriert ist oder die Zustellung erfolgreich war. Prüfe deinen Spam-Ordner. Der Link gilt 30 Minuten und kann einmal verwendet werden; ein neu angeforderter Link ersetzt den vorherigen. Nach dem Zurücksetzen meldest du dich neu an.
 
 Der Reset-Link verschwindet nach dem Öffnen aus der Adresszeile. Nach einem Neuladen öffnest du ihn erneut aus der E-Mail. Ohne eingerichteten Mailversand hilft der Betreiber über die [lokale Wiederherstellung](OPERATIONS.md#account-recovery-without-smtp). Dokumente und Workspaces bleiben erhalten.
+
+### Konten sperren und Verwaltungsaktionen nachvollziehen
+
+Mit ausdrücklich vergebenen Betreiberrechten erscheint im Benutzermenü **Konten verwalten**. Wähle das gewünschte Konto, lies die Folgen der Änderung und bestätige mit deinem aktuellen Passwort und dem Bestätigungsfeld. Dein eigenes Konto und der letzte aktive Betreiber sind vor einer Sperre geschützt. Workspace-Besitz allein berechtigt nicht zur Kontoverwaltung.
+
+Eine Sperre meldet das Konto ab, entwertet Reset-Links und offene Einladungen, beendet zugehörige Aufträge und pausiert Eingangsordner. Dokumente und Mitgliedschaften bleiben erhalten. Nach dem Entsperren ist eine neue Anmeldung nötig; Aufträge und Eingangsordner starten nicht automatisch neu. Bereits übertragene Inhalte lassen sich nicht zurückholen.
+
+Unter **Workspaces verwalten** sehen Besitzer das Verwaltungsprotokoll für Einladungen und entfernte Mitglieder ihres Workspaces. Betreiber sehen zusätzlich das instanzweite Protokoll in der Kontoverwaltung. Betreiberrechte geben keinen zusätzlichen Zugriff auf Dokumente oder private Chats. Die [Betriebsanleitung](OPERATIONS.md#account-administration) beschreibt die erstmalige Rechtevergabe nach einem Upgrade.

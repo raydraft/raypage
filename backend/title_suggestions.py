@@ -115,6 +115,7 @@ def suggest(conn, settings, workspace_id, user_id, version_id, pages):
     text = excerpt(conn, version_id, pages)
     fields = {}
     if text.strip():
+        conn.check_access()
         try:
             fields = generate_fields(text) or {}
         except Exception:

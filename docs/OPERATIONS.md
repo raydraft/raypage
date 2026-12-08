@@ -97,6 +97,25 @@ For native execution, stop the server, export its `DATABASE_URL`, and use `pytho
 
 Use **Passwort vergessen? / Forgot password?** on the sign-in page for email recovery when SMTP is configured. Without SMTP, use the operator procedure below. Never delete the archive to reset an account.
 
+## Account administration
+
+Operators use **Konten verwalten / Manage accounts** in the account menu to disable or enable accounts. Changes require the operator's current password and explicit confirmation. Operators cannot disable themselves or the last active operator. This role grants account administration and access to the administration log; document and conversation access still follows workspace membership and authorship.
+
+On a new installation, the first account created during setup becomes an operator. Upgrades and legacy imports grant no operator rights to existing accounts. After taking the pre-upgrade backup and applying the new image, assign the intended operator explicitly on the host:
+
+```sh
+docker compose stop raypage
+docker compose run --rm --no-deps -T raypage python scripts/manage_accounts.py list
+docker compose run --rm --no-deps -T raypage python scripts/manage_accounts.py grant-operator --email person@example.org
+docker compose up -d --wait raypage
+```
+
+The helper applies the schema migration under maintenance locks and checks the archive/database binding. It refuses a running service. Other actions are `revoke-operator`, `disable` and `enable`, each with `--email`; the last active operator remains protected. Native installations use the same commands with the matching private `DATABASE_URL` and `--data-dir /path/to/archive`. Granting or revoking operator rights invalidates that account's sessions and reset links, requiring a fresh login.
+
+Disabling an account revokes its sessions, reset links, invitations it created and invitations addressed to it. Its queued/running jobs fail and its configured incoming folders pause. Existing archive documents, conversations and memberships remain. Enabling the account requires a fresh login; failed jobs and paused incoming folders do not restart automatically. Already committed document content remains even if subsequent indexing is interrupted. Pending writes and responses recheck authorization; response streams already started and requests already sent to a model provider cannot be recalled.
+
+The log records account state, operator grants/revocations, invitations and member removals in the same transaction as the action. Operators see the instance log; workspace owners see their own workspace's invitation/member events. Events retain IDs, timestamps and action types, and resolve current account emails for display. Passwords, tokens and document contents are excluded. There is no API for editing or deleting events; they remain until the archive is removed or restored. A host/database administrator can alter them, so this is not a tamper-evident audit ledger. Backups include account restrictions and events. Restoring an older backup also restores its earlier permissions; review account access before reopening the service.
+
 ## Account recovery without SMTP
 
 This command is for the host operator with access to the matching archive and database. It changes only the selected account's password and revokes its sessions and reset links; documents, workspaces and conversations remain intact. Workspace ownership does not grant password-reset authority over other members.
