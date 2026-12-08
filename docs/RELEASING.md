@@ -16,6 +16,8 @@ Track evidence and remaining limits in [release verification](RELEASE_CHECKLIST.
 
 ## Prepare a candidate
 
+Public documentation and PR descriptions should describe product behavior, reproducible verification and known limits. Keep internal working notes, review conversations, tool attribution and iteration history outside published project material.
+
 1. Keep `backend/__init__.py`, `pyproject.toml`, `frontend/package.json` and its lockfile version aligned. Refresh `uv.lock` with `uv lock` when project metadata changes. Update the changelog and Docker version label.
 2. Review every added file; add only public source/build/documentation files to `release-files.txt`. Never add `.token`, `.env`, private documents, databases, backups or local test outputs. The original separator fixture and fictional README screenshot are intentional public assets.
 3. Run backend tests with PostgreSQL as described in [database testing](DATABASE.md#development-and-ci), frontend build and offline browser tests. Run `scripts/check_release.py`, the dependency audits and the standard PostgreSQL Compose smoke test. Audit installed/locked dependencies, not an empty tool environment.

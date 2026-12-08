@@ -219,8 +219,6 @@ Auftragstests prüfen Antwort vor OCR-Ende, Seitenfortschritt, Benutzer-/Workspa
 - Bei Problemen mit der Embedding-API bleibt das Dokument gespeichert und per Stichwort suchbar. Im Dokumentverlauf kann **Suche erneut aufbauen** die Indexierung wiederholen. Modellwechsel erfordern eine erneute Indexierung.
 - Kein Betrieb als öffentlich erreichbarer Dienst ohne weitere Arbeit: HTTPS, dauerhafte Zugriffskontrolle, Rate-Limits, Datensicherung und Betriebskonzept gehören in einen separaten nächsten Schritt.
 
-Ursprüngliches Backend von Claude Sonnet mitentwickelt und mit Claude Fable geprüft. Die Workspace-Erweiterung wurde mit Claude Sonnet implementiert und in einer separaten Sonnet-Sitzung geprüft. Oberfläche, RAG-Anbindung, Integration und Verifikation in diesem Projekt.
-
 ## Andere Modelle und Einladungsmails
 
 [Anbieter einrichten](PROVIDERS.md) beschreibt Hetzner, Ollama, LM Studio, getrennte Chat-/Embedding-Dienste und den Verbindungstest. [Mailversand](MAIL.md) beschreibt die optionalen SMTP-Einstellungen. Die Konfiguration erfolgt serverseitig für die gesamte Instanz.
