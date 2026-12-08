@@ -44,9 +44,14 @@ def register_routes(app):
     def updates(user=Depends(require_operator)):
         return app.state.update_checker.status()
 
+    @app.post('/api/admin/updates/check')
+    def check_updates(user=Depends(require_operator)):
+        return app.state.update_checker.status(force=True)
+
     @app.get('/api/admin/status')
     def status(user=Depends(get_user), conn=Depends(get_conn)):
-        return {'is_operator': operator(conn, user['id'])}
+        configured = conn.execute('SELECT 1 FROM account_controls WHERE is_operator AND disabled_at IS NULL LIMIT 1').fetchone()
+        return {'is_operator': operator(conn, user['id']), 'operator_setup_required': configured is None}
 
     @app.get('/api/admin/accounts')
     def accounts(after: int = Query(default=0, ge=0, le=2**63-1), user=Depends(require_operator), conn=Depends(get_conn)):

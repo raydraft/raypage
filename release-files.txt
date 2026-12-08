@@ -200,3 +200,6 @@ frontend/e2e/updates.spec.ts
 tests/test_release_updates.py
 tests/test_update.py
 docs/UPDATES.md
+scripts/benchmark_archive.py
+tests/test_mail_transport.py
+docs/CAPACITY.md

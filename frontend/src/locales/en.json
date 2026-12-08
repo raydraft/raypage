@@ -459,5 +459,13 @@
   "Die Sicherung liegt standardmäßig unter .work/update-backups. Der Befehl nennt den genauen Pfad und legt einen Wiederherstellungsvermerk dazu ab. Update-Backups werden nicht automatisch gelöscht.": "Backups are stored under .work/update-backups by default. The command prints the exact path and saves a recovery record alongside it. Update backups are never automatically deleted.",
   "Während Backup und Update ist die App kurz nicht erreichbar. Bei einer fehlgeschlagenen Datenbankmigration kann die Rückkehr zur vorherigen Version eine Wiederherstellung benötigen.": "The app is briefly unavailable during backup and update. After a failed database migration, returning to the previous version may require restoring a backup.",
   "Zuletzt geprüft": "Last checked",
-  "Update verfügbar": "Update available"
+  "Update verfügbar": "Update available",
+  "Jetzt prüfen": "Check now",
+  "Wird geprüft …": "Checking …",
+  "Erneute Prüfung in {0} Sekunden möglich.": "You can check again in {0} seconds.",
+  "Betreiber fehlt": "No operator",
+  "Betreiber einrichten": "Set up an operator",
+  "Für diese Instanz wurde noch kein aktiver Betreiber eingerichtet.": "No active operator has been set up for this instance yet.",
+  "Deshalb sind Kontenverwaltung und Update-Hinweise noch nicht verfügbar. Die Person mit Serverzugriff muss einem bestehenden Konto die Betreiberrolle zuweisen. Danach ist eine neue Anmeldung nötig.": "Account administration and update notices are therefore unavailable. The person with server access must grant the operator role to an existing account. Sign in again afterward.",
+  "Anleitung zur Betreiber-Einrichtung": "Operator setup instructions"
 }

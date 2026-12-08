@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import signal
+import shlex
 import sys
 import tempfile
 import uuid
@@ -137,6 +138,30 @@ def validate_running_configuration(info, config):
         raise BackupError('Compose networks differ from the running app.')
 
 
+def operator_setup_notice(compose, container):
+    """Only a boolean leaves the container; never pick an account or grant rights."""
+    code = ('import json; from backend.config import load_settings; from backend.db import connect; '
+            'c=connect(load_settings().database_url); '
+            'users=c.execute("SELECT 1 FROM users LIMIT 1").fetchone() is not None; '
+            'table=c.execute("SELECT to_regclass(\'account_controls\')").fetchone()[0]; '
+            'configured=table is not None and c.execute("SELECT 1 FROM account_controls WHERE is_operator AND disabled_at IS NULL LIMIT 1").fetchone() is not None; '
+            'print(json.dumps({"operator_setup_required":users and not configured})); c.close()')
+    try:
+        value = json.loads(compose.docker.call('exec', container, 'python', '-c', code))['operator_setup_required']
+        if type(value) is not bool:
+            raise ValueError()
+    except (BackupError, ValueError, KeyError, TypeError):
+        print('Operator setup could not be checked. See docs/OPERATIONS.md#account-administration.', flush=True)
+        return None
+    if value:
+        prefix = ['docker', *compose.args]
+        print('No active operator is configured. Account administration and update notices remain hidden until an operator is assigned. Once the app is healthy and any update or recovery has finished, replace YOUR_EMAIL and run:', flush=True)
+        for command in (['stop', 'raypage'], ['run', '--rm', '--no-deps', '-T', '--pull', 'never', 'raypage', 'python', 'scripts/manage_accounts.py', 'grant-operator', '--email', 'YOUR_EMAIL'], ['up', '-d', '--no-deps', '--no-build', '--pull', 'never', 'raypage']):
+            print(shlex.join(prefix + command), flush=True)
+        print('Restart the app even if assignment fails, then sign in again. Follow docs/OPERATIONS.md#account-administration.', flush=True)
+    return value
+
+
 def install(release, compose, destination, *, timeout=3600, start_timeout=900):
     docker = compose.docker
     docker.require_local()
@@ -161,7 +186,9 @@ def install(release, compose, destination, *, timeout=3600, start_timeout=900):
     if version_tuple(release['version']) == installed_version:
         if not healthy:
             raise BackupError('The selected version is present but is not running and healthy. Inspect the previous update recovery record before retrying.')
-        return {'phase': 'current', 'version': current, 'message': 'This version is already installed; no update was performed.'}
+        setup = operator_setup_notice(compose, info['Id'])
+        return {'phase': 'current', 'version': current, 'operator_setup_required': setup,
+                'message': 'This version is already installed; no update was performed.'}
     if version_tuple(release['version']) < version_tuple(current):
         raise BackupError('Downgrades require a matching backup restore; in-place downgrades are refused.')
     if version_tuple(current) < version_tuple(release['minimum_version']):
@@ -171,6 +198,7 @@ def install(release, compose, destination, *, timeout=3600, start_timeout=900):
     if not healthy:
         raise BackupError('The existing application must be healthy before updating.')
     validate_running_configuration(info, original_config)
+    operator_setup = operator_setup_notice(compose, info['Id'])
     try:
         write_environment(compose.env_file, original_env, probe=True)
     except OSError:
@@ -192,6 +220,7 @@ def install(release, compose, destination, *, timeout=3600, start_timeout=900):
     journal_path = backup_path.with_suffix('.json')
     old_image_tag = 'raypage-before-update:' + run.lower()
     journal = {'format': 1, 'phase': 'preparing', 'started_at': now(), 'from_version': current,
+               'operator_setup_required': operator_setup,
                'to_version': release['version'], 'old_image': info['Image'], 'old_image_tag': old_image_tag,
                'target_image': release['image'], 'backup': str(backup_path), 'backup_verified': False,
                'container': info['Name'], 'container_id': info['Id'], 'helper': reservation_name(identity),

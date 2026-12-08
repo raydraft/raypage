@@ -121,6 +121,7 @@ frontend/src/locales/**
 !deploy/raypage-backup.service
 !deploy/raypage-backup.timer
 !docs/ARCHITECTURE.md
+!docs/CAPACITY.md
 !docs/DATABASE.md
 !docs/INBOX.md
 !docs/MAIL.md
@@ -185,6 +186,7 @@ frontend/src/locales/**
 !release-files.txt
 !scripts/__init__.py
 !scripts/backup.py
+!scripts/benchmark_archive.py
 !scripts/check_provider.py
 !scripts/check_release.py
 !scripts/diagnose_retrieval.py
@@ -219,6 +221,7 @@ frontend/src/locales/**
 !tests/test_inbox.py
 !tests/test_inference.py
 !tests/test_mail.py
+!tests/test_mail_transport.py
 !tests/test_ocr_refresh.py
 !tests/test_postgres_recovery.py
 !tests/test_rag.py

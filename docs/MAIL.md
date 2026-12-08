@@ -25,7 +25,7 @@ Invitations expire after seven days, are bound to one email address, and can be 
 
 Owners can request at most ten invitation mails per hour per account within a running application process. SMTP delivery has a 15-second socket timeout and happens during the request. There is no delivery queue or automatic retry in 0.1. On a reported delivery failure, the invitation remains valid and the UI presents its link. A retry by creating a new invitation invalidates the previous link for that address in the workspace.
 
-Tests use an in-memory SMTP double and fictional addresses. No real invitations or test messages are sent during release verification. A real SMTP configuration still needs an operator-controlled delivery check.
+Unit tests use SMTP doubles and fictional addresses. Release tests additionally send password-reset messages through actual loopback SMTP sockets with STARTTLS and implicit TLS, certificate validation and authentication. No messages leave the host. A real SMTP configuration still needs an operator-controlled delivery check, including the recipient's inbox/spam folder.
 
 ## Password recovery
 
@@ -35,7 +35,7 @@ Recovery uses the configured canonical `APP_ORIGIN` and SMTP transport. The link
 
 Delivery runs after the generic response, without a durable mail queue or automatic retry. On failure the new token is invalidated and a generic warning is logged without addresses or tokens. Requests are limited to ten per IP and three per address in 15 minutes, plus 100 outbound attempts for existing accounts per instance in 15 minutes. Invalid addresses consume no request quotas; unknown accounts and disabled SMTP consume no outbound quota. An exhausted outbound quota leaves existing links intact and logs an address-free warning. Reset completion allows 20 attempts per IP in five minutes. These limits are held in memory and restart with the single application process; operators still need external rate limits. Quotas may prevent immediate retries, so wait before requesting another link.
 
-Tests use fictional addresses and SMTP doubles; actual mail delivery still needs a check with the operator's configured service.
+Transport tests also verify rejection of untrusted certificates, refused messages, invalidation of failed-delivery tokens, replacement of the password and single use of the delivered reset link. Actual external mailbox delivery still needs a check with the operator's configured service.
 
 The outbound cap can still be exhausted through enough known account addresses. External abuse controls remain necessary for an internet-facing deployment. Configure `TRUSTED_PROXIES` precisely when using a reverse proxy; otherwise clients share the proxy's IP quota. Limits use full client IP addresses, so distributed sources or rotating IPv6 addresses remain a limitation of the in-process limiter.
 

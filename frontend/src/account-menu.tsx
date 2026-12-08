@@ -50,23 +50,47 @@ export function LogoutConfirmation({ onLogout, onClose }: {
 export function AccountMenu({ user, onLogout }: { user: User; onLogout: () => void }) {
   const [open, setOpen] = useState(false);
   const [operator, setOperator] = useState(false);
+  const [operatorMissing, setOperatorMissing] = useState(false);
+  const [operatorHelp, setOperatorHelp] = useState(false);
   const [administration, setAdministration] = useState(false);
   const [updates, setUpdates] = useState(false);
   const [updateStatus, setUpdateStatus] = useState<UpdateStatus | null>(null);
   const [updateError, setUpdateError] = useState(false);
-  useEffect(() => {
-    setUpdateStatus(null); setUpdateError(false);
-    if (!operator) return;
+  const [checkingUpdates, setCheckingUpdates] = useState(false);
+  const [cooldown, setCooldown] = useState(0);
+  const updateRequest = useRef<AbortController | null>(null);
+  const checkUpdates = (force = false) => {
+    if (force && (updateRequest.current || cooldown > 0)) return;
+    updateRequest.current?.abort();
     const controller = new AbortController();
-    api<UpdateStatus>("/admin/updates", { signal: controller.signal })
-      .then(result => { if (!controller.signal.aborted) setUpdateStatus(result); })
-      .catch(() => { if (!controller.signal.aborted) setUpdateError(true); });
-    return () => controller.abort();
+    updateRequest.current = controller;
+    setCheckingUpdates(true); setUpdateError(false);
+    api<UpdateStatus>(force ? "/admin/updates/check" : "/admin/updates", {
+      signal: controller.signal, ...(force ? { method: "POST" } : {}),
+    }).then(result => {
+      if (!controller.signal.aborted) { setUpdateStatus(result); setCooldown(result.retry_after || 0); }
+    }).catch(() => { if (!controller.signal.aborted) setUpdateError(true); })
+      .finally(() => { if (!controller.signal.aborted) { updateRequest.current = null; setCheckingUpdates(false); } });
+  };
+  useEffect(() => {
+    updateRequest.current?.abort();
+    updateRequest.current = null;
+    setUpdateStatus(null); setUpdateError(false); setCheckingUpdates(false); setCooldown(0);
+    if (!operator) return;
+    checkUpdates();
+    return () => updateRequest.current?.abort();
   }, [operator, user.id]);
   useEffect(() => {
+    if (cooldown <= 0) return;
+    const timer = window.setTimeout(() => setCooldown(value => Math.max(0, value - 1)), 1000);
+    return () => window.clearTimeout(timer);
+  }, [cooldown]);
+  useEffect(() => {
     let active = true;
-    api<{ is_operator: boolean }>("/admin/status").then(result => { if (active) setOperator(result.is_operator); })
-      .catch(() => { if (active) setOperator(false); });
+    setOperator(false); setOperatorMissing(false); setOperatorHelp(false);
+    api<{ is_operator: boolean; operator_setup_required?: boolean }>("/admin/status").then(result => {
+      if (active) { setOperator(result.is_operator); setOperatorMissing(result.operator_setup_required === true); }
+    }).catch(() => { if (active) { setOperator(false); setOperatorMissing(false); } });
     return () => { active = false; };
   }, [user.id]);
   const [confirmLogout, setConfirmLogout] = useState(false);
@@ -100,6 +124,7 @@ export function AccountMenu({ user, onLogout }: { user: User; onLogout: () => vo
   return <div className="account-menu" ref={wrapper} onBlur={event => {
     if (event.relatedTarget instanceof Node && !event.currentTarget.contains(event.relatedTarget)) setOpen(false);
   }}>
+    {operatorMissing && <button className="secondary operator-setup-trigger" onClick={() => setOperatorHelp(true)}>{t("Betreiber fehlt")}</button>}
     <button ref={trigger} className="avatar" title={user.email}
       aria-label={t("Benutzermenü")} aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? id : undefined}
       onClick={() => setOpen(value => !value)}>
@@ -123,9 +148,15 @@ export function AccountMenu({ user, onLogout }: { user: User; onLogout: () => vo
     {administration && <Administration userId={user.id} onClose={() => {
       setAdministration(false); requestAnimationFrame(() => trigger.current?.focus());
     }} />}
-    {updates && <Updates status={updateStatus} error={updateError} onClose={() => {
+    {updates && <Updates status={updateStatus} error={updateError} checking={checkingUpdates} cooldown={cooldown}
+      onCheck={() => checkUpdates(true)} onClose={() => {
       setUpdates(false); requestAnimationFrame(() => trigger.current?.focus());
     }} />}
+    {operatorHelp && <Modal title={t("Betreiber einrichten")} onClose={() => setOperatorHelp(false)}>
+      <p>{t("Für diese Instanz wurde noch kein aktiver Betreiber eingerichtet.")}</p>
+      <p>{t("Deshalb sind Kontenverwaltung und Update-Hinweise noch nicht verfügbar. Die Person mit Serverzugriff muss einem bestehenden Konto die Betreiberrolle zuweisen. Danach ist eine neue Anmeldung nötig.")}</p>
+      <a href="https://github.com/raydraft/raypage/blob/main/docs/OPERATIONS.md#account-administration" target="_blank" rel="noopener noreferrer">{t("Anleitung zur Betreiber-Einrichtung")}</a>
+    </Modal>}
     {confirmLogout && <LogoutConfirmation onClose={closeConfirmation} onLogout={async () => {
       await api("/auth/logout", { method: "POST" });
       onLogout();

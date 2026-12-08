@@ -1,8 +1,30 @@
 # Changelog
 
-## Unreleased: towards 0.2.0
+## 0.2.0 (candidate)
 
 ### Added
+
+- Manual **Check now** in the operator update dialog, with progress, result, check time and a shared sixty-second cooldown. Disabled update checks remain disabled.
+- Visible setup guidance when an upgraded instance has no active operator; the host updater prints commands using the selected deployment files without automatically assigning privileges.
+- Reproducible synthetic HTTP capacity checks and documented small-team deployment scope.
+- Real loopback SMTP/TLS recovery tests and a calendar-triggered macOS backup rehearsal. External mailbox delivery remains an installation check.
+
+### Changed
+
+- Document lists batch embedding-status and user-specific capture checks, avoiding database round trips per document while retaining workspace boundaries.
+- Release metadata, documentation and lockfile project versions prepared for 0.2.0. PostgreSQL schema remains 4; no new data migration is introduced by this candidate.
+
+### Upgrade
+
+- Use the explicit update command and retain its verified pre-update backup.
+- Existing accounts are not automatically promoted to operators. If the setup notice appears, follow the host instructions and sign in again.
+- See `docs/CAPACITY.md` for measured workloads and limits; the results do not measure OCR/AI throughput or external mail delivery.
+
+## 0.1.1 — 2026-12-08
+
+### Administration, backups and updates
+
+#### Added
 
 - Operator-only release notices with cached public metadata, release notes and a host update command. Checks can be disabled for offline deployments.
 - Explicit version updates with a mandatory verified pre-update archive, named recovery record, immutable image selection and shared maintenance exclusion with scheduled backups. Update backups are retained separately without automatic pruning; uncertain migrations never trigger an automatic downgrade.
@@ -16,43 +38,43 @@
 - Password recovery by email with a 30-minute, single-use link, generic request responses and separate request limits. Links are hashed in storage and removed from the browser address bar when opened.
 - Interactive offline operator recovery without SMTP; no password command-line argument, account recreation or archive deletion.
 
-### Changed
+#### Changed
 
 - Password replacement revokes all old sessions and reset links atomically. An authenticated password change rotates the current session; email and operator recovery require a fresh login.
 - Login rechecks the verified password hash under the write lock so a concurrent password replacement cannot issue a stale session.
 - Account disabling revokes sessions, recovery links and pending invitations, cancels jobs and pauses incoming folders. Pending request writes and successful responses revalidate account/session/workspace access; membership recreation cannot revive earlier requests.
 - PostgreSQL schema 1, 2 or 3 upgrades transactionally to schema 4 on startup. Existing PostgreSQL and legacy SQLite backups remain restorable into empty targets. Back up with the old release before upgrading; rollback requires its matching pre-upgrade backup.
 
-### Fixed
+#### Fixed
 
 - Canceled queued uploads release staging files after commit; the idle worker retries cleanup. Invitation events preserve recipient addresses and invitation IDs, including automatic revocations caused by account disabling or invitation replacement.
 - Credential actions share a session-specific password-attempt budget and reset it after successful verification. Disabled operators can be demoted before re-enabling, and disabled accounts cannot receive new invitations.
 - Revoked reindexing preserves the previous status; concurrent inbox scans preserve pause notices. Already-authorized permanent deletions complete metadata cleanup after file removal even if their initiating session expires.
 - Account confirmation receives focus, preserves loaded pages and explains restored operator rights. Administration logs refresh after workspace changes and discard superseded responses. A stale unauthorized response during password rotation revalidates the new session before signing out the UI.
 
-## 0.1.1
+### PostgreSQL transition
 
 PostgreSQL support and recovery improvements for the early testing release. Business readiness is the target for 0.2.0 and is not claimed for this version.
 
-### Added
+#### Added
 
 - Standard Compose includes PostgreSQL and a dedicated application role; an override supports independently managed servers.
 - Explicit offline SQLite import with transactional copying, content verification, preserved row order and archive binding. Existing OCR, embeddings, sessions and capture progress are retained.
 - New backups use PostgreSQL COPY snapshots. Restore accepts these and legacy SQLite backups, always into an empty PostgreSQL database and archive. Maintenance refuses a running service.
 - PostgreSQL application and migration tests in the existing required CI job, using disposable databases and fictional documents.
 
-### Changed
+#### Changed
 
 - PostgreSQL replaces SQLite for application runtime. All application and browser tests now use PostgreSQL; SQLite remains only in the frozen legacy importer.
 - CI runs backend tests, frontend/browser tests and Docker checks in parallel, with separate test databases and the existing `CI / verify` check combining their results. Automatic code-change checks run only for PRs targeting `main`; manual runs and scheduled dependency audits remain available.
 
-### Fixed
+#### Fixed
 
 - Upload and scan files survive a lost PostgreSQL commit acknowledgement. Background jobs recover using their saved state; lease loss stops database access until application restart.
 - Backup and restore share reference validation, preserve interrupted permanent deletions and allow retry after failures before commit. Restore markers and durable file writes guard incomplete recovery.
 - Legacy import diagnoses embedded NUL characters and offers explicit cleanup in a temporary copy with `--strip-nul`. Original archives remain unchanged.
 
-### Upgrade notes
+#### Upgrade notes
 
 - **Manual migration required from 0.1.0:** despite the patch version number, the storage backend changes. Back up the stopped archive with the previous release before following the [SQLite import procedure](docs/DATABASE.md#migrate-an-existing-sqlite-archive). There is no automatic conversion or SQLite runtime fallback.
 - Set `POSTGRES_PASSWORD` in the private `.env` before first startup with the bundled database. Existing document files, OCR text and embeddings are preserved by migration; no recapture is required.

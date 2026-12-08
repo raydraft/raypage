@@ -4,9 +4,9 @@
 
 Scan your paperwork, ask questions when you need it, and check the answer against the original page.
 
-Raypage is a document archive you host yourself with local OCR, shared workspaces, document versions, and a chat that links its answers to highlighted sources. Version **0.1.1** is an early release for personal archives and small, trusted teams. The interface supports German and English, with German as the default. Changing the interface language does not translate documents or chat answers. The current model prompts and printed separator sheet remain in German.
+Raypage is a document archive you host yourself with local OCR, shared workspaces, document versions, and a chat that links its answers to highlighted sources. Version **0.2.0** is prepared for personal archives and small, trusted teams, with account administration, verified backups and explicit release updates. The interface supports German and English, with German as the default. Changing the interface language does not translate documents or chat answers. The current model prompts and printed separator sheet remain in German.
 
-Version 0.2.0 is reserved for business readiness. The [release milestones](docs/RELEASING.md#release-milestones) describe the proposed acceptance criteria; 0.1.1 remains an early testing release.
+The [capacity report](docs/CAPACITY.md) describes the measured workload and deployment limits. See the [release criteria](docs/RELEASING.md#release-milestones) and [verification record](docs/RELEASE_CHECKLIST.md); a version in the source tree is not itself a published release.
 
 ![Raypage: a question beside its highlighted source document](docs/images/raypage.png)
 

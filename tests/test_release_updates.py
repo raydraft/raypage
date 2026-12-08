@@ -87,6 +87,7 @@ def test_available_release_is_cached_and_compared_numerically(monkeypatch):
 
 
 def test_incomplete_publication_is_retried_after_fifteen_minutes(monkeypatch):
+    monkeypatch.setattr(updates,'__version__','0.1.1')
     clock=[100.0]
     monkeypatch.setattr(updates.time,'monotonic',lambda:clock[0])
     monkeypatch.setattr(updates,'fetch_release',lambda:None)
@@ -105,3 +106,44 @@ def test_missing_explicit_release_has_a_distinct_error(monkeypatch):
     with pytest.raises(release_info.ReleaseError,match='No such stable release'):
         release_info.fetch_release('9.9.9')
     assert release_info.fetch_release() is None
+
+
+def test_manual_check_bypasses_cache_but_limits_repeated_requests(monkeypatch):
+    clock=[100.0];calls=[]
+    monkeypatch.setattr(updates.time,'monotonic',lambda:clock[0])
+    def fetch(): calls.append(True);return manifest()
+    monkeypatch.setattr(updates,'fetch_release',fetch)
+    checker=updates.UpdateChecker()
+    checker.status()
+    assert checker.status(force=True)['retry_after']==60
+    assert len(calls)==2
+    clock[0]+=59
+    assert checker.status(force=True)['retry_after']==1 and len(calls)==2
+    clock[0]+=1
+    checker.status(force=True)
+    assert len(calls)==3
+    checker.status()
+    assert len(calls)==3
+    assert updates.UpdateChecker(False).status(force=True)['status']=='disabled'
+    assert len(calls)==3
+
+
+def test_manual_check_is_operator_only(client,second_client,app,monkeypatch):
+    calls=[]
+    monkeypatch.setattr(app.state.update_checker,'status',lambda **kw:calls.append(kw) or {'status':'disabled'})
+    assert second_client.post('/api/admin/updates/check').status_code==403
+    assert calls==[]
+    assert client.post('/api/admin/updates/check').status_code==200
+    assert calls==[{'force':True}]
+
+
+def test_no_operator_status_is_visible_only_to_authenticated_users(app,client,second_client):
+    from backend.db import connect
+    from fastapi.testclient import TestClient
+    conn=connect(app.state.settings.database_url)
+    conn.execute('UPDATE account_controls SET is_operator=FALSE');conn.close()
+    for session in (client,second_client):
+        assert session.get('/api/admin/status').json()=={'is_operator':False,'operator_setup_required':True}
+        assert session.post('/api/admin/updates/check').status_code==403
+    anonymous=TestClient(app,base_url='http://localhost')
+    assert anonymous.get('/api/admin/status').status_code==401
