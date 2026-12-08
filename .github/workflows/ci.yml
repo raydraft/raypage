@@ -1,21 +1,55 @@
 name: CI
 on:
-  push:
   pull_request:
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
+env:
+  HETZNER_INFERENCE_TOKEN: local-ci-placeholder
+  HETZNER_BASE_URL: http://127.0.0.1:9
 jobs:
-  verify:
+  backend:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
-      HETZNER_INFERENCE_TOKEN: local-ci-placeholder
-      HETZNER_BASE_URL: http://127.0.0.1:9
       RAYPAGE_TEST_DATABASE_URL: postgresql://postgres:fictional-ci-password@localhost:5432/raypage_test
+    services:
+      postgres:
+        image: postgres:19.0-trixie
+        env:
+          POSTGRES_DB: raypage_test
+          POSTGRES_PASSWORD: fictional-ci-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d raypage_test"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.13"
+          python-version: "3.14.10"
+          enable-cache: true
+      - name: Native OCR libraries
+        run: sudo apt-get update && sudo apt-get install -y libgomp1
+      - run: uv sync --frozen
+      - run: uv run --frozen python scripts/check_release.py
+      - run: uv run --frozen pytest -q
+
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      RAYPAGE_TEST_DATABASE_URL: postgresql://postgres:fictional-ci-password@localhost:5432/raypage_test
+    # This job has its own runner and PostgreSQL instance. Database-level locks
+    # must not be shared with the backend suite running in parallel.
     services:
       postgres:
         image: postgres:19.0-trixie
@@ -45,8 +79,6 @@ jobs:
       - name: Native OCR libraries
         run: sudo apt-get update && sudo apt-get install -y libgomp1
       - run: uv sync --frozen
-      - run: uv run --frozen python scripts/check_release.py
-      - run: uv run --frozen pytest -q
       - run: npm ci
         working-directory: frontend
       - run: npm run build
@@ -55,8 +87,21 @@ jobs:
         working-directory: frontend
       - run: npm run test:e2e
         working-directory: frontend
+
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.13"
+          python-version: "3.14.10"
+          enable-cache: false
       - name: Docker build
-        run: docker build -t raypage:ci .
+        run: docker build -t raypage:ci -t raypage-postgres-ci-raypage .
       - name: Validate Compose examples
         env:
           AI_TOKEN_FILE: ./.token.example
@@ -89,11 +134,31 @@ jobs:
           POSTGRES_PASSWORD: fictional-ci-password
           PORT: "8001"
         run: |
-          docker compose -p raypage-postgres-ci -f compose.yaml up --build -d --wait
-          uv run --frozen python scripts/smoke_test.py http://127.0.0.1:8001
+          docker compose -p raypage-postgres-ci -f compose.yaml up --no-build -d --wait
+          uv run --no-project --python "$(cat .python-version)" python scripts/smoke_test.py http://127.0.0.1:8001
       - name: PostgreSQL Compose cleanup
         if: always()
         env:
           AI_TOKEN_FILE: ./.token.example
           POSTGRES_PASSWORD: fictional-ci-password
         run: docker compose -p raypage-postgres-ci -f compose.yaml down --volumes
+
+  verify:
+    # Keep the existing required check. Failed, cancelled or skipped jobs must
+    # never turn into a successful (or silently skipped) merge gate.
+    needs: [backend, frontend, docker]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Require all checks to succeed
+        env:
+          BACKEND_RESULT: ${{ needs.backend.result }}
+          FRONTEND_RESULT: ${{ needs.frontend.result }}
+          DOCKER_RESULT: ${{ needs.docker.result }}
+        run: |
+          printf 'Backend: %s\nFrontend: %s\nDocker: %s\n' "$BACKEND_RESULT" "$FRONTEND_RESULT" "$DOCKER_RESULT"
+          if [[ "$BACKEND_RESULT" != success || "$FRONTEND_RESULT" != success || "$DOCKER_RESULT" != success ]]; then
+            echo 'All three CI jobs must succeed.'
+            exit 1
+          fi

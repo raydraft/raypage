@@ -1,8 +1,7 @@
 name: Dependency audit
 on:
-  push:
-    paths: [uv.lock, frontend/package-lock.json, .github/workflows/dependencies.yml]
   pull_request:
+    branches: [main]
     paths: [uv.lock, frontend/package-lock.json, .github/workflows/dependencies.yml]
   schedule:
     - cron: '17 7 * * 1'

@@ -14,6 +14,7 @@ PostgreSQL support and recovery improvements for the early testing release. Busi
 ### Changed
 
 - PostgreSQL replaces SQLite for application runtime. All application and browser tests now use PostgreSQL; SQLite remains only in the frozen legacy importer.
+- CI runs backend tests, frontend/browser tests and Docker checks in parallel, with separate test databases and the existing `CI / verify` check combining their results. Automatic code-change checks run only for PRs targeting `main`; manual runs and scheduled dependency audits remain available.
 
 ### Fixed
 

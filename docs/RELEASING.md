@@ -41,6 +41,8 @@ The public repository is [raydraft/raypage](https://github.com/raydraft/raypage)
 - Inspect the staged file list and publish only reviewed source files. Keep the source for every deployed version available through the repository and its release tags.
 - Enable private vulnerability reporting in GitHub settings. Enable dependency alerts/secret scanning where available. Protect `main` and require the CI check; these are repository settings, not enabled by merely adding workflows.
 - Let GitHub Actions run on the actual repository; local verification is not a substitute for a successful hosted workflow run.
+- Require `CI / verify`, which combines the parallel backend, frontend and Docker jobs. CI runs automatically for PRs targeting `main`; manual runs remain available. Direct pushes and merges do not trigger another CI run. Protect `main` from direct pushes and require PR branches to be up to date before merging.
+- If a merge queue is introduced later, add its `merge_group` trigger before enabling the queue so it can obtain the required check. The current workflow targets ordinary PR merges.
 - Once CI passes, create the `v0.1.1` tag and release using `CHANGELOG.md`. Publish container images together with the corresponding public source and retained notices.
 - Version 0.1.1 has no public image registry or automatic deployment configured.
 
