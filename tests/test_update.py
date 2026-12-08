@@ -170,18 +170,21 @@ def test_restart_during_download_aborts_before_stop(tmp_path):
     assert not any(c[0]=='stop' for c in docker.calls)
 
 
-@pytest.mark.parametrize('point',['helper','journal'])
+@pytest.mark.parametrize('point',['helper','journal','both'])
 def test_post_success_failure_keeps_verified_version_running(tmp_path,monkeypatch,point):
-    docker=Docker('rm' if point=='helper' else None);compose=Compose(tmp_path,docker)
+    docker=Docker('rm' if point in ('helper','both') else None);compose=Compose(tmp_path,docker)
     write=update.write_json
     def write_record(path,record):
-        if point=='journal' and record['phase']=='complete': raise OSError('fictional full disk')
+        if point in ('journal','both') and record['phase']=='complete': raise OSError('fictional full disk')
         write(path,record)
     monkeypatch.setattr(update,'write_json',write_record)
     result=update.install(RELEASE,compose,tmp_path/'backups')
     assert result['phase']=='complete' and result['cleanup_warning']
     assert not any(c[0]=='stop' for c in compose.calls)
     assert ('start','a'*64) not in docker.calls
+    if point=='both':
+        assert 'helper cleanup failed' in result['cleanup_warning']
+        assert 'final status could not be saved' in result['cleanup_warning']
 
 
 def test_schema_downgrade_refused_after_backup_before_cutover(tmp_path):
@@ -198,3 +201,56 @@ def test_env_bytes_and_permissions_survive_image_selection(tmp_path):
     update.write_environment(path,update.environment_with_image(original,RELEASE['image']))
     assert path.read_bytes().startswith(original)
     assert path.stat().st_mode & 0o777 == 0o640
+
+
+def test_retry_of_failed_target_is_not_reported_as_current(tmp_path):
+    docker=Docker();compose=Compose(tmp_path,docker)
+    docker.info['Config']['Labels']['org.opencontainers.image.version']='0.2.0'
+    docker.info['State']['Running']=False
+    with pytest.raises(scheduled_backup.BackupError,match='recovery record'):
+        update.install(RELEASE,compose,tmp_path/'backups')
+    assert not docker.calls
+
+
+def test_unreplaceable_environment_fails_before_download_or_downtime(tmp_path,monkeypatch):
+    docker=Docker();compose=Compose(tmp_path,docker)
+    def denied(*args,**kwargs): raise PermissionError('fictional ownership failure')
+    monkeypatch.setattr(update.os,'fchmod',denied)
+    with pytest.raises(scheduled_backup.BackupError,match='ownership and permissions'):
+        update.install(RELEASE,compose,tmp_path/'backups')
+    assert not docker.calls and not compose.calls
+    assert not list(tmp_path.glob('.raypage-env-*'))
+
+
+def test_compose_dollar_escaping_is_decoded_for_runtime_comparison(tmp_path,monkeypatch):
+    compose=update.Compose(tmp_path,tmp_path/'.env',[],Docker())
+    monkeypatch.setattr(compose,'call',lambda *args,**kwargs:json.dumps({'services':{'raypage':{
+        'environment':{'SMTP_PASSWORD':'a$$b$$$$c'},'volumes':[{'source':'/tmp/a$$b$$$$c'}]}}}))
+    service=compose.config()['services']['raypage']
+    assert service['environment']['SMTP_PASSWORD']=='a$b$$c'
+    assert service['volumes'][0]['source']=='/tmp/a$b$$c'
+
+
+def test_cleanup_failure_preserves_backup_failure_and_reports_no_verified_backup(tmp_path,monkeypatch):
+    docker=Docker('backup');compose=Compose(tmp_path,docker)
+    def denied(*args): raise PermissionError('fictional cleanup failure')
+    monkeypatch.setattr(update,'remove_pending',denied)
+    with pytest.raises(scheduled_backup.BackupError,match='Fictional backup failure') as error:
+        update.install(RELEASE,compose,tmp_path/'backups')
+    assert 'No verified backup was completed' in str(error.value)
+    assert 'verified backup is retained' not in str(error.value)
+
+
+def test_final_record_failure_preserves_recovery_phase_in_terminal(tmp_path,monkeypatch):
+    docker=Docker('install');compose=Compose(tmp_path,docker)
+    write=update.write_json
+    def write_record(path,record):
+        if record['phase']=='recovery_required': raise OSError('fictional full disk')
+        write(path,record)
+    monkeypatch.setattr(update,'write_json',write_record)
+    def denied(*args): raise OSError('fictional cleanup failure')
+    monkeypatch.setattr(update,'remove_pending',denied)
+    with pytest.raises(scheduled_backup.BackupError,match='Recovery phase: recovery_required') as error:
+        update.install(RELEASE,compose,tmp_path/'backups')
+    assert 'record may be stale' in str(error.value)
+    assert 'Temporary backup cleanup failed' in str(error.value)

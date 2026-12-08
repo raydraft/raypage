@@ -20,7 +20,7 @@ from scripts.scheduled_backup import (BackupError, CANCEL_SIGNALS, Docker, creat
                                       snapshot_context, verify_backup, write_json)
 
 
-def write_environment(path, text):
+def write_environment(path, text, *, probe=False):
     if path.is_symlink():
         raise BackupError('The env file must not be a symlink.')
     original = path.stat()
@@ -34,6 +34,8 @@ def write_environment(path, text):
             handle.write(text if isinstance(text, bytes) else text.encode())
             handle.flush()
             os.fsync(handle.fileno())
+        if probe:
+            return  # Check directory access and ownership preservation without replacing the env file.
         os.replace(temporary, path)
         descriptor = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
         try:
@@ -67,7 +69,17 @@ class Compose:
         return self.docker.call(*self.args, *args, env=env, cwd=self.project, timeout=timeout)
 
     def config(self, image=None):
-        return json.loads(self.call('config', '--format', 'json', image=image))
+        def unescape(value):
+            # Compose emits dollar escapes so its output can be loaded again.
+            # Runtime container values have already had that escaping removed.
+            if isinstance(value, str):
+                return value.replace('$$', '$')
+            if isinstance(value, list):
+                return [unescape(item) for item in value]
+            if isinstance(value, dict):
+                return {key: unescape(item) for key, item in value.items()}
+            return value
+        return unescape(json.loads(self.call('config', '--format', 'json', image=image)))
 
     def container(self):
         ids = self.call('ps', '--all', '-q', 'raypage').splitlines()
@@ -141,7 +153,14 @@ def install(release, compose, destination, *, timeout=3600, start_timeout=900):
     same_configuration(original_config, target_config)
     info = compose.container()
     current = info['Config'].get('Labels', {}).get('org.opencontainers.image.version', '')
-    if version_tuple(release['version']) == version_tuple(current):
+    try:
+        installed_version = version_tuple(current)
+    except ReleaseError:
+        raise BackupError('The existing container has no valid version label; use the manual deployment procedure.') from None
+    healthy = info['State'].get('Running') and info['State'].get('Health', {}).get('Status') == 'healthy'
+    if version_tuple(release['version']) == installed_version:
+        if not healthy:
+            raise BackupError('The selected version is present but is not running and healthy. Inspect the previous update recovery record before retrying.')
         return {'phase': 'current', 'version': current, 'message': 'This version is already installed; no update was performed.'}
     if version_tuple(release['version']) < version_tuple(current):
         raise BackupError('Downgrades require a matching backup restore; in-place downgrades are refused.')
@@ -149,9 +168,13 @@ def install(release, compose, destination, *, timeout=3600, start_timeout=900):
         raise BackupError('This installation requires an intermediate/manual upgrade; see the release notes.')
     destination = destination.resolve()
     _, _, _, identity = snapshot_context(info, destination)
-    if not info['State'].get('Running') or info['State'].get('Health', {}).get('Status') != 'healthy':
+    if not healthy:
         raise BackupError('The existing application must be healthy before updating.')
     validate_running_configuration(info, original_config)
+    try:
+        write_environment(compose.env_file, original_env, probe=True)
+    except OSError:
+        raise BackupError('Cannot atomically replace the env file while preserving its ownership and permissions; fix host directory/file permissions before updating.') from None
     docker.call('pull', release['image'], timeout=600)
     target = docker.inspect(release['image'])
     labels = target['Config'].get('Labels') or {}
@@ -256,7 +279,11 @@ def install(release, compose, destination, *, timeout=3600, start_timeout=900):
                     docker.call('rm', '--force', helper)
                     helper_removed = True
                 except BaseException:
-                    failure = BackupError('Update helper cleanup failed; inspect the recovery record before continuing.')
+                    message = 'Update helper cleanup failed; inspect the recovery record before continuing.'
+                    if failure:
+                        journal['cleanup_warning'] = message
+                    else:
+                        failure = BackupError(message)
             if failure and stopped and not success:
                 if cutover:
                     # Preserve the backup; a failed health check is not proof
@@ -284,10 +311,15 @@ def install(release, compose, destination, *, timeout=3600, start_timeout=900):
                     remove_pending(destination, pending)
                     journal['pending'] = None
                 except BaseException:
-                    failure = BackupError('Temporary backup cleanup failed; the verified backup is retained.')
+                    message = 'Temporary backup cleanup failed.' + (' The verified backup is retained.' if journal['backup_verified'] else ' No verified backup was completed.')
+                    if failure:
+                        journal['cleanup_warning'] = ' '.join(filter(None, [journal.get('cleanup_warning'), message]))
+                    else:
+                        failure = BackupError(message)
             if failure and success:
-                journal.update(phase='complete', error=None, cleanup_warning=str(failure) if isinstance(failure, BackupError)
-                               else 'Version verified, but a post-update host operation failed. Do not restore solely for this warning.')
+                message = str(failure) if isinstance(failure, BackupError) else 'Version verified, but a post-update host operation failed. Do not restore solely for this warning.'
+                journal.update(phase='complete', error=None,
+                               cleanup_warning=' '.join(filter(None, [journal.get('cleanup_warning'), message])))
                 failure = None
             elif failure:
                 journal.update(error=str(failure) if isinstance(failure, (BackupError, ReleaseError))
@@ -299,11 +331,11 @@ def install(release, compose, destination, *, timeout=3600, start_timeout=900):
             try:
                 write_json(journal_path, journal)
             except OSError:
-                if not success:
-                    raise
-                journal['cleanup_warning'] = 'Version installed and verified, but final status could not be saved. Keep the printed backup path; do not roll back solely for this warning.'
+                message = ('Version installed and verified, but final status could not be saved. Keep the printed backup path; do not roll back solely for this warning.'
+                           if success else 'Final recovery status could not be saved; the on-disk record may be stale.')
+                journal['cleanup_warning'] = ' '.join(filter(None, [journal.get('cleanup_warning'), message]))
     if failure:
-        raise BackupError(f'{journal["error"]} Recovery record: {journal_path}; backup: {backup_path if journal["backup_verified"] else "not completed"}') from None
+        raise BackupError(f'{journal["error"]} Recovery phase: {journal["phase"]}. {journal.get("cleanup_warning", "")} Recovery record: {journal_path}; backup: {backup_path if journal["backup_verified"] else "not completed"}') from None
     return journal
 
 

@@ -97,3 +97,11 @@ def test_incomplete_publication_is_retried_after_fifteen_minutes(monkeypatch):
     assert checker.status()['status']=='unpublished'
     clock[0]+=2
     assert checker.status()['status']=='available'
+
+
+def test_missing_explicit_release_has_a_distinct_error(monkeypatch):
+    def missing(url,**kwargs): raise urllib.error.HTTPError(url,404,'missing',{},None)
+    monkeypatch.setattr(release_info,'read_json',missing)
+    with pytest.raises(release_info.ReleaseError,match='No such stable release'):
+        release_info.fetch_release('9.9.9')
+    assert release_info.fetch_release() is None

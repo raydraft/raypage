@@ -62,7 +62,12 @@ def fetch_release(version=None):
         version_tuple(version)
     endpoint = 'latest' if version is None else 'tags/v' + version
     try:
-        release = read_json(f'https://api.github.com/repos/{REPOSITORY}/releases/{endpoint}')
+        try:
+            release = read_json(f'https://api.github.com/repos/{REPOSITORY}/releases/{endpoint}')
+        except urllib.error.HTTPError as exc:
+            if exc.code == 404 and version is not None:
+                raise ReleaseError('No such stable release exists.') from None
+            raise
         tag = release.get('tag_name', '')
         if (release.get('draft') or release.get('prerelease') or not tag.startswith('v')
                 or (version is not None and tag != 'v' + version)):
