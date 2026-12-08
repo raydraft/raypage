@@ -171,3 +171,8 @@ backend/storage/transactions.py
 backend/storage/archive_files.py
 backend/storage/legacy_text.py
 tests/test_postgres_recovery.py
+backend/account_recovery.py
+frontend/src/account-security.tsx
+scripts/reset_password.py
+tests/test_account_security.py
+frontend/e2e/account-security.spec.ts

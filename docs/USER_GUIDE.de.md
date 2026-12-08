@@ -142,7 +142,7 @@ Upload und Erstindexierung des Originalscans erfolgen weiterhin vor der Erfassun
 
 ## Speicherung und Datenfluss
 
-- PostgreSQL: Benutzer, Workspaces, Mitgliedschaften, gehashte Passwörter/Sessions/Einladungstokens, Dokumentmetadaten, Texte, Suchvektoren und Gespräche. Docker Compose speichert diese Daten im separaten Volume `postgres`.
+- PostgreSQL: Benutzer, Workspaces, Mitgliedschaften, gehashte Passwörter/Sessions/Einladungs- und Reset-Tokens, Dokumentmetadaten, Texte, Suchvektoren und Gespräche. Docker Compose speichert diese Daten im separaten Volume `postgres`.
 - `data/database.json`: Zuordnung des Dateiarchivs zur PostgreSQL-Datenbank, ohne Zugangsdaten.
 - `data/uploads/`: unveränderte PDF-Originale; bei Bildern zusätzlich das Original und eine PDF-Kopie für die Ansicht.
 - OCR läuft lokal auf der CPU über RapidOCR mit dem gebündelten Latin-Erkennungsmodell `latin_PP-OCRv5_rec_mobile.onnx`. Es unterstützt deutsche Sonderzeichen und ersetzt das zuvor verwendete Standard-Erkennungsmodell. Modellherkunft, SHA-256 und Lizenz stehen in `assets/ocr/NOTICE.txt`; beim Start erfolgt kein Download. Es ist kein zusätzliches Tesseract erforderlich.
@@ -211,7 +211,7 @@ Auftragstests prüfen Antwort vor OCR-Ende, Seitenfortschritt, Benutzer-/Workspa
 
 ## Grenzen dieses POC
 
-- Lokale Benutzerkonten mit Workspace-Rollen Eigentümer/Mitglied. Kein SSO, keine Passwortwiederherstellung, keine E-Mail-Verifizierung ; optionaler SMTP-Versand für Einladungen. Kein Rollenwechsel oder Eigentümertransfer und keine Workspace-Löschung.
+- Lokale Benutzerkonten mit Workspace-Rollen Eigentümer/Mitglied. Kein SSO und keine allgemeine E-Mail-Verifizierung; optionaler SMTP-Versand für Einladungen und Passwortwiederherstellung. Kein Rollenwechsel oder Eigentümertransfer und keine Workspace-Löschung.
 - Maximal 25 MB und 100 Seiten pro Datei. OCR und Indexierung laufen als Hintergrundaufträge im lokalen Server; große Scans können dauern. Ein Worker verarbeitet die Warteschlange nacheinander. Keine verteilte Auftragsverarbeitung und kein Abbrechen bereits laufender Verarbeitung. Der ältere API-Endpunkt `POST /api/documents` bleibt synchron; die Oberfläche verwendet `POST /api/upload-jobs`. OCR kann falsch lesen, besonders Tabellen, Handschrift und schlechte Fotos.
 - Die Antwort sieht ausgewählte Suchtreffer, nicht garantiert alle passenden Dokumente. Vollständige Summen über große Bestände, rechtliche Gültigkeit und exakte Rechnungsprüfung sind damit noch nicht zugesichert.
 - Die Textansicht ist eine gerenderte Originalseite mit Positionsmarkierungen, kein vollständiger PDF-Editor. Bilder erhalten eine PDF-Kopie, das Original bleibt zusätzlich gespeichert.
@@ -256,3 +256,11 @@ Wird während einer Chatantwort ein Dokument oder eine Version hinzugefügt, ver
 ## PostgreSQL verwenden
 
 Ab Version 0.1.1 verwendet Raypage ausschließlich PostgreSQL. Docker Compose startet den Datenbankdienst automatisch mit. Die [Datenbankanleitung](DATABASE.md) beschreibt Docker Compose, den ausdrücklichen Import bestehender Archive und die Sicherung. Dokumentdateien bleiben im Archivordner; Metadaten, Texte, Suchvektoren, Nutzer und Gespräche liegen in PostgreSQL. Vorhandene Dokumente müssen für den Wechsel weder erneut erfasst noch neu erkannt oder eingebettet werden. Die produktive Datenbank wird niemals automatisch umgestellt.
+
+## Passwort und Sitzungen
+
+Im Benutzermenü oben rechts findest du **Passwort ändern** und **Andere Sitzungen abmelden**. Beide Aktionen erfordern dein aktuelles Passwort. Ein neues Passwort muss 10 bis 256 Zeichen lang sein und zweimal eingegeben werden. Nach dem Wechsel bleibst du hier angemeldet; alle bisherigen Sitzungen und Reset-Links werden ungültig. Beim Abmelden anderer Sitzungen bleibt deine aktuelle Sitzung erhalten.
+
+Bei vergessenem Passwort wählst du auf der Anmeldeseite **Passwort vergessen?**. Ist Mailversand eingerichtet, kannst du einen Link anfordern. Die Bestätigung verrät nicht, ob die Adresse registriert ist oder die Zustellung erfolgreich war. Prüfe deinen Spam-Ordner. Der Link gilt 30 Minuten und kann einmal verwendet werden; ein neu angeforderter Link ersetzt den vorherigen. Nach dem Zurücksetzen meldest du dich neu an.
+
+Der Reset-Link verschwindet nach dem Öffnen aus der Adresszeile. Nach einem Neuladen öffnest du ihn erneut aus der E-Mail. Ohne eingerichteten Mailversand hilft der Betreiber über die [lokale Wiederherstellung](OPERATIONS.md#account-recovery-without-smtp). Dokumente und Workspaces bleiben erhalten.

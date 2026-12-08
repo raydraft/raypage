@@ -1,6 +1,20 @@
 # Changelog
 
-## 0.1.1: unreleased
+## Unreleased: towards 0.2.0
+
+### Added
+
+- German/English account actions for password changes and signing out other sessions, requiring the current password.
+- Password recovery by email with a 30-minute, single-use link, generic request responses and separate request limits. Links are hashed in storage and removed from the browser address bar when opened.
+- Interactive offline operator recovery without SMTP; no password command-line argument, account recreation or archive deletion.
+
+### Changed
+
+- Password replacement revokes all old sessions and reset links atomically. An authenticated password change rotates the current session; email and operator recovery require a fresh login.
+- Login rechecks the verified password hash under the write lock so a concurrent password replacement cannot issue a stale session.
+- PostgreSQL schema 1 upgrades transactionally to schema 2 on startup. Existing PostgreSQL and legacy SQLite backups remain restorable into empty targets. Back up with the old release before upgrading; rollback requires its matching pre-upgrade backup.
+
+## 0.1.1
 
 PostgreSQL support and recovery improvements for the early testing release. Business readiness is the target for 0.2.0 and is not claimed for this version.
 

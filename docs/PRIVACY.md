@@ -12,11 +12,11 @@ Raypage runs on your own server, with local OCR and configurable model inference
 
 The default provider is Hetzner. Changing `AI_BASE_URL` or `AI_EMBEDDING_BASE_URL` changes the recipients. Configuration applies to the whole instance, not individual workspaces. Raypage cannot independently guarantee a provider's retention/training policy or your contractual permissions. Consult the current provider terms before using confidential or regulated data.
 
-Optional SMTP sends the invited email address, workspace name and invitation link to your configured mail service. The link grants access to the named workspace after acceptance and must be treated as a credential. No documents or chat contents are included. See [mail configuration](MAIL.md).
+Optional SMTP sends the invited email address, workspace name and invitation link to your configured mail service. The link grants access to the named workspace after acceptance and must be treated as a credential. Password recovery sends the account email address and a temporary password-reset link to the same mail service. No documents or chat contents are included. See [mail configuration](MAIL.md).
 
 ## Stored data
 
-Raypage stores documents, image originals and PDF copies, OCR text, metadata, vectors, chats, source quotes, users, hashed passwords/session tokens, workspace membership, invitations, and upload jobs. Database rows are stored in PostgreSQL while original files and pending uploads remain in the archive volume. Standard Compose uses a separate PostgreSQL volume on the same host. The application does not encrypt these at rest. Protect the file host, database server and backups accordingly. See [database setup](DATABASE.md).
+Raypage stores documents, image originals and PDF copies, OCR text, metadata, vectors, chats, source quotes, users, hashed passwords/session tokens, workspace membership, invitations, hashed password-reset tokens with expiry timestamps, and upload jobs. Database rows are stored in PostgreSQL while original files and pending uploads remain in the archive volume. Standard Compose uses a separate PostgreSQL volume on the same host. The application does not encrypt these at rest. Protect the file host, database server and backups accordingly. See [database setup](DATABASE.md).
 
 A workspace is an authorization boundary enforced by the application. It is not a separate container/database or cryptographic boundary. Members share documents and versions; conversations are private to their author within that workspace. A host/database administrator can access all data.
 

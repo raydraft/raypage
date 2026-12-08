@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { LogOut, UserRound } from "lucide-react";
 import { api, errorText, User } from "./api";
 import { Language, systemText, t, useLanguage } from "./i18n";
+import { AccountSecurity } from "./account-security";
 import { Modal, Spinner } from "./ui";
 
 export function LanguageSelect() {
@@ -47,6 +48,7 @@ export function LogoutConfirmation({ onLogout, onClose }: {
 export function AccountMenu({ user, onLogout }: { user: User; onLogout: () => void }) {
   const [open, setOpen] = useState(false);
   const [confirmLogout, setConfirmLogout] = useState(false);
+  const [security, setSecurity] = useState<"password" | "sessions" | null>(null);
   const wrapper = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
@@ -84,10 +86,15 @@ export function AccountMenu({ user, onLogout }: { user: User; onLogout: () => vo
     {open && <div ref={menu} id={id} role="dialog" aria-label={t("Benutzerkonto")} className="account-popover">
       <strong className="account-email">{user.email}</strong>
       <LanguageSelect />
+      <button className="account-logout" onClick={() => { setOpen(false); setSecurity("password"); }}>{t("Passwort ändern")}</button>
+      <button className="account-logout" onClick={() => { setOpen(false); setSecurity("sessions"); }}>{t("Andere Sitzungen abmelden")}</button>
       <button className="account-logout" onClick={() => { setOpen(false); setConfirmLogout(true); }}>
         <LogOut size={16} />{t("Abmelden")}
       </button>
     </div>}
+    {security && <AccountSecurity mode={security} onClose={() => {
+      setSecurity(null); requestAnimationFrame(() => trigger.current?.focus());
+    }} />}
     {confirmLogout && <LogoutConfirmation onClose={closeConfirmation} onLogout={async () => {
       await api("/auth/logout", { method: "POST" });
       onLogout();

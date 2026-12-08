@@ -1,10 +1,12 @@
 """Initial setup, login and sessions."""
 from __future__ import annotations
-from fastapi import Depends, HTTPException, Request, Response
+from fastapi import BackgroundTasks, Depends, HTTPException, Request, Response
+from .. import mailer
+from ..account_recovery import deliver_reset, replace_password
 from ..db import create_personal_workspace
-from ..security import COOKIE_NAME, DUMMY_HASH, LoginLimiter, create_session, delete_session, hash_password, lookup_session, new_id, now_iso, purge_expired, verify_password
+from ..security import COOKIE_NAME, DUMMY_HASH, LoginLimiter, create_session, delete_session, hash_password, lookup_session, new_id, now_iso, purge_expired, verify_password, token_hash
 from .dependencies import EMAIL_RE, NO_STORE, get_conn, set_session_cookie
-from .schemas import Credentials
+from .schemas import Credentials, PasswordChangeIn, PasswordResetRequestIn, PasswordResetIn, RevokeSessionsIn
 
 
 
@@ -61,7 +63,16 @@ def register_routes(app):
             raise HTTPException(401, "E-Mail oder Passwort ist falsch.")
         limiter.reset(*keys)
         purge_expired(conn)
-        token = create_session(conn, settings, row["id"])
+        conn.begin_write()
+        try:
+            current = conn.execute('SELECT password_hash FROM users WHERE id=?', (row['id'],)).fetchone()
+            if current is None or current['password_hash'] != row['password_hash']:
+                raise HTTPException(401, "E-Mail oder Passwort ist falsch.")
+            token = create_session(conn, settings, row["id"])
+            conn.execute('COMMIT')
+        except BaseException:
+            conn.rollback()
+            raise
         set_session_cookie(response, settings, token)
         response.headers.update(NO_STORE)
         return {"id": row["id"], "email": row["email"]}
@@ -73,3 +84,87 @@ def register_routes(app):
                                secure=settings.cookie_secure)
         return {"ok": True}
 
+
+    # Separate quotas avoid locking users out of login via the public recovery form.
+    reset_ip = LoginLimiter(limit=10, window=900)
+    reset_email = LoginLimiter(limit=3, window=900)
+    reset_global = LoginLimiter(limit=100, window=900)
+    credentials_limiter = LoginLimiter(limit=10, window=300)
+    reset_attempts = LoginLimiter(limit=20, window=300)
+
+    @app.get("/api/auth/recovery-options")
+    def recovery_options():
+        return mailer.status()
+
+    @app.post("/api/auth/password-reset/request", status_code=202)
+    def request_reset(body: PasswordResetRequestIn, request: Request, background_tasks: BackgroundTasks):
+        email = body.email.strip().lower()
+        ip = request.client.host if request.client else '?'
+        if (EMAIL_RE.match(email) and mailer.address_valid(email)
+                and reset_ip.consume(ip) and reset_email.consume(token_hash(email))):
+            background_tasks.add_task(deliver_reset, settings, app.state.database_lease, email, reset_global)
+        return {"ok": True}
+
+    def checked_credentials(conn, request, password):
+        # Called with the write lock: a concurrent reset/revocation cannot slip
+        # between validating a session/password and changing credentials.
+        user = lookup_session(conn, request.cookies.get(COOKIE_NAME))
+        if user is None:
+            raise HTTPException(401, "Bitte anmelden.")
+        # A stolen session must not exhaust the owner's independent recovery budget.
+        key = token_hash(request.cookies[COOKIE_NAME])
+        if not credentials_limiter.consume(key):
+            raise HTTPException(429, "Zu viele Versuche. Bitte später erneut versuchen.")
+        row = conn.execute('SELECT password_hash FROM users WHERE id=?', (user['id'],)).fetchone()
+        if not verify_password(row['password_hash'], password):
+            raise HTTPException(403, "Das aktuelle Passwort ist falsch.")
+        return user
+
+    @app.post("/api/auth/password")
+    def change_password(body: PasswordChangeIn, request: Request, response: Response, conn=Depends(get_conn)):
+        # Reject unauthenticated requests before performing the expensive hash.
+        if lookup_session(conn, request.cookies.get(COOKIE_NAME)) is None:
+            raise HTTPException(401, "Bitte anmelden.")
+        conn.begin_write()
+        try:
+            user = checked_credentials(conn, request, body.current_password)
+            replace_password(conn, user['id'], hash_password(body.new_password))
+            token = create_session(conn, settings, user['id'])
+            conn.execute('COMMIT')
+        except BaseException:
+            conn.rollback()
+            raise
+        set_session_cookie(response, settings, token)
+        return {"ok": True}
+
+    @app.post("/api/auth/sessions/revoke-others")
+    def revoke_sessions(body: RevokeSessionsIn, request: Request, conn=Depends(get_conn)):
+        conn.begin_write()
+        try:
+            user = checked_credentials(conn, request, body.current_password)
+            conn.execute('DELETE FROM sessions WHERE user_id=? AND token_hash<>?',
+                         (user['id'], token_hash(request.cookies[COOKIE_NAME])))
+            conn.execute('COMMIT')
+        except BaseException:
+            conn.rollback()
+            raise
+        return {"ok": True}
+
+    @app.post("/api/auth/password-reset/complete")
+    def complete_reset(body: PasswordResetIn, request: Request, conn=Depends(get_conn)):
+        ip = request.client.host if request.client else '?'
+        if not reset_attempts.consume(ip):
+            raise HTTPException(429, "Zu viele Versuche. Bitte später erneut versuchen.")
+        conn.begin_write()
+        try:
+            row = conn.execute('SELECT user_id FROM password_resets WHERE token_hash=? AND expires_at>?',
+                               (token_hash(body.token), now_iso())).fetchone()
+            if row is None:
+                raise HTTPException(400, "Der Reset-Link ist ungültig oder abgelaufen.")
+            replace_password(conn, row['user_id'], hash_password(body.new_password))
+            conn.execute('COMMIT')
+        except BaseException:
+            conn.rollback()
+            raise
+        # Reset is not login, and must not sign out an unrelated account in this browser.
+        return {"ok": True}
