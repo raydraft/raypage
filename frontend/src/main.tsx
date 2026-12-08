@@ -1,3 +1,4 @@
+import { ResetPassword } from "./account-security";
 import { systemText, t, useLanguage } from "./i18n";
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -14,13 +15,22 @@ import { Workspace } from "./workspace";
 function App() {
   useLanguage();
   const [inviteToken, setInviteToken] = useState(() => new URLSearchParams(window.location.hash.slice(1)).get("invite") || "");
+  const [resetToken, setResetToken] = useState(() => new URLSearchParams(window.location.hash.slice(1)).get("reset") || "");
   const [initialWorkspace, setInitialWorkspace] = useState<string>();
   const clearInvite = () => {
     setInviteToken("");
     window.history.replaceState(null, "", window.location.pathname + window.location.search);
   };
   useEffect(() => {
-    const change = () => setInviteToken(new URLSearchParams(window.location.hash.slice(1)).get("invite") || "");
+    const change = () => {
+      const params = new URLSearchParams(window.location.hash.slice(1));
+      setInviteToken(params.get("invite") || "");
+      if (params.get("reset")) {
+        setResetToken(params.get("reset")!);
+        window.history.replaceState(null, "", window.location.pathname + window.location.search);
+      }
+    };
+    change();
     window.addEventListener("hashchange", change);
     return () => window.removeEventListener("hashchange", change);
   }, []);
@@ -61,6 +71,9 @@ function App() {
         )}
       </div>
     );
+  if (resetToken) return <ResetPassword key={resetToken} token={resetToken} onDone={() => {
+    setResetToken(""); setState(null); void refresh();
+  }} />;
   if (inviteToken) return <Invitation key={inviteToken} token={inviteToken} user={state.user}
     onCancel={clearInvite}
     onAccepted={(user, workspaceId) => {

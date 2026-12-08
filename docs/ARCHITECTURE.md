@@ -24,7 +24,7 @@ The model produces structured answers and citations. The server verifies source 
 
 ## Data compatibility
 
-Database initialization creates the PostgreSQL baseline and rejects unsupported schema versions. Older SQLite archives require an explicit offline import; legacy upgrades run only in a private copy during that import. Take a full offline backup before upgrades. There is no general downgrade migration; rollback restores the old code and its matching backup together.
+Database initialization creates the current PostgreSQL schema, transactionally upgrades schema 1 to 2 for password-reset tokens, and rejects unsupported schema versions. Snapshot restore accepts both PostgreSQL schema versions. Older SQLite archives require an explicit offline import; legacy upgrades run only in a private copy during that import. Take a full offline backup before upgrades. There is no general downgrade migration; rollback restores the old code and its matching backup together.
 
 Document paths are absolute in the database. The backup restore tool rewrites document paths when restoring into another data directory. Docker keeps `/app/data` stable. Do not copy only `app.db`: uploads and pending jobs are also required.
 
@@ -37,14 +37,14 @@ The QR payload printed on separator sheets and session cookie keep their histori
 - Automatic splitting uses QR separators, not document semantics. The user can override the proposed exclusion of blank pages.
 - Metadata suggestions require review. New versions are assigned explicitly; a matching filename is not a version relationship.
 - Search uses a bounded selection of excerpts. Questions requiring a complete inventory or totals across an entire archive need separate completeness checks.
-- No billing, SSO, verified email, account recovery, audit ledger, or compliance certification.
+- No billing, SSO, verified email, audit ledger, or compliance certification.
 
 ## Source layout
 
 - `backend/main.py`: application startup, middleware and static frontend.
 - `backend/api/`: authentication, documents, conversations, workspaces, public routes, request schemas and shared authorization dependencies.
 - `backend/inference.py`: provider configuration, credential boundaries and HTTP transport. `rag.py` handles retrieval and answer validation.
-- `backend/mailer.py`: optional SMTP invitation delivery.
+- `backend/mailer.py`: optional SMTP invitation and password-recovery delivery.
 - `frontend/src/main.tsx`: application entry and session routing. `workspace.tsx` coordinates the active archive. Authentication, document viewer/library, upload dialog, conversations, shared UI and domain types have separate modules.
 - `frontend/src/i18n.ts` and `locales/`: German source labels, typed English translations and a separate catalog for known server messages. A browser-local language preference defaults to German and does not change workspace scope or remount the archive. Locale formatting applies to interface dates and token counters. Document metadata, OCR, quotes, user input and model answers are never passed through the translation catalog. Unknown server messages remain unchanged.
 

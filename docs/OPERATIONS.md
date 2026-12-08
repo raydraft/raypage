@@ -95,7 +95,25 @@ For native execution, stop the server, export its `DATABASE_URL`, and use `pytho
 - **Native startup after updating:** `start.sh` bootstraps the pinned Python, Node.js, npm and uv tools, reinstalls the npm lockfile and rebuilds the client. Runtime consistency is checked by `scripts/check_release.py`.
 - **Logs:** `docker compose logs --tail=100 raypage`. Diagnostics may contain file metadata; redact before sharing.
 
-Raypage has no interface for resetting passwords. Preserve administrator credentials securely. A healthy backup is essential; do not delete the archive to reset an account you need to keep.
+Use **Passwort vergessen? / Forgot password?** on the sign-in page for email recovery when SMTP is configured. Without SMTP, use the operator procedure below. Never delete the archive to reset an account.
+
+## Account recovery without SMTP
+
+This command is for the host operator with access to the matching archive and database. It changes only the selected account's password and revokes its sessions and reset links; documents, workspaces and conversations remain intact. Workspace ownership does not grant password-reset authority over other members.
+
+Use the updated image and schema (start the updated application once to apply its transactional schema migration). Then stop the application, keep PostgreSQL running, and use an interactive terminal:
+
+```sh
+docker compose stop raypage
+docker compose run --rm --no-deps raypage python scripts/reset_password.py --email person@example.org
+docker compose up -d --wait raypage
+```
+
+Enter the new password twice at the hidden prompts (10–256 characters). Do not use `-T`, shell arguments, environment variables, or a pipe for passwords. For native installations, stop the server, export its private `DATABASE_URL`, and run `python scripts/reset_password.py --data-dir /path/to/archive --email person@example.org` in a terminal. The helper requires the archive binding and both file/database maintenance locks; it refuses a running service or an unknown account.
+
+Email resets and operator resets require signing in again. Changing a password from the account menu keeps only a newly issued current session. **Andere Sitzungen abmelden / Sign out other sessions** preserves the current session and requires the current password. Revocation prevents subsequent authenticated requests; it does not retract downloaded data or cancel every request that already passed authentication. Already accepted background uploads continue.
+
+Backups contain the credential state at backup time. A restore can bring back earlier passwords, unexpired sessions and unexpired reset links; perform the necessary credential resets before reopening a restored instance.
 
 ## Restore for an actual cutover
 

@@ -1,4 +1,4 @@
-"""Optional invitation delivery. No mail is sent unless explicitly requested."""
+"""Optional invitation and password-recovery mail, sent only on explicit request."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -109,21 +109,48 @@ def send_invitation(recipient, workspace_name, token):
                             f'{link}\n\nDer Link gilt sieben Tage und nur für deine E-Mail-Adresse. '
                             'Er kann einmal verwendet werden.\n\nWenn du keine Einladung erwartet hast, '
                             'kannst du diese Nachricht ignorieren.\n')
-        context = ssl.create_default_context()
-        if config.security == 'ssl':
-            server = smtplib.SMTP_SSL(config.host, config.port, timeout=15, context=context)
-        else:
-            server = smtplib.SMTP(config.host, config.port, timeout=15)
-        with server:
-            server.ehlo()
-            if config.security == 'starttls':
-                server.starttls(context=context)
-                server.ehlo()
-            if config.username:
-                server.login(config.username, config.password)
-            if server.send_message(message, from_addr=config.sender, to_addrs=[recipient]):
-                raise MailError("Der Mailserver hat die Einladung nicht angenommen. Bitte den Link weitergeben.")
+        _deliver(config, recipient, message)
     except MailError:
         raise
     except (OSError, smtplib.SMTPException, ValueError):
         raise MailError("Die Einladung konnte nicht per E-Mail versendet werden. Bitte den Link weitergeben oder die SMTP-Einstellungen prüfen.") from None
+
+
+def _deliver(config, recipient, message):
+    context = ssl.create_default_context()
+    if config.security == 'ssl':
+        server = smtplib.SMTP_SSL(config.host, config.port, timeout=15, context=context)
+    else:
+        server = smtplib.SMTP(config.host, config.port, timeout=15)
+    with server:
+        server.ehlo()
+        if config.security == 'starttls':
+            server.starttls(context=context)
+            server.ehlo()
+        if config.username:
+            server.login(config.username, config.password)
+        if server.send_message(message, from_addr=config.sender, to_addrs=[recipient]):
+            raise MailError("Der Mailserver hat die Nachricht nicht angenommen.")
+
+
+def send_password_reset(recipient, token):
+    try:
+        config = load_config()
+        if config is None or not address_valid(recipient):
+            raise MailError("Der Mailversand ist nicht eingerichtet.")
+        message = EmailMessage()
+        message['Subject'] = 'Raypage: Passwort zurücksetzen'
+        message['From'] = config.sender
+        message['To'] = recipient
+        message['Date'] = formatdate(localtime=False)
+        message['Message-ID'] = make_msgid(domain=config.sender.rsplit('@', 1)[1])
+        link = config.origin + '/#reset=' + quote(token, safe='')
+        message.set_content(f'Für dein Raypage-Konto wurde ein neues Passwort angefordert.\n\n{link}\n\n'
+                            'Der Link gilt 30 Minuten und kann einmal verwendet werden.\n'
+                            'Wenn du dies nicht angefordert hast, ignoriere diese Nachricht. '
+                            'Dein Passwort bleibt unverändert.\n')
+        _deliver(config, recipient, message)
+    except MailError:
+        raise
+    except (OSError, smtplib.SMTPException, ValueError):
+        raise MailError("Die Wiederherstellungsmail konnte nicht versendet werden.") from None

@@ -20,7 +20,8 @@ def configured(monkeypatch):
 
 
 @pytest.mark.parametrize("security", ["starttls", "ssl"])
-def test_smtp_requires_tls_before_login_and_uses_canonical_link(monkeypatch,security):
+@pytest.mark.parametrize("kind", ["invite", "reset"])
+def test_smtp_requires_tls_before_login_and_uses_canonical_link(monkeypatch,security,kind):
     configured(monkeypatch);monkeypatch.setenv("SMTP_SECURITY",security);events=[];messages=[]
     class SMTP:
         def __init__(self,*args,**kwargs): assert kwargs['timeout']==15
@@ -31,9 +32,14 @@ def test_smtp_requires_tls_before_login_and_uses_canonical_link(monkeypatch,secu
         def login(self,*args): events.append('login')
         def send_message(self,msg,**kwargs): messages.append(msg); assert kwargs['to_addrs']==['person@example.org'];return {}
     monkeypatch.setattr(mailer.smtplib,'SMTP_SSL' if security=='ssl' else 'SMTP',SMTP)
-    mailer.send_invitation('person@example.org','Fiktiver Verein','fictional-token')
+    if kind == 'invite':
+        mailer.send_invitation('person@example.org','Fiktiver Verein','fictional-token')
+    else:
+        mailer.send_password_reset('person@example.org','fictional-token')
     assert events==(['ehlo','tls','ehlo','login'] if security=='starttls' else ['ehlo','login'])
-    assert 'https://archive.example.org/#invite=fictional-token' in messages[0].get_content()
+    assert f'https://archive.example.org/#{kind}=fictional-token' in messages[0].get_content()
+    if kind == 'reset':
+        assert '30 Minuten' in messages[0].get_content()
     assert 'secret-pass' not in messages[0].as_string()
     assert messages[0]['Date'] and messages[0]['Message-ID']
 
@@ -97,7 +103,8 @@ def test_mail_success_quota_and_owner_boundary(client,second_client,monkeypatch)
     assert client.post(base+'/invites',json={'email':'manual@example.org'}).status_code==200
 
 
-def test_failed_starttls_never_authenticates_or_sends(monkeypatch):
+@pytest.mark.parametrize("kind", ["invite", "reset"])
+def test_failed_starttls_never_authenticates_or_sends(monkeypatch, kind):
     configured(monkeypatch)
     class SMTP:
         def __init__(self,*args,**kwargs): pass
@@ -108,7 +115,11 @@ def test_failed_starttls_never_authenticates_or_sends(monkeypatch):
         def login(self,*args): pytest.fail('No plaintext authentication')
         def send_message(self,*args,**kwargs): pytest.fail('No plaintext delivery')
     monkeypatch.setattr(mailer.smtplib,'SMTP',SMTP)
-    with pytest.raises(mailer.MailError) as err: mailer.send_invitation('a@example.org','Test','token')
+    with pytest.raises(mailer.MailError) as err:
+        if kind == 'invite':
+            mailer.send_invitation('a@example.org','Test','token')
+        else:
+            mailer.send_password_reset('a@example.org','token')
     assert 'private-server-detail' not in str(err.value)
 
 

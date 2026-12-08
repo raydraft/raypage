@@ -1,8 +1,26 @@
 # Raypage release verification
 
-## 0.1.1 candidate: PostgreSQL verification, 2026-12-08
+## Towards 0.2: account security, 2026-12-08
 
-The PostgreSQL change is assigned to 0.1.1. Version 0.2.0 is reserved for the [business readiness milestone](RELEASING.md#release-milestones). This candidate has not been tagged or published by the local workflow.
+The development tree adds authenticated password changes, signing out other sessions, email password recovery and offline operator recovery. This is one part of the 0.2 milestone, not a business-readiness declaration or a published release.
+
+The full backend suite passed 408 tests. After adding bounded public recovery quota storage and six further regression cases, the affected authentication, recovery and mail suites passed 49 tests. The full offline browser suite passed 37 tests; the paid inference test remained skipped. Frontend typecheck/build, the production Docker build and release-manifest checks passed.
+
+Coverage includes password/session rotation, unaffected second accounts, invalid/expired/superseded links, concurrent single-use consumption, credential rollback, login racing with password replacement, reset request/attempt quotas, generic delivery failures, STARTTLS/SSL delivery doubles, offline maintenance locks, schema-1 upgrade, schema-1 PostgreSQL backup restore and existing SQLite migration/restore regressions. Browser checks cover confirmation mismatch, wrong current passwords, cancellation, English account labels, missing SMTP, generic recovery acknowledgement, URL token removal and duplicate-submission prevention.
+
+Claude Fable 5.2 performed a static review of the account-security package and a separate follow-up review. Two medium findings were corrected: a stolen session can no longer exhaust another session's credential-action quota, and invalid or unknown email addresses cannot exhaust the global outbound recovery quota. Quota exhaustion preserves existing links and logs no addresses. The follow-up confirmed both corrections and reported no open medium-or-higher finding in the implemented scope. This is an AI code review, not an external security audit.
+
+After these corrections, 95 affected authentication/recovery/mail/database/backup tests passed; the full backend and browser suites were not rerun. The production Docker build and release checks passed again. An additional local Chromium check exercised the actual request/reset/login APIs using a generated token and locally captured mail: the new password worked, the old password and session were rejected, and token reuse failed. No API responses were mocked in that check; SMTP transport was replaced with a local capture, so real delivery remains unverified.
+
+Remaining review suggestions include reducing Argon2 work under the database-wide write lock, improving operator-prompt error messages, and further abuse controls for public deployments. Existing limits and proxy requirements are documented in MAIL.md. All three questioned frontend error translations are present in en.json, which systemText combines with messages.en.json.
+
+All verification used separate test databases and fictional accounts. Real SMTP delivery and hosted CI for a committed revision were not checked. The first startup of this code migrates PostgreSQL schema 1 to 2; retain a backup made with the preceding release before deployment.
+
+Local deployment verification subsequently passed: the preceding image created a complete schema-1 archive backup, every backup checksum was verified, and the updated application started healthy on schema 2. Account and archive row counts were preserved, archived file checksums matched the backup, and the worker reported ready. SMTP remains unconfigured in that local instance; no recovery mail was sent. Private backups and deployment records are excluded from the repository.
+
+## Historical 0.1.1 candidate verification, 2026-12-08
+
+The PostgreSQL change is assigned to 0.1.1. Version 0.2.0 is reserved for the [business readiness milestone](RELEASING.md#release-milestones). At the time of this candidate verification, the local workflow had not tagged or published it. This section records that historical verification, not the current publication status.
 
 The complete backend suite passed 385 tests with a PostgreSQL role without superuser privileges. After four final review corrections, the affected database, recovery and backup modules passed 56 tests, including six added cases. The offline browser suite passed 33 tests; one test requiring paid inference was deliberately skipped. The production Docker build and release manifest checks passed.
 

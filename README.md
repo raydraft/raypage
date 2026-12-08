@@ -19,6 +19,7 @@ Version 0.2.0 is reserved for business readiness. The [release milestones](docs/
 - Split duplex scan batches with reusable [separator sheets](assets/raypage-trennblatt.pdf), review blank pages, and capture sender, description, and date with optional AI suggestions.
 - Ask questions and open cited pages beside the conversation, with the supporting text highlighted.
 - Keep document versions, repeat OCR, restore trashed documents, and confirm permanent deletions.
+- Change your password, sign out other sessions, and recover access by email or through the [operator recovery procedure](docs/OPERATIONS.md#account-recovery-without-smtp).
 - Share an archive through workspace invitations. Documents are shared within a workspace; conversations remain private to each member.
 - Store archive data in PostgreSQL, with an explicit migration path for existing SQLite archives. See [database setup](docs/DATABASE.md).
 
@@ -96,7 +97,7 @@ On Linux, Playwright may need `npm exec playwright -- install --with-deps chromi
 
 ## Current limitations
 
-This is not yet a managed service or an enterprise document management system. There is no SSO, password recovery, audit trail, approval workflow, mailbox import, automatic document matching, or guarantee of accounting/legal completeness. Files are limited to **25 MiB / 100 pages** each. One worker handles OCR jobs; vector search runs in memory. Large archives need further performance work.
+This is not yet a managed service or an enterprise document management system. There is no SSO, audit trail, approval workflow, mailbox import, automatic document matching, or guarantee of accounting/legal completeness. Files are limited to **25 MiB / 100 pages** each. One worker handles OCR jobs; vector search runs in memory. Large archives need further performance work.
 
 Do not expose an unconfigured instance directly to the internet. TLS, network access controls, disk encryption, backups, monitoring, and external limits on resources and request rates are operator responsibilities. See [security](SECURITY.md).
 

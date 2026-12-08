@@ -1,3 +1,4 @@
+import { ForgotPassword } from "./account-security";
 import { LanguageSelect } from "./account-menu";
 import { systemText, t } from "./i18n";
 import React, { useState } from "react";
@@ -15,6 +16,7 @@ export function Auth({
   setup: boolean;
   onSuccess: (u: User) => void;
 }) {
+  const [forgot, setForgot] = useState(false);
   const [email, setEmail] = useState(""),
     [password, setPassword] = useState(""),
     [busy, setBusy] = useState(false),
@@ -87,6 +89,8 @@ export function Auth({
               {setup ? t("Konto erstellen") : t("Anmelden")}
             </button>
           </form>
+          {!setup && <button className="secondary full" disabled={busy} onClick={() => setForgot(true)}>{t("Passwort vergessen?")}</button>}
+          {forgot && <ForgotPassword onClose={() => setForgot(false)} />}
           <div className="auth-note">
             <ShieldCheck size={18} />
             <span> {t("Dokumente bleiben auf diesem Server. Für KI-Funktionen werden Texte an die eingerichteten Modelldienste übertragen. Diese können auch lokal laufen.")} </span>

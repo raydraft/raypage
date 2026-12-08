@@ -127,7 +127,7 @@ def unpack_backup(source, staging):
             raise ValueError("Unsupported backup format")
         if set(names) != set(metadata['sha256']) | {'backup.json'}:
             raise ValueError("Backup manifest does not match contents")
-        expected_db = {f'db/tables/{table}.csv' for table in table_names()}
+        expected_db = {f'db/tables/{table}.csv' for table in table_names(metadata.get('database', {}).get('schema_version'))}
         if metadata['format'] == 2 and {n for n in names if n.startswith('db/')} != expected_db:
             raise ValueError("Invalid database snapshot file list")
         for entry in infos:
@@ -158,7 +158,7 @@ def copy_legacy_snapshot(target, path, *, strip_nul=False):
     with prepared_source(path, strip_nul=strip_nul) as source:
         if source.execute('PRAGMA quick_check').fetchone()[0] != 'ok' or source.execute('PRAGMA foreign_key_check').fetchall():
             raise ValueError('Legacy SQLite integrity check failed')
-        for table in table_names():
+        for table in table_names(1):
             columns = ['rowid', *_columns(source, table)]
             fields = ','.join(f'"{c}"' for c in columns)
             query = f'SELECT {fields} FROM "{table}" ORDER BY rowid'

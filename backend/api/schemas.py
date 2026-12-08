@@ -8,6 +8,20 @@ class Credentials(BaseModel):
     email: str = Field(max_length=254)
     password: str = Field(max_length=256)
 
+class PasswordChangeIn(BaseModel):
+    current_password: str = Field(max_length=256)
+    new_password: str = Field(min_length=10, max_length=256)
+
+class RevokeSessionsIn(BaseModel):
+    current_password: str = Field(max_length=256)
+
+class PasswordResetRequestIn(BaseModel):
+    email: str = Field(max_length=254)
+
+class PasswordResetIn(BaseModel):
+    token: str = Field(min_length=20, max_length=200)
+    new_password: str = Field(min_length=10, max_length=256)
+
 class WorkspaceIn(BaseModel):
     name: str = Field(max_length=500)
 

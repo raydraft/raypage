@@ -114,6 +114,11 @@ class LoginLimiter:
     def consume(self, key: str) -> bool:
         """Atomically reserve a quota slot for an outbound operation."""
         with self._lock:
+            if key not in self._fails and len(self._fails) >= 10000:
+                for existing in list(self._fails):
+                    self._prune(existing)
+                if len(self._fails) >= 10000:
+                    return False  # Bound public-endpoint memory without clearing active quotas.
             if len(self._prune(key)) >= self.limit:
                 return False
             self._fails.setdefault(key, []).append(time.monotonic())

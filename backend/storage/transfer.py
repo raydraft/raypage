@@ -67,7 +67,7 @@ def import_sqlite(root, database_url, *, finish=False, strip_nul=False):
                     if not finish and target.execute(f'SELECT 1 FROM "{table}" LIMIT 1').fetchone():
                         raise ValueError("Target database must be empty; existing data is never overwritten")
                 counts = {}
-                for table in table_names():
+                for table in table_names(1):
                     columns = ['rowid', *_columns(source, table)]
                     fields = ','.join(f'"{c}"' for c in columns)
                     query = f'SELECT {fields} FROM "{table}" ORDER BY rowid'

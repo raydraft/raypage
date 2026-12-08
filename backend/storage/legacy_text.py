@@ -17,7 +17,7 @@ def inspect_nul(conn):
     from .postgres import table_names
     from .transfer import _columns
     found = []
-    for table in table_names():
+    for table in table_names(1):
         for column in _columns(conn, table):
             count = conn.execute(f'SELECT COUNT(*) FROM "{table}" WHERE typeof("{column}")=\'text\' '
                                  f'AND instr("{column}",char(0))>0').fetchone()[0]
