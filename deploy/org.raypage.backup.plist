@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>org.raypage.backup</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/opt/homebrew/bin/python3</string>
+    <string>/Users/example/raypage/scripts/scheduled_backup.py</string>
+    <string>run</string>
+    <string>--container</string><string>raypage-raypage-1</string>
+    <string>--destination</string><string>/Users/example/raypage/.work/scheduled-backups</string>
+    <string>--keep</string><string>7</string>
+    <string>--interval-hours</string><string>24</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict><key>PATH</key><string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string></dict>
+  <key>StartCalendarInterval</key><dict><key>Hour</key><integer>3</integer><key>Minute</key><integer>0</integer></dict>
+  <key>ExitTimeOut</key><integer>600</integer>
+  <key>StandardOutPath</key><string>/Users/example/raypage/.work/backup-scheduler.log</string>
+  <key>StandardErrorPath</key><string>/Users/example/raypage/.work/backup-scheduler-error.log</string>
+</dict>
+</plist>

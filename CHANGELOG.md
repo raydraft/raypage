@@ -4,6 +4,8 @@
 
 ### Added
 
+- Host-side scheduled Docker backups with restart attempts on failure, checksum and table-count verification, configurable retention, machine-readable status and systemd/launchd examples. Backup helpers use the deployed image and runtime database settings; scheduling is explicitly installed on the host.
+
 - Explicit instance operator role, account disable/enable actions with password confirmation, and German/English administration views. Fresh setup grants operator rights to the first account; upgrades require an explicit offline host grant.
 - Transactional administration events for account controls, operator privileges, invitations and member removal, visible to operators or scoped workspace owners.
 - German/English account actions for password changes and signing out other sessions, requiring the current password.

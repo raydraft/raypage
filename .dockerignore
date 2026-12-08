@@ -8,6 +8,8 @@ LICENSES/**
 assets/**
 !backend/
 backend/**
+!deploy/
+deploy/**
 !docs/
 docs/**
 !frontend/
@@ -113,6 +115,9 @@ frontend/src/locales/**
 !compose.external-db.yaml
 !compose.inbox.yaml
 !compose.yaml
+!deploy/org.raypage.backup.plist
+!deploy/raypage-backup.service
+!deploy/raypage-backup.timer
 !docs/ARCHITECTURE.md
 !docs/DATABASE.md
 !docs/INBOX.md
@@ -124,6 +129,7 @@ frontend/src/locales/**
 !docs/PROVIDERS.md
 !docs/RELEASE_CHECKLIST.md
 !docs/RELEASING.md
+!docs/SCHEDULED_BACKUPS.md
 !docs/USER_GUIDE.de.md
 !docs/images/raypage.png
 !frontend/.npmrc
@@ -185,6 +191,7 @@ frontend/src/locales/**
 !scripts/migrate_database.py
 !scripts/release_manifest.py
 !scripts/reset_password.py
+!scripts/scheduled_backup.py
 !scripts/smoke_test.py
 !scripts/test_database.py
 !start.sh
@@ -212,6 +219,7 @@ frontend/src/locales/**
 !tests/test_scan.py
 !tests/test_scan_capture.py
 !tests/test_scan_import.py
+!tests/test_scheduled_backup.py
 !tests/test_title_suggestions.py
 !tests/test_trash.py
 !tests/test_upload_jobs.py

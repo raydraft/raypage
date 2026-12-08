@@ -1,5 +1,15 @@
 # Raypage release verification
 
+## Towards 0.2: scheduled backups, 2026-12-08
+
+The host runner adds scheduled offline Docker backups, verified retention and machine-readable status without changing the app schema, UI or account roles. Linux and macOS examples use a fixed daily 03:00 window and retain seven successful backups. Schedules require explicit installation; none was activated during development.
+
+The affected backup, runner and release suites passed **79 tests**, including SIGTERM arriving for the first time during cleanup/start/health, large PostgreSQL text fields, destination locking, changed-file and symlink retention refusals, failure retry, missing-backup status and interrupted staging cleanup. A disposable Docker project independently passed rotation, a forced helper timeout with service recovery and staging removal, overdue retry and recent-success skip. A selected backup was restored into a separate empty PostgreSQL database/archive; login, workspace access, table counts and the identical original PDF were verified. An additional real Docker test interrupted a deliberately slow container shutdown with SIGTERM and verified a new start generation that remained healthy after the shutdown window. A subprocess regression checks terminal SIGINT isolation. All data in these checks was fictional; no paid inference or SMTP delivery was used.
+
+Claude Fable 5.2 reviewed the implementation and two correction rounds. Its five initial findings and two cancellation/restart follow-up findings were addressed; the final review found no blocker or remaining medium finding in that scope. Minor diagnostics, scheduler stop grace, test working directory and terminal-hangup handling were then refined and tested. These are AI code reviews, not an external audit.
+
+The Docker build and release manifest passed; the launchd plist parsed successfully. The systemd and launchd schedules themselves were not installed or exercised on a production host. This package does not provide off-host storage, encryption, automatic notifications or guaranteed recovery after host loss/SIGKILL. Those operational limits and manual recovery are documented in [scheduled backups](SCHEDULED_BACKUPS.md).
+
 ## Account-administration review corrections, 2026-12-08
 
 Claude Fable 5.2 identified two medium findings in `aad06c3`: canceled queued uploads retained staging files, and invitation history omitted recipients and automatic revocations. Both were independently reproduced, corrected and covered by regressions. The eight lower-priority findings were also addressed. A focused follow-up confirmed all ten original findings resolved and found no new medium-or-higher issue. Its cleanup, privacy and late-session-event notes were then addressed in a final delta. The final review found no blocker. These are AI code reviews, not an external security audit.
