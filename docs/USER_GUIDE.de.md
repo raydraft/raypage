@@ -265,13 +265,15 @@ Der Reset-Link verschwindet nach dem Öffnen aus der Adresszeile. Nach einem Neu
 
 ### Konten sperren und Verwaltungsaktionen nachvollziehen
 
-Mit ausdrücklich vergebenen Betreiberrechten erscheint im Benutzermenü **Konten verwalten**. Wähle das gewünschte Konto, lies die Folgen der Änderung und bestätige mit deinem aktuellen Passwort und dem Bestätigungsfeld. Dein eigenes Konto und der letzte aktive Betreiber sind vor einer Sperre geschützt. Workspace-Besitz allein berechtigt nicht zur Kontoverwaltung.
+Mit ausdrücklich vergebenen Betreiberrechten erscheint im Benutzermenü **Einstellungen**. Die instanzweite Seite bietet **Konten verwalten**, **Rollen und Rechte**, **Verwaltungsprotokoll** und **Updates**, unabhängig vom ausgewählten Workspace. Der Header bleibt sichtbar; das **Raypage-Logo** oder **Zurück zum Archiv** führt zu Chat und Dokumentansicht zurück.
+
+Unter **Konten verwalten**: Wähle das gewünschte Konto, lies die Folgen der Änderung und bestätige mit deinem aktuellen Passwort und dem Bestätigungsfeld. Dein eigenes Konto und der letzte aktive Betreiber sind vor einer Sperre geschützt. Workspace-Besitz allein berechtigt nicht zur Kontoverwaltung.
 
 Eine Sperre meldet das Konto ab, entwertet Reset-Links und offene Einladungen, beendet zugehörige Aufträge und pausiert Eingangsordner. Dokumente und Mitgliedschaften bleiben erhalten. Nach dem Entsperren ist eine neue Anmeldung nötig; Aufträge und Eingangsordner starten nicht automatisch neu. Bereits übertragene Inhalte lassen sich nicht zurückholen.
 
-Gesperrten Konten können Betreiberrechte über die Serververwaltung entzogen werden. Bleiben die Rechte bestehen, weist der Entsperr-Dialog ausdrücklich auf ihre Wiederherstellung hin. Neue Einladungen an gesperrte Konten sind nicht möglich.
+Gesperrten Konten können Betreiberrechte unter **Einstellungen → Konten verwalten** oder über die Serververwaltung entzogen werden. Bleiben die Rechte bestehen, weist der Entsperr-Dialog ausdrücklich auf ihre Wiederherstellung hin. Neue Einladungen an gesperrte Konten sind nicht möglich.
 
-Unter **Benutzermenü → Workspace-Audit-Log** sehen Besitzer das Protokoll für Dokumente, Einladungen und entfernte Mitglieder ihres Workspaces. Einladungsereignisse enthalten die eingeladene Adresse und eine gemeinsame Einladungs-ID; auch automatische Widerrufe durch Kontosperren werden angezeigt. Das Protokoll aktualisiert sich nach Änderungen in der Workspace-Verwaltung. Betreiber sehen zusätzlich das instanzweite Protokoll in der Kontoverwaltung. Betreiberrechte geben keinen zusätzlichen Zugriff auf Dokumente oder private Chats. Die [Betriebsanleitung](OPERATIONS.md#account-administration) beschreibt die erstmalige Rechtevergabe nach einem Upgrade.
+Unter **Benutzermenü → Workspace-Audit-Log** sehen Besitzer das Protokoll für Dokumente, Einladungen und entfernte Mitglieder ihres Workspaces. Einladungsereignisse enthalten die eingeladene Adresse und eine gemeinsame Einladungs-ID; auch automatische Widerrufe durch Kontosperren werden angezeigt. Das Protokoll aktualisiert sich nach Änderungen in der Workspace-Verwaltung. Betreiber sehen zusätzlich das instanzweite Protokoll unter **Einstellungen → Verwaltungsprotokoll**. Betreiberrechte geben keinen zusätzlichen Zugriff auf Dokumente oder private Chats. Die [Betriebsanleitung](OPERATIONS.md#account-administration) beschreibt die erstmalige Rechtevergabe nach einem Upgrade.
 
 ## Workspace-Audit-Log
 
@@ -290,3 +292,19 @@ Unter **Benutzermenü → Zwei-Faktor-Authentifizierung** schützt du dein eigen
 Sichere die zehn angezeigten **Wiederherstellungscodes**, zum Beispiel über **Codes herunterladen**, und bewahre sie sicher getrennt von deinem Gerät auf. Sie werden nur einmal angezeigt. Jeder Code funktioniert genau einmal anstelle der App. Bei der Anmeldung folgen nach E-Mail und Passwort der App-Code oder **Wiederherstellungscode verwenden**. Ein bereits verwendeter App-Code funktioniert nicht erneut; warte auf den nächsten Code und achte auf eine korrekt eingestellte Gerätezeit.
 
 Du kannst neue Wiederherstellungscodes erzeugen oder MFA deaktivieren, jeweils mit Passwort und einem App- oder unbenutzten Wiederherstellungscode. Neue Codes ersetzen alle alten. Das Deaktivieren meldet die anderen Sitzungen ab. Ein Passwort-Reset schaltet MFA nicht aus. Wenn du sowohl App als auch alle Codes verloren hast, wende dich an den Betreiber für die ausdrücklich bestätigte Wiederherstellung am Server.
+
+## Rollen und Rechte
+
+Workspaces haben drei feste Rollen:
+
+| Rolle | Rechte |
+| --- | --- |
+| Leser | Dokumente und Versionen ansehen, Originale herunterladen und eigene Chats nutzen. |
+| Bearbeiter | Zusätzlich Dokumente hochladen, erfassen, erneut erkennen, in den Papierkorb verschieben und wiederherstellen. |
+| Eigentümer | Zusätzlich Mitglieder, Einladungen und Eingangsordner verwalten, das Workspace-Protokoll lesen und Dokumente endgültig löschen. |
+
+Bisherige Mitglieder bleiben Bearbeiter. Neue Einladungen bieten die Auswahl **Bearbeiter** oder **Leser**. Eigentümer ändern Mitgliedsrollen über **Workspaces verwalten → Rolle ändern** mit aktuellem Passwort und Bestätigung; die eigene Rolle lässt sich dort nicht ändern. Einladungen eines herabgestuften Eigentümers werden widerrufen und seine Eingangsordner pausiert. Bei einer Änderung zu Leser werden laufende und wartende Uploads beendet.
+
+Betreiber öffnen **Benutzermenü → Einstellungen → Rollen und Rechte**. Die dortige Workspace-Auswahl ist unabhängig vom Header und zeigt nur Workspaces, in denen sie selbst Eigentümer sind. Betreiberrechte gewähren keinen Zugriff auf fremde Workspaces. Unter **Konten verwalten** lassen sich Betreiberrechte anderer Konten mit Passwort und Bestätigung vergeben oder entziehen. Das betroffene Konto muss sich anschließend neu anmelden.
+
+Rollenwechsel erscheinen mit alter und neuer Rolle im Workspace-Protokoll; Betreiberrechte im Verwaltungsprotokoll. Ein Klick auf das Raypage-Logo führt zurück zum Archiv.

@@ -3,14 +3,14 @@ from __future__ import annotations
 from fastapi import Depends, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 from .. import mailer
-from ..administration import cancel_jobs, record
+from ..administration import AdministrationError, cancel_jobs, change_member_role, record
 from ..upload_jobs import try_cleanup_finished_jobs
 from ..db import create_personal_workspace, ensure_personal_workspace
-from ..security import COOKIE_NAME, LoginLimiter, create_session, hash_password, lookup_session, new_id, now_iso, token_hash
+from ..security import COOKIE_NAME, LoginLimiter, create_session, hash_password, lookup_session, new_id, now_iso, token_hash, verify_password
 from datetime import datetime, timedelta, timezone
 import secrets
 from .dependencies import EMAIL_RE, INVITE_DAYS, NO_STORE, get_conn, get_user, member_role, nf, require_member, require_owner, set_session_cookie, valid_id, workspace_shape
-from .schemas import AcceptIn, InviteIn, TokenIn, WorkspaceIn
+from .schemas import AcceptIn, InviteIn, MemberRoleIn, TokenIn, WorkspaceIn
 
 
 
@@ -55,6 +55,36 @@ def register_routes(app):
                     "SELECT u.id,u.email,m.role,m.created_at FROM workspace_members m JOIN users u ON u.id=m.user_id "
                     "WHERE m.workspace_id=? ORDER BY (m.role='owner') DESC, m.created_at, m.rowid", (workspace_id,))]
 
+    @app.put("/api/workspaces/{workspace_id}/members/{member_id}/role")
+    def member_role_change(workspace_id: str, member_id: str, body: MemberRoleIn,
+                           user=Depends(get_user), conn=Depends(get_conn)):
+        require_owner(conn, user, workspace_id)
+        valid_id(member_id)
+        if not body.confirmed:
+            raise HTTPException(422, 'Bitte bestätige die Rollenänderung.')
+        credentials = app.state.credentials_limiter
+        if not credentials.consume(conn.request_grant.session_hash):
+            raise HTTPException(429, 'Zu viele Versuche. Bitte später erneut versuchen.')
+        password_hash = conn.execute('SELECT password_hash FROM users WHERE id=?', (user['id'],)).fetchone()[0]
+        if not verify_password(password_hash, body.current_password):
+            raise HTTPException(403, 'Das aktuelle Passwort ist falsch.')
+        credentials.reset(conn.request_grant.session_hash)
+        conn.begin_write()
+        try:
+            if conn.execute('SELECT password_hash FROM users WHERE id=?', (user['id'],)).fetchone()[0] != password_hash:
+                raise HTTPException(401, 'Bitte anmelden.')
+            changed = change_member_role(conn, workspace_id, member_id, body.role, user['id'])
+            conn.execute('COMMIT')
+        except AdministrationError as exc:
+            conn.rollback()
+            raise HTTPException(409, str(exc)) from None
+        except BaseException:
+            conn.rollback()
+            raise
+        app.state.upload_worker.wake.set()
+        try_cleanup_finished_jobs(conn, settings.data_dir)
+        return {'ok': True, 'changed': changed, 'role': body.role}
+
     @app.delete("/api/workspaces/{workspace_id}/members/{member_id}")
     def remove_member(workspace_id: str, member_id: str, user=Depends(get_user), conn=Depends(get_conn)):
         require_owner(conn, user, workspace_id)
@@ -82,8 +112,8 @@ def register_routes(app):
     @app.get("/api/workspaces/{workspace_id}/invites")
     def list_invites(workspace_id: str, user=Depends(get_user), conn=Depends(get_conn)):
         require_owner(conn, user, workspace_id)
-        return [{"id": r["id"], "email": r["email"], "expires_at": r["expires_at"]} for r in conn.execute(
-            "SELECT id,email,expires_at FROM workspace_invites WHERE workspace_id=? AND expires_at>? "
+        return [{"id": r["id"], "email": r["email"], "expires_at": r["expires_at"], "role": r["role"]} for r in conn.execute(
+            "SELECT id,email,expires_at,role FROM workspace_invites WHERE workspace_id=? AND expires_at>? "
             "ORDER BY created_at, rowid", (workspace_id, now_iso()))]
 
     mail_limiter = LoginLimiter(limit=10, window=3600)
@@ -124,10 +154,10 @@ def register_routes(app):
                     record(conn, 'invitation.revoked', user['id'], invitation['id'], workspace_id,
                            invitation_id=invitation['id'], invitation_email=invitation['email'])
             conn.execute('DELETE FROM workspace_invites WHERE workspace_id=? AND expires_at<=?', (workspace_id, now.isoformat()))
-            conn.execute("INSERT INTO workspace_invites(id,workspace_id,email,token_hash,created_at,expires_at,created_by) "
-                         "VALUES(?,?,?,?,?,?,?)", (iid, workspace_id, email, token_hash(token), now.isoformat(),
-                                                   expires, user["id"]))
-            record(conn, 'invitation.created', user['id'], iid, workspace_id, invitation_id=iid, invitation_email=email)
+            conn.execute("INSERT INTO workspace_invites(id,workspace_id,email,token_hash,created_at,expires_at,created_by,role) "
+                         "VALUES(?,?,?,?,?,?,?,?)", (iid, workspace_id, email, token_hash(token), now.isoformat(),
+                                                   expires, user["id"], body.role))
+            record(conn, 'invitation.created', user['id'], iid, workspace_id, invitation_id=iid, invitation_email=email, new_role=body.role)
             conn.execute("COMMIT")
         except BaseException:
             tx_abort(conn)
@@ -144,7 +174,7 @@ def register_routes(app):
             except Exception:  # Never lose the committed invitation link to a delivery failure.
                 delivery = "failed"
                 error = "Die E-Mail konnte nicht versendet werden. Die Einladung ist gültig. Bitte den Link weitergeben."
-        return JSONResponse({"id": iid, "email": email, "expires_at": expires, "token": token,
+        return JSONResponse({"id": iid, "email": email, "expires_at": expires, "role": body.role, "token": token,
                              "url": link, "email_delivery": delivery, "email_error": error}, headers=NO_STORE)
 
     @app.delete("/api/workspaces/{workspace_id}/invites/{invite_id}")
@@ -175,7 +205,7 @@ def register_routes(app):
         if len(token) < 20:
             return None
         return conn.execute(
-            "SELECT i.id,i.workspace_id,i.email,i.expires_at,w.name FROM workspace_invites i "
+            "SELECT i.id,i.workspace_id,i.email,i.expires_at,i.role,w.name FROM workspace_invites i "
             "JOIN workspaces w ON w.id=i.workspace_id WHERE i.token_hash=? AND i.expires_at>?",
             (token_hash(token), now_iso())).fetchone()
 
@@ -193,7 +223,7 @@ def register_routes(app):
     def inspect_invite(body: TokenIn, request: Request, conn=Depends(get_conn)):
         inv = invite_guard(request, conn, body.token)
         return JSONResponse({"workspace_name": inv["name"], "email": inv["email"],
-                             "expires_at": inv["expires_at"]}, headers=NO_STORE)
+                             "expires_at": inv["expires_at"], "role": inv["role"]}, headers=NO_STORE)
 
     @app.post("/api/invites/accept")
     def accept_invite(body: AcceptIn, request: Request, response: Response, conn=Depends(get_conn)):
@@ -233,10 +263,10 @@ def register_routes(app):
             elif conn.execute("SELECT 1 FROM users WHERE id=?", (uid,)).fetchone() is None:
                 raise nf()
             conn.execute("INSERT INTO workspace_members(workspace_id,user_id,role,created_at) "
-                         "VALUES(?,?,?,?) ON CONFLICT(workspace_id,user_id) DO NOTHING", (inv["workspace_id"], uid, "member", now_iso()))
+                         "VALUES(?,?,?,?) ON CONFLICT(workspace_id,user_id) DO NOTHING", (inv["workspace_id"], uid, inv["role"], now_iso()))
             if pw_hash is not None:
                 token = create_session(conn, settings, uid)
-            record(conn, 'invitation.accepted', uid, uid, inv['workspace_id'], invitation_id=inv['id'], invitation_email=email)
+            record(conn, 'invitation.accepted', uid, uid, inv['workspace_id'], invitation_id=inv['id'], invitation_email=email, new_role=inv['role'])
             conn.execute("COMMIT")
         except BaseException:
             tx_abort(conn)  # der Versuch verbraucht die Einladung nicht

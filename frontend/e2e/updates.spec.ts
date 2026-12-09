@@ -16,8 +16,9 @@ test("release notice explains the mandatory backup and host update command in bo
   } }));
   await page.goto("/");
   await page.getByRole("button", { name: "Benutzermenü" }).click();
-  await page.getByRole("button", { name: "Update verfügbar", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "Updates", exact: true });
+  await page.getByRole("button", { name: /^Einstellungen/ }).click();
+  await page.getByRole("navigation", { name: "Einstellungsbereiche" }).getByRole("button", { name: "Updates", exact: true }).click();
+  const dialog = page.getByRole("region", { name: "Updates", exact: true });
   await expect(dialog).toContainText("python3 scripts/update.py --version 0.2.0");
   await expect(dialog).toContainText("Ohne erfolgreiches Backup wird das Update nicht installiert.");
   await expect(dialog).toContainText(".work/update-backups");
@@ -26,7 +27,8 @@ test("release notice explains the mandatory backup and host update command in bo
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Benutzermenü" }).click();
   await page.getByLabel("Sprache", { exact: true }).selectOption("en");
-  await page.getByRole("button", { name: "Update available", exact: true }).click();
+  await page.getByRole("button", { name: /^Settings/ }).click();
+  await page.getByRole("navigation", { name: "Settings sections" }).getByRole("button", { name: "Updates", exact: true }).click();
   await expect(dialog).toContainText("The update is not installed without a successful backup.");
 });
 
@@ -37,8 +39,9 @@ test("failed update check does not claim that the installation is current", asyn
   } }));
   await page.goto("/");
   await page.getByRole("button", { name: "Benutzermenü" }).click();
-  await page.getByRole("button", { name: "Updates", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "Updates", exact: true });
+  await page.getByRole("button", { name: /^Einstellungen/ }).click();
+  await page.getByRole("navigation", { name: "Einstellungsbereiche" }).getByRole("button", { name: "Updates", exact: true }).click();
+  const dialog = page.getByRole("region", { name: "Updates", exact: true });
   await expect(dialog.getByRole("alert")).toContainText("konnte nicht geprüft werden");
   await expect(dialog).not.toContainText("Du verwendest die aktuelle");
   await expect(dialog.locator("pre")).toHaveCount(0);
@@ -48,8 +51,9 @@ test("offline update settings remain usable without release metadata", async ({ 
   await login(page);
   await page.goto("/");
   await page.getByRole("button", { name: "Benutzermenü" }).click();
-  await page.getByRole("button", { name: "Updates", exact: true }).click();
-  await expect(page.getByRole("dialog", { name: "Updates", exact: true })).toContainText("auf diesem Server deaktiviert");
+  await page.getByRole("button", { name: /^Einstellungen/ }).click();
+  await page.getByRole("navigation", { name: "Einstellungsbereiche" }).getByRole("button", { name: "Updates", exact: true }).click();
+  await expect(page.getByRole("region", { name: "Updates", exact: true })).toContainText("auf diesem Server deaktiviert");
   await expect(page.getByRole("button", { name: "Jetzt prüfen", exact: true })).toBeDisabled();
 });
 
@@ -68,11 +72,12 @@ test("manual check refreshes a cached result and prevents repeated clicks", asyn
   });
   await page.goto("/");
   await page.getByRole("button", { name: "Benutzermenü" }).click();
-  await page.getByRole("button", { name: "Updates", exact: true }).click();
+  await page.getByRole("button", { name: /^Einstellungen/ }).click();
+  await page.getByRole("navigation", { name: "Einstellungsbereiche" }).getByRole("button", { name: "Updates", exact: true }).click();
   await page.getByRole("button", { name: "Jetzt prüfen", exact: true }).click();
   await expect(page.getByRole("button", { name: "Wird geprüft …", exact: true })).toBeDisabled();
   release();
-  const dialog = page.getByRole("dialog", { name: "Updates", exact: true });
+  const dialog = page.getByRole("region", { name: "Updates", exact: true });
   await expect(dialog).toContainText("Version 0.2.0 ist verfügbar.");
   await expect(dialog).toContainText("Erneute Prüfung in");
   await expect(page.getByRole("button", { name: "Jetzt prüfen", exact: true })).toBeDisabled();
@@ -87,9 +92,10 @@ test("failed manual request hides a stale current claim", async ({ page }) => {
   await page.route("**/api/admin/updates/check", route => route.abort());
   await page.goto("/");
   await page.getByRole("button", { name: "Benutzermenü" }).click();
-  await page.getByRole("button", { name: "Updates", exact: true }).click();
+  await page.getByRole("button", { name: /^Einstellungen/ }).click();
+  await page.getByRole("navigation", { name: "Einstellungsbereiche" }).getByRole("button", { name: "Updates", exact: true }).click();
   await page.getByRole("button", { name: "Jetzt prüfen", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "Updates", exact: true });
+  const dialog = page.getByRole("region", { name: "Updates", exact: true });
   await expect(dialog.getByRole("alert")).toBeVisible();
   await expect(dialog).not.toContainText("Du verwendest die aktuelle");
   await expect(page.getByRole("button", { name: "Jetzt prüfen", exact: true })).toBeEnabled();
@@ -105,7 +111,7 @@ test("an upgraded instance without an operator shows actionable setup help", asy
   await expect(dialog.getByRole("link", { name: "Anleitung zur Betreiber-Einrichtung" })).toHaveAttribute("href", /#account-administration$/);
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Benutzermenü" }).click();
-  await expect(page.getByRole("button", { name: "Konten verwalten", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^Einstellungen/ })).toHaveCount(0);
   await page.getByLabel("Sprache", { exact: true }).selectOption("en");
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "No operator", exact: true }).click();

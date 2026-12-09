@@ -219,9 +219,18 @@ def test_restore_schema_one_postgres_backup(app, tmp_path):
         for table in removed:
             del metadata['database']['tables'][table]
             del metadata['sha256'][f'db/tables/{table}.csv']
+        import csv, hashlib, io
+        invite_file = 'db/tables/workspace_invites.csv'
+        fields = metadata['database']['tables']['workspace_invites']['columns']
+        retained = [i for i, name in enumerate(fields) if name != 'role']
+        metadata['database']['tables']['workspace_invites']['columns'] = [fields[i] for i in retained]
+        output = io.StringIO(newline='')
+        csv.writer(output, lineterminator='\n').writerows([row[i] for i in retained] for row in csv.reader(io.StringIO(src.read(invite_file).decode())))
+        invitation_data = output.getvalue().encode()
+        metadata['sha256'][invite_file] = hashlib.sha256(invitation_data).hexdigest()
         for name in src.namelist():
             if name not in {'backup.json', *(f'db/tables/{table}.csv' for table in removed)}:
-                dst.writestr(name, src.read(name))
+                dst.writestr(name, invitation_data if name == invite_file else src.read(name))
         dst.writestr('backup.json', json.dumps(metadata))
     with isolated_database() as url:
         restore_backup(previous, tmp_path / 'restored', url)

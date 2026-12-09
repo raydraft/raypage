@@ -13,7 +13,7 @@ from ..demo import import_demo
 from ..document_lifecycle import ACTIVE_SQL, CAPTURE_PENDING_SQL, LifecycleError
 from ..ingest import IngestError, clean_filename, ingest, reindex
 from ..security import now_iso
-from .dependencies import NO_STORE, get_conn, get_ctx, nf, valid_id
+from .dependencies import NO_STORE, get_conn, get_ctx, get_write_ctx, get_owner_ctx, nf, valid_id
 from .schemas import CaptureFieldsIn, CapturePlanIn, OCRRefreshIn, PermanentIn, ScanPlanIn, TitleSuggestionIn
 
 
@@ -87,7 +87,7 @@ def register_routes(app):
     @app.post("/api/upload-jobs", status_code=202)
     def create_upload_job(file: UploadFile = File(...), request_id: str = Form(...),
                           title: str | None = Form(None), document_id: str | None = Form(None),
-                          note: str | None = Form(None), ctx=Depends(get_ctx), conn=Depends(get_conn)):
+                          note: str | None = Form(None), ctx=Depends(get_write_ctx), conn=Depends(get_conn)):
         jid = valid_id(request_id)
         did = valid_id(document_id) if document_id else None
         data = file.file.read(extraction.MAX_BYTES + 1)
@@ -101,9 +101,10 @@ def register_routes(app):
 
     @app.get("/api/upload-jobs")
     def list_upload_jobs(ctx=Depends(get_ctx), conn=Depends(get_conn)):
+        pending_review = upload_jobs.REVIEW_PENDING_SQL if ctx["role"] != "viewer" else "FALSE"
         rows = conn.execute(
             "SELECT j.* FROM upload_jobs j WHERE j.workspace_id=? AND j.user_id=? AND "
-            f"({upload_jobs.REVIEW_PENDING_SQL} OR j.status IN ('queued','running') OR j.id IN "
+            f"({pending_review} OR j.status IN ('queued','running') OR j.id IN "
             "(SELECT id FROM upload_jobs WHERE workspace_id=? AND user_id=? AND dismissed_at IS NULL "
             "ORDER BY created_at DESC,rowid DESC LIMIT 100)) "
             "ORDER BY (j.status IN ('queued','running')) DESC,j.created_at DESC,j.rowid DESC",
@@ -118,7 +119,7 @@ def register_routes(app):
             raise HTTPException(exc.status, exc.message)
         if row["status"] not in {"done", "failed"}:
             raise HTTPException(409, "Der Auftrag läuft noch und kann nur minimiert werden.")
-        if upload_jobs.shape(conn, row)["needs_review"]:
+        if ctx["role"] != "viewer" and upload_jobs.shape(conn, row)["needs_review"]:
             raise HTTPException(409, "Bitte zuerst die Dokumenterfassung abschließen oder das Dokument in den Papierkorb verschieben.")
         conn.execute("UPDATE upload_jobs SET dismissed_at=? WHERE id=?", (now_iso(), row["id"]))
         return {"ok": True}
@@ -130,7 +131,7 @@ def register_routes(app):
     @app.post("/api/documents")
     def upload_document(file: UploadFile = File(...), title: str | None = Form(None),
                         document_id: str | None = Form(None), note: str | None = Form(None),
-                        ctx=Depends(get_ctx), conn=Depends(get_conn)):
+                        ctx=Depends(get_write_ctx), conn=Depends(get_conn)):
         if document_id:
             document_id = valid_id(document_id)
         data = file.file.read(extraction.MAX_BYTES + 1)
@@ -165,15 +166,15 @@ def register_routes(app):
         return JSONResponse({"ok": True}, headers=NO_STORE)
 
     @app.post("/api/documents/{document_id}/trash")
-    def trash_document(document_id: str, ctx=Depends(get_ctx), conn=Depends(get_conn)):
+    def trash_document(document_id: str, ctx=Depends(get_write_ctx), conn=Depends(get_conn)):
         return lifecycle_call(lifecycle.trash_document, conn, ctx["workspace_id"], ctx["id"], valid_id(document_id))
 
     @app.post("/api/documents/{document_id}/restore")
-    def restore_document(document_id: str, ctx=Depends(get_ctx), conn=Depends(get_conn)):
+    def restore_document(document_id: str, ctx=Depends(get_write_ctx), conn=Depends(get_conn)):
         return lifecycle_call(lifecycle.restore_document, conn, ctx["workspace_id"], ctx["id"], valid_id(document_id))
 
     @app.delete("/api/documents/{document_id}/permanent")
-    def permanent_delete(document_id: str, body: PermanentIn | None = None, ctx=Depends(get_ctx),
+    def permanent_delete(document_id: str, body: PermanentIn | None = None, ctx=Depends(get_owner_ctx),
                          conn=Depends(get_conn)):
         valid_id(document_id)
         if ctx["role"] != "owner":
@@ -184,7 +185,7 @@ def register_routes(app):
                               document_id, body.confirm_title)
 
     @app.post("/api/versions/{version_id}/ocr", status_code=202)
-    def refresh_ocr(version_id: str, body: OCRRefreshIn, ctx=Depends(get_ctx), conn=Depends(get_conn)):
+    def refresh_ocr(version_id: str, body: OCRRefreshIn, ctx=Depends(get_write_ctx), conn=Depends(get_conn)):
         try:
             result = upload_jobs.enqueue_ocr(conn, ctx["workspace_id"], ctx["id"],
                                              valid_id(body.request_id), valid_id(version_id))
@@ -194,7 +195,7 @@ def register_routes(app):
         return JSONResponse(result, status_code=202, headers=NO_STORE)
 
     @app.post("/api/versions/{version_id}/reindex")
-    def reindex_version(version_id: str, ctx=Depends(get_ctx), conn=Depends(get_conn)):
+    def reindex_version(version_id: str, ctx=Depends(get_write_ctx), conn=Depends(get_conn)):
         owned_version(conn, ctx["workspace_id"], version_id)
         try:
             status, warning = reindex(conn, version_id)
@@ -206,7 +207,7 @@ def register_routes(app):
         return JSONResponse({"index_status": status, "warning": warning}, headers=NO_STORE)
 
     @app.post("/api/versions/{version_id}/title-suggestion")
-    def suggest_title(version_id: str, body: TitleSuggestionIn, ctx=Depends(get_ctx), conn=Depends(get_conn)):
+    def suggest_title(version_id: str, body: TitleSuggestionIn, ctx=Depends(get_write_ctx), conn=Depends(get_conn)):
         try:
             result = title_suggestions.suggest(conn, settings, ctx["workspace_id"], ctx["id"],
                                                valid_id(version_id), body.pages)
@@ -215,7 +216,7 @@ def register_routes(app):
         return JSONResponse(result, headers=NO_STORE)
 
     @app.get("/api/versions/{version_id}/scan-import")
-    def get_capture(version_id: str, ctx=Depends(get_ctx), conn=Depends(get_conn)):
+    def get_capture(version_id: str, ctx=Depends(get_write_ctx), conn=Depends(get_conn)):
         try:
             result = scan_capture.get_for_version(conn, settings, ctx["workspace_id"], ctx["id"], valid_id(version_id))
         except IngestError as e:
@@ -223,7 +224,7 @@ def register_routes(app):
         return JSONResponse(result, headers=NO_STORE)
 
     @app.post("/api/versions/{version_id}/scan-import")
-    def begin_capture(version_id: str, body: CapturePlanIn, ctx=Depends(get_ctx), conn=Depends(get_conn)):
+    def begin_capture(version_id: str, body: CapturePlanIn, ctx=Depends(get_write_ctx), conn=Depends(get_conn)):
         try:
             result = scan_capture.begin(conn, settings, ctx["workspace_id"], ctx["id"], valid_id(version_id),
                                         [g.pages for g in body.groups], body.excluded_pages)
@@ -232,7 +233,7 @@ def register_routes(app):
         return JSONResponse(result, headers=NO_STORE)
 
     @app.post("/api/scan-imports/{import_id}/items/{item_id}")
-    def save_capture(import_id: str, item_id: str, body: CaptureFieldsIn, ctx=Depends(get_ctx), conn=Depends(get_conn)):
+    def save_capture(import_id: str, item_id: str, body: CaptureFieldsIn, ctx=Depends(get_write_ctx), conn=Depends(get_conn)):
         try:
             result = scan_capture.save_item(conn, settings, ctx["workspace_id"], ctx["id"],
                                             valid_id(import_id), valid_id(item_id), body.model_dump())
@@ -241,7 +242,7 @@ def register_routes(app):
         return JSONResponse(result, headers=NO_STORE)
 
     @app.post("/api/versions/{version_id}/scan-preview")
-    def scan_preview(version_id: str, ctx=Depends(get_ctx), conn=Depends(get_conn)):
+    def scan_preview(version_id: str, ctx=Depends(get_write_ctx), conn=Depends(get_conn)):
         try:
             result = scan_import.analyze(conn, settings, ctx["workspace_id"], ctx["id"], valid_id(version_id))
         except IngestError as e:
@@ -249,7 +250,7 @@ def register_routes(app):
         return JSONResponse(result, headers=NO_STORE)
 
     @app.post("/api/versions/{version_id}/scan-commit")
-    def scan_commit(version_id: str, body: ScanPlanIn, ctx=Depends(get_ctx), conn=Depends(get_conn)):
+    def scan_commit(version_id: str, body: ScanPlanIn, ctx=Depends(get_write_ctx), conn=Depends(get_conn)):
         try:
             result = scan_import.commit(conn, settings, ctx["workspace_id"], ctx["id"], valid_id(version_id),
                                         [g.model_dump() for g in body.groups], body.excluded_pages)
@@ -303,7 +304,7 @@ def register_routes(app):
 
     # ---------- Demo ----------
     @app.post("/api/demo")
-    def demo(ctx=Depends(get_ctx), conn=Depends(get_conn)):
+    def demo(ctx=Depends(get_write_ctx), conn=Depends(get_conn)):
         try:
             count, warnings = import_demo(conn, settings, ctx["workspace_id"], ctx["id"])
         except IngestError as e:

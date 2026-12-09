@@ -22,6 +22,14 @@ function App() {
     window.history.replaceState(null, "", window.location.pathname + window.location.search);
   };
   useEffect(() => {
+    const home = () => {
+      setInviteToken(""); setResetToken("");
+      window.location.hash = "";
+    };
+    window.addEventListener("raypage-home", home);
+    return () => window.removeEventListener("raypage-home", home);
+  }, []);
+  useEffect(() => {
     const change = () => {
       const params = new URLSearchParams(window.location.hash.slice(1));
       setInviteToken(params.get("invite") || "");
@@ -40,7 +48,7 @@ function App() {
     } | null>(null),
     [error, setError] = useState("");
   const clearWorkspaceState = () => {
-    if (window.location.hash === "#audit") window.history.replaceState(null, "", window.location.pathname + window.location.search);
+    if (window.location.hash === "#audit" || window.location.hash.startsWith("#settings")) window.history.replaceState(null, "", window.location.pathname + window.location.search);
     setInitialWorkspace(undefined);
   };
   const logout = () => {
@@ -119,8 +127,8 @@ function App() {
   return state.user ? (
     <WorkspaceShell key={state.user.id} user={state.user} initialWorkspace={initialWorkspace}
       onLogout={logout}>
-      {(controls, workspace, auditOpen, onAuditChange, auditRevision) => <Workspace key={workspace.id} user={state.user!} workspaceControls={controls}
-        auditOpen={auditOpen} onAuditChange={onAuditChange} auditRevision={auditRevision}
+      {(controls, workspace, auditOpen, onAuditChange, auditRevision, settingsOpen) => <Workspace key={workspace.id} user={state.user!} workspaceControls={controls}
+        auditOpen={auditOpen} settingsOpen={settingsOpen} onAuditChange={onAuditChange} auditRevision={auditRevision}
         onLogout={logout} />}
     </WorkspaceShell>
   ) : (

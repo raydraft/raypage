@@ -26,7 +26,13 @@ class PasswordResetIn(BaseModel):
 class WorkspaceIn(BaseModel):
     name: str = Field(max_length=500)
 
+class MemberRoleIn(BaseModel):
+    role: Literal['owner', 'member', 'viewer']
+    current_password: str = Field(max_length=256)
+    confirmed: StrictBool
+
 class InviteIn(BaseModel):
+    role: Literal['member', 'viewer'] = 'member'
     email: str = Field(max_length=254)
     send_email: StrictBool = False
 

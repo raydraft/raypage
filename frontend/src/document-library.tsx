@@ -1,3 +1,4 @@
+import { canEdit } from "./roles";
 import { systemText, t } from "./i18n";
 import React, { useContext, useEffect, useState } from "react";
 
@@ -28,6 +29,7 @@ export function DocumentLibrary({
 }) {
   const { api } = useWorkspaceApi();
   const workspace = useContext(WorkspaceContext)!;
+  const writable = canEdit(workspace.role);
   const [search, setSearch] = useState("");
   const [tab, setTab] = useState<"active" | "trash">("active");
   const [trash, setTrash] = useState<Doc[]>([]);
@@ -103,12 +105,12 @@ export function DocumentLibrary({
             disabled={busy}
           />
         </div>
-        <button className="primary" disabled={busy} onClick={onUpload}>
-          <Plus size={17} /> {t("Hinzufügen")} </button>
+        {writable && <button className="primary" disabled={busy} onClick={onUpload}>
+          <Plus size={17} /> {t("Hinzufügen")} </button>}
       </div>
       {tab === "trash" && <p className="trash-help"> {t("Dokumente im Papierkorb werden nicht für Antworten verwendet. Wiederherstellen bringt alle Versionen zurück.")} {workspace.role !== "owner" && t(" Endgültig löschen kann nur der Workspace-Eigentümer.")}
       </p>}
-      {confirmation && <section className="delete-confirmation" aria-label={t("Löschen bestätigen")}>
+      {writable && confirmation && <section className="delete-confirmation" aria-label={t("Löschen bestätigen")}>
         <h3>{confirmation.action === "trash" ? t("In den Papierkorb verschieben?") : t("Unwiderruflich löschen?")}</h3>
         <p><strong>{confirmation.document.title}</strong> · {t(confirmation.document.version_count === 1 ? "{0} Version" : "{0} Versionen", { 0: confirmation.document.version_count })}</p>
         {confirmation.action === "trash" ? <p> {t("Das Dokument verschwindet für alle Mitglieder aus dem Archiv und der KI-Suche. Du kannst es im Papierkorb wiederherstellen.")} </p> : <>
@@ -154,7 +156,7 @@ export function DocumentLibrary({
               {d.purge_pending && <small className="pending-purge">{t("Die Löschung ist unvollständig. Bitte setze sie fort. Eine Wiederherstellung ist nicht mehr möglich.")}</small>}
             </span>
           </div>}
-          <div className="document-actions">
+          {writable && <div className="document-actions">
             {tab === "active" ? <>
               {(d.capture_pending || d.capture_required) && <button className="text-button" disabled={busy || !!confirmation}
                 onClick={() => onResume(d)}>{t("Erfassung fortsetzen")}</button>}
@@ -178,7 +180,7 @@ export function DocumentLibrary({
                 <Trash2 size={15} />{d.purge_pending ? t("Löschen fortsetzen") : t("Endgültig löschen")}
               </button>}
             </>}
-          </div>
+          </div>}
           </div>
         ))}
         {tab === "trash" && loading && <p className="list-empty" role="status">{t("Papierkorb wird geladen …")}</p>}

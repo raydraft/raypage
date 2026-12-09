@@ -4,14 +4,16 @@ import React, { useEffect, useRef, useState } from "react";
 import { Check, Copy, Plus, Settings2, Users, X } from "lucide-react";
 import { api, errorText, User, WorkspaceContext, WorkspaceInfo } from "./api";
 
+import { SettingsPage } from "./settings";
 import { InboxSettings } from "./inbox-settings";
-import { ReleaseLinks } from "./ui";
+import { Brand, ReleaseLinks } from "./ui";
 
-type Member = { id: string; email: string; role: string };
-type Invite = { id: string; email: string; expires_at: string };
+import { roleLabel, RoleChange, RoleMember, WorkspaceRole } from "./roles";
+type Member = RoleMember;
+type Invite = { role: WorkspaceRole; id: string; email: string; expires_at: string };
 
-function WorkspaceDialog({ workspace, onClose, onCreated, onChanged }: {
-  workspace?: WorkspaceInfo; onClose: () => void;
+function WorkspaceDialog({ userId, workspace, onClose, onCreated, onChanged }: {
+  userId: string; workspace?: WorkspaceInfo; onClose: () => void;
   onCreated: (workspace: WorkspaceInfo) => void; onChanged: () => Promise<void>;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -27,6 +29,8 @@ function WorkspaceDialog({ workspace, onClose, onCreated, onChanged }: {
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(!!workspace);
   const [error, setError] = useState("");
+  const [roleMember, setRoleMember] = useState<Member | null>(null);
+  const [inviteRole, setInviteRole] = useState<"member" | "viewer">("member");
   const [remove, setRemove] = useState<Member | null>(null);
   const base = workspace ? `/workspaces/${workspace.id}` : "";
   const refresh = async () => {
@@ -59,11 +63,15 @@ function WorkspaceDialog({ workspace, onClose, onCreated, onChanged }: {
       <p className="workspace-help">{t("Mitglieder teilen Dokumente und Versionen. Deine Chats bleiben privat.")}</p>
       {loading ? <p role="status">{t("Mitglieder werden geladen …")}</p> : <ul className="member-list">
         {members.map(m => <li key={m.id}>
-          <div><strong>{m.email}</strong><small>{m.role === "owner" ? t("Eigentümer") : t("Mitglied")}</small></div>
+          <div><strong>{m.email}</strong><small>{roleLabel(m.role)}</small></div>
+          {workspace.role === "owner" && m.id !== userId && <button className="text-button" disabled={busy || !!roleMember || !!remove}
+            aria-label={t("Rolle für {0} ändern", { 0: m.email })} onClick={() => setRoleMember(m)}>{t("Rolle ändern")}</button>}
           {workspace.role === "owner" && m.role !== "owner" &&
-            <button type="button" className="text-button" disabled={busy} onClick={() => setRemove(m)} aria-label={t("{0} entfernen", { 0: m.email })}>{t("Entfernen")}</button>}
+            <button type="button" className="text-button" disabled={busy || !!roleMember} onClick={() => setRemove(m)} aria-label={t("{0} entfernen", { 0: m.email })}>{t("Entfernen")}</button>}
         </li>)}
       </ul>}
+      {workspace.role === "owner" && roleMember && <RoleChange key={roleMember.id} workspaceId={workspace.id} member={roleMember} onClose={() => setRoleMember(null)}
+        onChanged={async () => { await refresh(); await onChanged(); }} />}
       {remove && <div className="member-confirm">
         <p>{t("{0} verliert den Zugriff auf diesen Workspace. Die hochgeladenen Dokumente bleiben erhalten.", { 0: remove.email })}</p>
         <button className="secondary" disabled={busy} onClick={() => setRemove(null)}>{t("Abbrechen")}</button>
@@ -75,13 +83,14 @@ function WorkspaceDialog({ workspace, onClose, onCreated, onChanged }: {
       {workspace.role === "owner" && <>
         <form className="workspace-form" onSubmit={e => { e.preventDefault(); run(async () => {
           setLink(""); setCopied(false); setDelivery("");
-          const invite = await api<Invite & { token: string; url?: string; email_delivery: string; email_error?: string }>(base + "/invites", { method: "POST", body: JSON.stringify({ email, send_email: sendEmail && emailAvailable }) });
+          const invite = await api<Invite & { token: string; url?: string; email_delivery: string; email_error?: string }>(base + "/invites", { method: "POST", body: JSON.stringify({ email, role: inviteRole, send_email: sendEmail && emailAvailable }) });
           setLink(invite.url || `${window.location.origin}/#invite=${encodeURIComponent(invite.token)}`);
           setDelivery(invite.email_delivery === "sent" ? "Der Mailserver hat die Einladung angenommen." : invite.email_error || "");
           setEmail(""); await refresh();
         }); }}>
           <label>{t("E-Mail des neuen Mitglieds")}<input type="email" autoComplete="off" required maxLength={254}
             value={email} onChange={e => setEmail(e.target.value)} disabled={busy} placeholder={t("name@firma.de")} /></label>
+          <label>{t("Rolle für die Einladung")}<select disabled={busy} value={inviteRole} onChange={e => setInviteRole(e.target.value as "member" | "viewer")}><option value="member">{t("Bearbeiter")}</option><option value="viewer">{t("Leser")}</option></select></label>
           {emailAvailable && <label className="mail-choice"><input type="checkbox" checked={sendEmail}
             onChange={e => setSendEmail(e.target.checked)} disabled={busy} />{t("Einladung per E-Mail senden")}</label>}
           <button className="secondary" disabled={busy}><Plus size={16} />{sendEmail && emailAvailable ? t("Einladung senden") : t("Einladungslink erstellen")}</button>
@@ -97,7 +106,7 @@ function WorkspaceDialog({ workspace, onClose, onCreated, onChanged }: {
         </div>}
         {invites.length > 0 && <div className="pending-invites"><h4>{t("Offene Einladungen")}</h4>
           <ul className="member-list">{invites.map(i => <li key={i.id}>
-            <div><strong>{i.email}</strong><small>{t("Gültig bis")} {new Date(i.expires_at).toLocaleDateString(locale())}</small></div>
+            <div><strong>{i.email}</strong><small>{roleLabel(i.role)} · {t("Gültig bis")} {new Date(i.expires_at).toLocaleDateString(locale())}</small></div>
             <button className="text-button" disabled={busy} aria-label={t("Einladung für {0} widerrufen", { 0: i.email })} onClick={() => run(async () => {
               await api(`${base}/invites/${i.id}`, { method: "DELETE" }); setLink(""); await refresh();
             })}>{t("Widerrufen")}</button>
@@ -123,19 +132,20 @@ function WorkspaceDialog({ workspace, onClose, onCreated, onChanged }: {
 
 export function WorkspaceShell({ user, initialWorkspace, onLogout, children }: {
   user: User; initialWorkspace?: string; onLogout: () => void;
-  children: (controls: React.ReactNode, workspace: WorkspaceInfo, auditOpen: boolean, onAuditChange: (open: boolean) => void, auditRevision: number) => React.ReactNode;
+  children: (controls: React.ReactNode, workspace: WorkspaceInfo, auditOpen: boolean, onAuditChange: (open: boolean) => void, auditRevision: number, settingsOpen: boolean) => React.ReactNode;
 }) {
   const [auditRevision, setAuditRevision] = useState(0);
   const picker = useRef<HTMLSelectElement>(null);
   const restorePickerFocus = useRef(false);
   const [auditOpen, setAuditOpen] = useState(() => window.location.hash === "#audit");
+  const [settingsOpen, setSettingsOpen] = useState(() => window.location.hash.startsWith("#settings"));
   useEffect(() => {
-    const changed = () => setAuditOpen(window.location.hash === "#audit");
+    const changed = () => { setAuditOpen(window.location.hash === "#audit"); setSettingsOpen(window.location.hash.startsWith("#settings")); };
     window.addEventListener("hashchange", changed);
     return () => window.removeEventListener("hashchange", changed);
   }, []);
   const navigateAudit = (open: boolean) => {
-    setAuditOpen(open);
+    setAuditOpen(open); setSettingsOpen(false);
     if (window.location.hash !== (open ? "#audit" : "")) window.location.hash = open ? "audit" : "";
   };
   const [workspaces, setWorkspaces] = useState<WorkspaceInfo[]>([]);
@@ -146,12 +156,22 @@ export function WorkspaceShell({ user, initialWorkspace, onLogout, children }: {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [manage, setManage] = useState(false);
+  const refreshGeneration = useRef(0);
   const refresh = async () => {
+    const generation = ++refreshGeneration.current;
     const list = await api<WorkspaceInfo[]>("/workspaces");
+    if (generation !== refreshGeneration.current) return;
     setWorkspaces(list);
     setSelected(id => list.some(w => w.id === id) ? id : list[0]?.id || "");
   };
   useEffect(() => { refresh().catch(e => setError(errorText(e))).finally(() => setLoading(false)); }, []);
+  useEffect(() => {
+    const focused = () => { if (!document.hidden) void refresh().catch(() => { /* Keep the last known list during temporary network failures. */ }); };
+    window.addEventListener("focus", focused);
+    document.addEventListener("visibilitychange", focused);
+    const timer = window.setInterval(focused, 15000);
+    return () => { window.removeEventListener("focus", focused); document.removeEventListener("visibilitychange", focused); window.clearInterval(timer); };
+  }, []);
   useEffect(() => { try { localStorage.setItem(`workspace:${user.id}`, selected); } catch { /* optional preference */ } }, [selected, user.id]);
   useEffect(() => {
     if (restorePickerFocus.current) { picker.current?.focus(); restorePickerFocus.current = false; }
@@ -167,10 +187,12 @@ export function WorkspaceShell({ user, initialWorkspace, onLogout, children }: {
     </label>
     <button className="icon-button" title={t("Workspaces verwalten")} aria-label={t("Workspaces verwalten")} onClick={() => setManage(true)}><Settings2 size={18} /></button>
   </div>;
-  return <>
+  return <div className={settingsOpen ? "settings-shell" : undefined}>
     {workspace ? <WorkspaceContext.Provider value={workspace} key={workspace.id}>
-      {children(controls, workspace, auditOpen, navigateAudit, auditRevision)}
-    </WorkspaceContext.Provider> : <div className="boot">
+      {children(controls, workspace, auditOpen, navigateAudit, auditRevision, settingsOpen)}
+    </WorkspaceContext.Provider> : settingsOpen && !loading && !error ? <div className="app-shell">
+      <header className="app-header"><Brand /><nav><AccountMenu user={user} onLogout={onLogout} /></nav></header>
+    </div> : <div className="boot">
       <h1>Raypage</h1>
       {loading ? <p role="status">{t("Workspaces werden geladen …")}</p> : <>
         <p>{systemText(error) || t("Du bist noch in keinem Workspace.")}</p>
@@ -180,18 +202,20 @@ export function WorkspaceShell({ user, initialWorkspace, onLogout, children }: {
       </>}
       <footer><ReleaseLinks /></footer>
     </div>}
-    {manage && <WorkspaceDialog key={`manage:${workspace?.id || "new"}`} workspace={workspace}
+    {settingsOpen && !loading && !error && <SettingsPage userId={user.id} workspaces={workspaces} onChanged={refresh} onClose={() => navigateAudit(false)} />}
+    {settingsOpen && !loading && !error && <footer className="app-footer"><span>Raypage</span><ReleaseLinks /></footer>}
+    {manage && <WorkspaceDialog userId={user.id} key={`manage:${workspace?.id || "new"}`} workspace={workspace}
       onClose={() => { setManage(false); setAuditRevision(value => value + 1); }} onChanged={refresh} onCreated={created => {
         setWorkspaces(old => [...old, created]); setSelected(created.id); setManage(false);
       }} />}
-  </>;
+  </div>;
 }
 
 export function Invitation({ token, user, onAccepted, onCancel, onLogout, login }: {
   token: string; user: User | null; onAccepted: (user: User, workspaceId: string) => void;
   onCancel: () => void; onLogout: () => Promise<void>; login: React.ReactNode;
 }) {
-  const [invite, setInvite] = useState<{ workspace_name: string; email: string; expires_at: string } | null>(null);
+  const [invite, setInvite] = useState<{ workspace_name: string; email: string; expires_at: string; role: WorkspaceRole } | null>(null);
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -210,7 +234,7 @@ export function Invitation({ token, user, onAccepted, onCancel, onLogout, login 
     <Users size={28} /><h1>{t("Einladung zum Workspace")}</h1>
     {invite ? <>
       <h2>{invite.workspace_name}</h2><p>{t("Für")} {invite.email}</p>
-      <p className="workspace-help">{t("Du erhältst Zugriff auf die Dokumente und kannst neue Versionen hinzufügen. Deine persönlichen Workspaces bleiben getrennt.")}</p>
+      <p className="workspace-help">{roleLabel(invite.role)} · {invite.role === "viewer" ? t("Du kannst Dokumente ansehen und chatten. Deine persönlichen Workspaces bleiben getrennt.") : t("Du erhältst Zugriff auf die Dokumente und kannst neue Versionen hinzufügen. Deine persönlichen Workspaces bleiben getrennt.")}</p>
       {wrongAccount ? <>
         <p role="alert">{t("Du bist als {0} angemeldet. Melde dich mit der eingeladenen Adresse an.", { 0: user.email })}</p>
         <button className="secondary" disabled={busy} onClick={() => setConfirmLogout(true)}>{t("Konto wechseln")}</button>

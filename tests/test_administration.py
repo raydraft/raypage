@@ -206,7 +206,7 @@ def test_host_grant_revokes_sessions_and_protects_last_operator(app, client, sec
     assert second_client.get('/api/admin/accounts').status_code == 200
 
 
-@pytest.mark.parametrize('version', [2, 3, 4, 5, 6])
+@pytest.mark.parametrize('version', [2, 3, 4, 5, 6, 7])
 def test_backup_restore_administration_and_old_schema(app, tmp_path, version):
     from scripts.backup import create_backup, restore_backup
     from scripts.manage_accounts import manage
@@ -217,14 +217,14 @@ def test_backup_restore_administration_and_old_schema(app, tmp_path, version):
     assert manage(settings.data_dir, settings.database_url, 'list')[0]['is_operator']
     source = tmp_path / 'current.zip'
     create_backup(settings.data_dir, source, settings.database_url)
-    if version < 6:
+    if version < 7:
         previous = tmp_path / 'previous.zip'
         with zipfile.ZipFile(source) as src, zipfile.ZipFile(previous, 'w') as dst:
             metadata = json.loads(src.read('backup.json'))
             metadata['database']['schema_version'] = version
             removed = set()
             replacement = {}
-            for table in ('mfa_recovery_codes', 'user_mfa'):
+            for table in (('mfa_recovery_codes', 'user_mfa') if version < 6 else ()):
                 removed.add(f'db/tables/{table}.csv')
                 del metadata['database']['tables'][table]
                 del metadata['sha256'][f'db/tables/{table}.csv']
@@ -233,15 +233,19 @@ def test_backup_restore_administration_and_old_schema(app, tmp_path, version):
                     removed.add(f'db/tables/{table}.csv')
                     del metadata['database']['tables'][table]
                     del metadata['sha256'][f'db/tables/{table}.csv']
-            elif version < 5:
-                import csv, hashlib, io
-                name = 'db/tables/admin_events.csv'
-                fields = metadata['database']['tables']['admin_events']['columns']
-                excluded = {'document_id', 'version_id', 'version_number', 'changed_fields', 'origin'}
-                if version == 3:
+            import csv, hashlib, io
+            for table in ('admin_events', 'workspace_invites'):
+                if table not in metadata['database']['tables']:
+                    continue
+                name = f'db/tables/{table}.csv'
+                fields = metadata['database']['tables'][table]['columns']
+                excluded = {'previous_role', 'new_role'} if table == 'admin_events' else {'role'}
+                if table == 'admin_events' and version < 5:
+                    excluded.update(('document_id', 'version_id', 'version_number', 'changed_fields', 'origin'))
+                if table == 'admin_events' and version == 3:
                     excluded.update(('invitation_id', 'invitation_email'))
                 retained = [i for i, field in enumerate(fields) if field not in excluded]
-                metadata['database']['tables']['admin_events']['columns'] = [fields[i] for i in retained]
+                metadata['database']['tables'][table]['columns'] = [fields[i] for i in retained]
                 output = io.StringIO(newline='')
                 csv.writer(output, lineterminator='\n').writerows([row[i] for i in retained] for row in csv.reader(io.StringIO(src.read(name).decode())))
                 replacement[name] = output.getvalue().encode()

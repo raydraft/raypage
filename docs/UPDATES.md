@@ -1,6 +1,6 @@
 # Updates with a mandatory backup
 
-Operators see **Updates** in their account menu. When a newer stable release has finished publication, the menu shows **Update available**, release notes and the host command. The web app cannot replace containers. It checks public GitHub release metadata when an operator signs in, caching successful checks for six hours and errors for fifteen minutes. Offline/network failures are displayed as unknown, never as “up to date”. Set `RAYPAGE_UPDATE_CHECKS=false` in the deployment environment to disable these checks. Requests contain no account, document, host name or installed-version data; GitHub sees the requesting server's IP address.
+Operators open **Settings → Updates** through their account menu. When a newer stable release has finished publication, the Settings menu entry shows **Update available**; the Updates page provides release notes and the host command. The web app cannot replace containers. It checks public GitHub release metadata when an operator signs in, caching successful checks for six hours and errors for fifteen minutes. Offline/network failures are displayed as unknown, never as “up to date”. Set `RAYPAGE_UPDATE_CHECKS=false` in the deployment environment to disable these checks. Requests contain no account, document, host name or installed-version data; GitHub sees the requesting server's IP address.
 
 ## Install a selected version
 

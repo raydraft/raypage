@@ -2422,3 +2422,50 @@ input:focus, textarea:focus, select:focus {
 }
 
 .audit-status { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: .85rem; }
+
+.settings-page { flex: 1; min-height: 0; overflow: auto; padding: 32px clamp(20px, 4vw, 64px); }
+.settings-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 20px; margin: 0 auto 32px; max-width: 1440px; }
+.settings-heading h1 { margin: 0; font-size: 1.65rem; letter-spacing: -.5px; }
+.settings-heading p { margin: 8px 0 0; color: var(--muted); }
+.settings-layout { display: grid; grid-template-columns: 220px minmax(0, 1fr); align-items: start; gap: 32px; max-width: 1440px; margin: auto; }
+.settings-nav { display: grid; gap: 6px; }
+.settings-nav button { display: flex; justify-content: flex-start; align-items: center; gap: 10px; text-align: left; padding: 12px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); }
+.settings-nav button[aria-current="page"] { background: #eaf0ff; color: #2455da; font-weight: 600; }
+.settings-content { min-width: 0; }
+.settings-panel { padding: 24px; border: 1px solid var(--line); border-radius: 10px; background: white; }
+.settings-panel h2 { margin: 0 0 16px; font-size: 1.2rem; }
+.settings-panel > p { line-height: 1.6; margin: 12px 0 20px; }
+.settings-panel .admin-events { max-height: none; overflow: visible; }
+.settings-panel .account-security-form label { margin: 0; }
+.account-logout small { display: block; color: #2455da; }
+@media (max-width: 760px) {
+  .settings-page { padding: 20px 16px; }
+  .settings-heading { flex-wrap: wrap; margin-bottom: 20px; }
+  .settings-layout { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .settings-nav { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .settings-nav button { padding: 10px 12px; font-size: .875rem; }
+  .settings-panel { padding: 16px; }
+}
+
+.settings-shell { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; height: 100dvh; overflow: hidden; }
+.settings-shell > .app-shell { display: contents; }
+.settings-shell .app-header { grid-row: 1; }
+.settings-shell .app-footer { grid-row: 3; }
+.settings-shell > .settings-page { grid-row: 2; }
+.settings-shell > .boot { grid-row: 1 / -1; }
+.settings-panel .workspace-section { margin: 0; padding: 0; border-top: 0; }
+.settings-panel .admin-events li { border-bottom-color: var(--line); grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr) minmax(0, 1fr); gap: 20px; }
+@media (max-width: 760px) { .settings-panel .admin-events li { grid-template-columns: minmax(0, 1fr); gap: 8px; } }
+
+.brand { color: inherit; text-decoration: none; border-radius: 6px; }
+.brand:hover { text-decoration: none; }
+.brand:focus-visible { outline: 2px solid #2455da; outline-offset: 5px; }
+
+.account-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.role-table-wrap { overflow-x: auto; margin: 20px 0 28px; }
+.role-table { width: 100%; border-collapse: collapse; font-size: .875rem; }
+.role-table th, .role-table td { padding: 10px 12px; border-bottom: 1px solid var(--line); text-align: center; }
+.role-table th:first-child { text-align: left; font-weight: 500; }
+.role-workspace-picker { display: grid; gap: 6px; max-width: 420px; margin-bottom: 16px; }
+.role-workspace-picker select, .account-security-form select, .workspace-form select { min-height: 40px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 6px; background: white; font: inherit; color: inherit; }
+@media (max-width: 760px) { .account-actions { justify-content: flex-start; } .settings-panel .member-list li { flex-wrap: wrap; } }

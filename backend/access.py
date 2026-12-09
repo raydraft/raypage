@@ -1,6 +1,7 @@
 """Revalidate account/session/workspace grants at writes and response publication."""
 from contextlib import closing
 from dataclasses import dataclass
+from .permissions import permits
 
 
 class AccessRevoked(Exception):
@@ -34,6 +35,7 @@ class RequestGrant:
     membership_id: int | None = None
     owner_required: bool = False
     operator_required: bool = False
+    permission_required: str | None = None
 
     def check(self, conn):
         from .security import now_iso
@@ -49,6 +51,8 @@ class RequestGrant:
                 raise AccessRevoked(404, 'Nicht gefunden.')
             if self.owner_required and row['role'] != 'owner':
                 raise AccessRevoked(403, 'Nur der Besitzer des Workspaces darf das.')
+            if self.permission_required and not permits(row['role'], self.permission_required):
+                raise AccessRevoked(403, 'Deine Workspace-Rolle erlaubt diese Aktion nicht.')
 
     def scope_workspace(self, conn, workspace_id, owner=False):
         self.check(conn)

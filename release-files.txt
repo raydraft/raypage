@@ -73,6 +73,8 @@ frontend/e2e/archive.spec.ts
 frontend/e2e/chats.spec.ts
 frontend/e2e/jobs.spec.ts
 frontend/e2e/scan.spec.ts
+frontend/e2e/settings.spec.ts
+frontend/e2e/rbac.spec.ts
 frontend/e2e/showcase.spec.ts
 frontend/e2e/titles.spec.ts
 frontend/e2e/trash.spec.ts
@@ -90,6 +92,8 @@ frontend/src/document-viewer.tsx
 frontend/src/main.tsx
 frontend/src/models.ts
 frontend/src/scan-review.tsx
+frontend/src/settings.tsx
+frontend/src/roles.tsx
 frontend/src/styles.css
 frontend/src/ui.tsx
 frontend/src/upload-dialog.tsx
@@ -179,10 +183,12 @@ frontend/e2e/account-security.spec.ts
 
 backend/access.py
 backend/administration.py
+backend/permissions.py
 backend/api/admin.py
 scripts/manage_accounts.py
 frontend/src/administration.tsx
 tests/test_administration.py
+tests/test_rbac.py
 frontend/e2e/administration.spec.ts
 deploy/org.raypage.backup.plist
 deploy/raypage-backup.service

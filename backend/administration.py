@@ -12,13 +12,13 @@ class AdministrationError(ValueError):
 
 def record(conn, action, actor_id=None, target_id=None, workspace_id=None, actor_kind='account',
            invitation_id=None, invitation_email=None, document_id=None, version_id=None,
-           version_number=None, changed_fields=(), origin=None):
+           version_number=None, changed_fields=(), origin=None, previous_role=None, new_role=None):
     if not conn.in_transaction:
         raise RuntimeError('Administrative events must share the action transaction')
     conn.execute('INSERT INTO admin_events(id,created_at,actor_id,actor_kind,action,target_id,workspace_id,invitation_id,invitation_email,'
-                 'document_id,version_id,version_number,changed_fields,origin) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+                 'document_id,version_id,version_number,changed_fields,origin,previous_role,new_role) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
                  (new_id(), now_iso(), actor_id, actor_kind, action, target_id, workspace_id, invitation_id, invitation_email,
-                  document_id, version_id, version_number, json.dumps(list(changed_fields)), origin))
+                  document_id, version_id, version_number, json.dumps(list(changed_fields)), origin, previous_role, new_role))
 
 
 def record_document(conn, action, workspace_id, actor_id, document_id, *, version_id=None,
@@ -76,7 +76,7 @@ def change_account(conn, target_id, disabled, actor_id=None):
     return True
 
 
-def set_operator(conn, target_id, enabled):
+def set_operator(conn, target_id, enabled, actor_id=None):
     if not conn.in_transaction:
         raise RuntimeError('Operator changes require a transaction')
     if (not conn.execute('SELECT 1 FROM users WHERE id=?', (target_id,)).fetchone()
@@ -93,5 +93,46 @@ def set_operator(conn, target_id, enabled):
     # Privilege changes require a fresh login; old sessions never gain operator rights.
     conn.execute('DELETE FROM sessions WHERE user_id=?', (target_id,))
     conn.execute('DELETE FROM password_resets WHERE user_id=?', (target_id,))
-    record(conn, 'operator.granted' if enabled else 'operator.revoked', target_id=target_id, actor_kind='host')
+    record(conn, 'operator.granted' if enabled else 'operator.revoked', actor_id=actor_id, target_id=target_id,
+           actor_kind='account' if actor_id else 'host')
+    return True
+
+
+def change_member_role(conn, workspace_id, target_id, role, actor_id):
+    from .permissions import ROLE_PERMISSIONS, permits
+    if not conn.in_transaction:
+        raise RuntimeError('Role changes require a transaction')
+    actor = conn.execute('SELECT role FROM workspace_members WHERE workspace_id=? AND user_id=?', (workspace_id, actor_id)).fetchone()
+    if not active_account(conn, actor_id) or actor is None or actor['role'] != 'owner':
+        raise AdministrationError('Nur der Besitzer des Workspaces darf das.')
+    if role not in ROLE_PERMISSIONS:
+        raise AdministrationError('Ungültige Workspace-Rolle.')
+    row = conn.execute('SELECT role FROM workspace_members WHERE workspace_id=? AND user_id=?', (workspace_id, target_id)).fetchone()
+    if row is None:
+        raise AdministrationError('Das Mitglied fehlt oder ist gesperrt.')
+    target_active = active_account(conn, target_id)
+    rank = {'viewer': 0, 'member': 1, 'owner': 2}
+    if not target_active and rank[role] > rank[row['role']]:
+        raise AdministrationError('Das Mitglied fehlt oder ist gesperrt.')
+    if row['role'] == role:
+        return False
+    if target_id == actor_id:
+        raise AdministrationError('Du kannst deine eigene Workspace-Rolle nicht ändern.')
+    if target_active and row['role'] == 'owner' and role != 'owner' and conn.execute(
+            "SELECT COUNT(*) FROM workspace_members m WHERE m.workspace_id=? AND m.role='owner' "
+            'AND NOT EXISTS (SELECT 1 FROM account_controls a WHERE a.user_id=m.user_id AND a.disabled_at IS NOT NULL)',
+            (workspace_id,)).fetchone()[0] <= 1:
+        raise AdministrationError('Der letzte aktive Eigentümer muss erhalten bleiben.')
+    conn.execute('UPDATE workspace_members SET role=? WHERE workspace_id=? AND user_id=?', (role, workspace_id, target_id))
+    if not permits(role, 'documents.write'):
+        cancel_jobs(conn, target_id, workspace_id)
+    if row['role'] == 'owner':
+        conn.execute('UPDATE inbox_bindings SET enabled=0,notice=? WHERE workspace_id=? AND user_id=?',
+                     ('Der Eingangsordner wurde wegen eines Rechteentzugs pausiert.', workspace_id, target_id))
+        invitations = conn.execute('DELETE FROM workspace_invites WHERE workspace_id=? AND created_by=? RETURNING id,email',
+                                   (workspace_id, target_id)).fetchall()
+        for invitation in invitations:
+            record(conn, 'invitation.revoked', actor_id, invitation['id'], workspace_id,
+                   invitation_id=invitation['id'], invitation_email=invitation['email'])
+    record(conn, 'member.role_changed', actor_id, target_id, workspace_id, previous_role=row['role'], new_role=role)
     return True

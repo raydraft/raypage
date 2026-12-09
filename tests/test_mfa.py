@@ -211,7 +211,8 @@ def test_schema_five_upgrade_preserves_existing_events(app, client, clock):
         conn.execute('UPDATE raypage_schema SET version=5')
         initialize(conn)
         initialize(conn)
-        assert conn.execute('SELECT version FROM raypage_schema').fetchone()[0] == 6
+        from backend.storage.schema import SCHEMA_VERSION
+        assert conn.execute('SELECT version FROM raypage_schema').fetchone()[0] == SCHEMA_VERSION
         assert [dict(row) for row in conn.execute('SELECT * FROM admin_events')] == before
     assert client.get('/api/auth/mfa').json()['enabled'] is False
     enroll(client, clock)
@@ -231,7 +232,8 @@ def test_mfa_backup_restores_key_and_single_use_credentials(app, tmp_path, clock
     backup = tmp_path / 'mfa.zip'
     create_backup(settings.data_dir, backup, settings.database_url)
     from scripts.scheduled_backup import verify_backup
-    assert verify_backup(backup) == 6
+    from backend.storage.schema import SCHEMA_VERSION
+    assert verify_backup(backup) == SCHEMA_VERSION
     with isolated_database() as url:
         root = tmp_path / 'restored'
         restore_backup(backup, root, url)
