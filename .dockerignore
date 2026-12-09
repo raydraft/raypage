@@ -97,6 +97,7 @@ frontend/src/locales/**
 !backend/main.py
 !backend/mfa.py
 !backend/ocr_refresh.py
+!backend/permissions.py
 !backend/rag.py
 !backend/scan_capture.py
 !backend/scan_import.py
@@ -232,6 +233,7 @@ frontend/src/locales/**
 !tests/test_ocr_refresh.py
 !tests/test_postgres_recovery.py
 !tests/test_rag.py
+!tests/test_rbac.py
 !tests/test_release.py
 !tests/test_release_updates.py
 !tests/test_review_regressions.py

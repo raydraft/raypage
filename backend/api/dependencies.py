@@ -82,6 +82,16 @@ def require_member(conn, user, workspace_id: str) -> str:
         raise nf()
     return role
 
+def get_write_ctx(ctx=Depends(get_ctx), conn=Depends(get_conn)):
+    conn.request_grant.permission_required = 'documents.write'
+    conn.check_access()
+    return ctx
+
+def get_owner_ctx(ctx=Depends(get_ctx), conn=Depends(get_conn)):
+    conn.request_grant.owner_required = True
+    conn.check_access()
+    return ctx
+
 def require_owner(conn, user, workspace_id: str) -> None:
     if require_member(conn, user, workspace_id) != "owner":
         raise HTTPException(403, "Nur der Besitzer des Workspaces darf das.")

@@ -7,15 +7,21 @@ from fastapi import Depends, HTTPException, Query
 from pydantic import BaseModel, Field, StrictBool
 
 from ..access import operator
-from ..administration import AdministrationError, change_account
+from ..administration import AdministrationError, change_account, set_operator
 from ..security import verify_password
-from ..storage.schema import DOCUMENT_ACTIONS, ADMIN_ACTIONS
+from ..storage.schema import DOCUMENT_ACTIONS, ADMIN_ACTIONS, ROLE_ACTIONS
 from ..upload_jobs import try_cleanup_finished_jobs
 from .dependencies import get_conn, get_user, require_owner, valid_id
 
 
 class AccountStateIn(BaseModel):
     disabled: StrictBool
+    confirmed: StrictBool
+    current_password: str = Field(max_length=256)
+
+
+class OperatorStateIn(BaseModel):
+    is_operator: StrictBool
     confirmed: StrictBool
     current_password: str = Field(max_length=256)
 
@@ -49,7 +55,7 @@ def events(conn, before, workspace_id=None, action=None, since=None, until=None)
         where.append('e.rowid<?')
         args.append(boundary['rowid'])
     if action:
-        if action not in DOCUMENT_ACTIONS + ADMIN_ACTIONS:
+        if action not in DOCUMENT_ACTIONS + ADMIN_ACTIONS + ROLE_ACTIONS:
             raise HTTPException(422, 'Ungültige Protokollaktion.')
         where.append('e.action=?')
         args.append(action)
@@ -129,6 +135,35 @@ def register_routes(app):
         app.state.upload_worker.wake.set()
         if changed and body.disabled:
             try_cleanup_finished_jobs(conn, app.state.settings.data_dir)
+        return {'ok': True, 'changed': changed, 'account': account}
+
+    @app.post('/api/admin/accounts/{user_id}/operator')
+    def operator_state(user_id: str, body: OperatorStateIn, user=Depends(require_operator), conn=Depends(get_conn)):
+        valid_id(user_id)
+        if user_id == user['id']:
+            raise HTTPException(409, 'Du kannst deine eigenen Betreiberrechte nicht ändern.')
+        if not body.confirmed:
+            raise HTTPException(422, 'Bitte bestätige die Rollenänderung.')
+        if not credentials.consume(conn.request_grant.session_hash):
+            raise HTTPException(429, 'Zu viele Versuche. Bitte später erneut versuchen.')
+        password_hash = conn.execute('SELECT password_hash FROM users WHERE id=?', (user['id'],)).fetchone()[0]
+        if not verify_password(password_hash, body.current_password):
+            raise HTTPException(403, 'Das aktuelle Passwort ist falsch.')
+        credentials.reset(conn.request_grant.session_hash)
+        conn.begin_write()
+        try:
+            if conn.execute('SELECT password_hash FROM users WHERE id=?', (user['id'],)).fetchone()[0] != password_hash:
+                raise HTTPException(401, 'Bitte anmelden.')
+            changed = set_operator(conn, user_id, body.is_operator, actor_id=user['id'])
+            account = dict(conn.execute('SELECT u.id,u.email,a.disabled_at,COALESCE(a.is_operator,FALSE) AS is_operator FROM users u '
+                                        'LEFT JOIN account_controls a ON a.user_id=u.id WHERE u.id=?', (user_id,)).fetchone())
+            conn.execute('COMMIT')
+        except AdministrationError as exc:
+            conn.rollback()
+            raise HTTPException(409, str(exc)) from None
+        except BaseException:
+            conn.rollback()
+            raise
         return {'ok': True, 'changed': changed, 'account': account}
 
     @app.get('/api/admin/events')

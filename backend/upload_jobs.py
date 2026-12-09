@@ -14,6 +14,7 @@ from .ingest import IngestError, _is_member, _write, clean_filename, ingest, rei
 from .document_lifecycle import capture_pending
 from .security import now_iso
 from .access import AccessRevoked, membership
+from .permissions import permits
 
 log = logging.getLogger("raypage")
 
@@ -292,7 +293,7 @@ class Worker:
             current = membership(conn, workspace, user)
             job = conn.execute('SELECT status FROM upload_jobs WHERE id=?', (jid,)).fetchone()
             if (initial_member is None or current is None or current['rowid'] != initial_member['rowid']
-                    or job is None or job['status'] == 'failed'):
+                    or not permits(current['role'], 'documents.write') or job is None or job['status'] == 'failed'):
                 raise AccessRevoked(404, 'Der Auftrag wurde wegen eines Rechteentzugs beendet.')
 
         conn.access_guard = job_access

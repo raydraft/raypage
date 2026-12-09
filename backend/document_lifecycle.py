@@ -13,6 +13,7 @@ from pathlib import Path
 
 from .security import now_iso
 from .access import membership
+from .permissions import permits
 from .administration import record_document
 
 log = logging.getLogger("raypage")
@@ -71,8 +72,11 @@ def _doc(conn, workspace_id: str, document_id: str):
 # ---------- trash / restore ----------
 def trash_document(conn, workspace_id: str, user_id: str, document_id: str) -> None:
     def run():
-        if _role(conn, workspace_id, user_id) is None:
+        role = _role(conn, workspace_id, user_id)
+        if role is None:
             raise LifecycleError(404, "Nicht gefunden.")
+        if not permits(role, 'documents.write'):
+            raise LifecycleError(403, 'Deine Workspace-Rolle erlaubt diese Aktion nicht.')
         doc = _doc(conn, workspace_id, document_id)
         if doc["purge_pending"]:
             raise LifecycleError(409, "Das Dokument wird gerade endgültig gelöscht.")
@@ -85,8 +89,11 @@ def trash_document(conn, workspace_id: str, user_id: str, document_id: str) -> N
 
 def restore_document(conn, workspace_id: str, user_id: str, document_id: str) -> None:
     def run():
-        if _role(conn, workspace_id, user_id) is None:
+        role = _role(conn, workspace_id, user_id)
+        if role is None:
             raise LifecycleError(404, "Nicht gefunden.")
+        if not permits(role, 'documents.write'):
+            raise LifecycleError(403, 'Deine Workspace-Rolle erlaubt diese Aktion nicht.')
         doc = _doc(conn, workspace_id, document_id)
         if doc["purge_pending"]:
             raise LifecycleError(409, "Das Dokument wird gerade endgültig gelöscht und kann nicht wiederhergestellt werden.")

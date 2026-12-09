@@ -12,6 +12,7 @@ from .storage.transactions import COMMIT_FAILURES, commit_files
 from .storage.postgres import validate_text
 from .storage.lease import LeaseLost
 from .access import AccessRevoked, membership
+from .permissions import permits
 from .administration import record_document
 
 from . import extraction
@@ -91,7 +92,8 @@ def reindex(conn, version_id: str) -> tuple[str, str | None]:
 
 
 def _is_member(conn, workspace_id: str, user_id: str) -> bool:
-    return membership(conn, workspace_id, user_id) is not None
+    row = membership(conn, workspace_id, user_id)
+    return row is not None and permits(row['role'], 'documents.write')
 
 
 def ingest(conn, settings: Settings, workspace_id: str, user_id: str, filename: str,
