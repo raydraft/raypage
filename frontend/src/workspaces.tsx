@@ -208,7 +208,7 @@ export function WorkspaceShell({ user, initialWorkspace, onLogout, children }: {
       </>}
       <footer><ReleaseLinks /></footer>
     </div>}
-    {settingsOpen && !loading && !error && <SettingsPage userId={user.id} workspaces={workspaces} onChanged={refresh} onClose={() => navigateAudit(false)} />}
+    {settingsOpen && !loading && !error && <SettingsPage userId={user.id} onChanged={refresh} onClose={() => navigateAudit(false)} />}
     {settingsOpen && !loading && !error && <footer className="app-footer"><span>Raypage</span><ReleaseLinks /></footer>}
     {manage && <WorkspaceDialog userId={user.id} canCreate={canCreate} key={`manage:${workspace?.id || "new"}`} workspace={workspace}
       onClose={() => { setManage(false); setAuditRevision(value => value + 1); }} onChanged={refresh} onCreated={created => {

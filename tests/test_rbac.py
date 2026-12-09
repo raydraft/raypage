@@ -256,3 +256,164 @@ def test_role_changes_share_password_attempt_budget(client, second_client):
     assert change(client, wid, uid, 'viewer').status_code == 429
     assert client.post(f'/api/admin/accounts/{uid}/operator', json={
         'is_operator': True, 'confirmed': True, 'current_password': PASSWORD}).status_code == 429
+
+
+def admin_change(client, wid, uid, role, **extra):
+    return client.put(f'/api/admin/workspaces/{wid}/members/{uid}/role', json={
+        'role': role, 'confirmed': True, 'current_password': PASSWORD, **extra})
+
+
+@pytest.fixture
+def foreign_roles(app, client, second_client):
+    from fastapi.testclient import TestClient
+    wid = second_client.get('/api/workspaces').json()[0]['id']
+    owner = account(client)['id']
+    invite = second_client.post(f'/api/workspaces/{wid}/invites', json={
+        'email': 'c@example.org', 'role': 'viewer'}).json()
+    with TestClient(app, base_url='http://localhost') as guest:
+        response = guest.post('/api/invites/accept', json={'token': invite['token'], 'password': PASSWORD})
+        assert response.status_code == 200
+        yield wid, owner, response.json()['user']['id']
+
+
+def test_operator_manages_foreign_roles_without_archive_access(client, second_client, foreign_roles):
+    wid, owner, member = foreign_roles
+    actor = account(client, 'a@example.org')['id']
+    listing = client.get('/api/admin/workspace-roles')
+    assert listing.status_code == 200 and listing.headers['cache-control'] == 'no-store'
+    assert next(w for w in listing.json() if w['id'] == wid)['owner_emails'] == ['b@example.org']
+    assert {m['id'] for m in client.get(f'/api/admin/workspaces/{wid}/members').json()} == {owner, member}
+    assert second_client.get('/api/admin/workspace-roles').status_code == 403
+    assert second_client.get(f'/api/admin/workspaces/{wid}/members').status_code == 403
+    assert admin_change(second_client, wid, member, 'member').status_code == 403
+    assert admin_change(client, wid, member, 'member', confirmed=False).status_code == 422
+    assert admin_change(client, wid, member, 'member', current_password='incorrect').status_code == 403
+    assert admin_change(client, wid, owner, 'member').status_code == 409  # Last owner.
+    assert admin_change(client, wid, actor, 'owner').status_code == 409  # Cannot join via role changes.
+    assert admin_change(client, wid, member, 'member').json()['changed']
+    assert not admin_change(client, wid, member, 'member').json()['changed']
+    assert admin_change(client, wid, member, 'owner').status_code == 200
+    invite = second_client.post(f'/api/workspaces/{wid}/invites', json={'email': 'pending@example.org'}).json()
+    assert admin_change(client, wid, owner, 'viewer').status_code == 200
+    assert client.post('/api/invites/inspect', json={'token': invite['token']}).status_code == 404
+    rows = client.get('/api/admin/events').json()['items']
+    event = next(r for r in rows if r['action'] == 'member.role_changed')
+    assert (event['actor_id'], event['target_id'], event['workspace_id']) == (actor, owner, wid)
+    assert (event['previous_role'], event['new_role']) == ('owner', 'viewer')
+    assert PASSWORD not in str(rows)
+    assert wid not in {w['id'] for w in client.get('/api/workspaces').json()}
+    for path in ('/api/documents', '/api/conversations'):
+        assert client.get(path, headers={'X-Workspace-ID': wid}).status_code == 404
+    assert client.post('/api/chat', headers={'X-Workspace-ID': wid}, json={'question': 'Private?'}).status_code == 404
+    assert client.get(f'/api/workspaces/{wid}/members').status_code == 404
+    assert client.get(f'/api/workspaces/{wid}/events').status_code == 404
+    assert change(client, wid, member, 'viewer').status_code == 404
+    own = client.get('/api/workspaces').json()[0]['id']
+    response = admin_change(client, own, actor, 'viewer')
+    assert response.status_code == 409 and 'eigene Workspace-Rolle' in response.json()['detail']
+    assert client.get(f'/api/admin/workspaces/{new_id()}/members').status_code == 404
+
+
+def test_operator_foreign_role_change_is_atomic(app, client, foreign_roles, monkeypatch):
+    import backend.administration as administration
+    wid, _, member = foreign_roles
+    def fail(*args, **kwargs):
+        raise RuntimeError('fictional audit failure')
+    monkeypatch.setattr(administration, 'record', fail)
+    with pytest.raises(RuntimeError, match='fictional audit failure'):
+        admin_change(client, wid, member, 'member')
+    with closing(connect(app.state.settings.database_url)) as conn:
+        assert conn.execute('SELECT role FROM workspace_members WHERE workspace_id=? AND user_id=?', (wid, member)).fetchone()[0] == 'viewer'
+
+
+@pytest.mark.parametrize('revocation', ['operator', 'session', 'password'])
+def test_operator_role_change_rechecks_authority_before_write(app, client, foreign_roles, monkeypatch, revocation):
+    import backend.api.admin as admin
+    from backend.security import hash_password
+    wid, _, member = foreign_roles
+    actor = account(client, 'a@example.org')['id']
+    original = admin.verify_password
+    def verify(*args):
+        verified = original(*args)
+        with closing(connect(app.state.settings.database_url)) as conn:
+            if revocation == 'operator':
+                conn.execute('UPDATE account_controls SET is_operator=FALSE WHERE user_id=?', (actor,))
+            elif revocation == 'session':
+                conn.execute('DELETE FROM sessions WHERE user_id=?', (actor,))
+            else:
+                conn.execute('UPDATE users SET password_hash=? WHERE id=?', (hash_password('replacement-password'), actor))
+        return verified
+    monkeypatch.setattr(admin, 'verify_password', verify)
+    response = admin_change(client, wid, member, 'member')
+    assert response.status_code == (403 if revocation == 'operator' else 401)
+    with closing(connect(app.state.settings.database_url)) as conn:
+        assert conn.execute('SELECT role FROM workspace_members WHERE workspace_id=? AND user_id=?', (wid, member)).fetchone()[0] == 'viewer'
+        assert conn.execute("SELECT COUNT(*) FROM admin_events WHERE action='member.role_changed'").fetchone()[0] == 0
+
+
+def test_operator_cannot_promote_disabled_foreign_member(client, foreign_roles):
+    from test_administration import state
+    wid, _, member = foreign_roles
+    assert state(client, member).status_code == 200
+    assert admin_change(client, wid, member, 'owner').status_code == 409
+
+
+def test_operator_roles_share_password_attempt_budget(client, foreign_roles):
+    wid, _, member = foreign_roles
+    for _ in range(10):
+        assert admin_change(client, wid, member, 'member', current_password='incorrect').status_code == 403
+    assert admin_change(client, wid, member, 'member').status_code == 429
+    assert client.post(f'/api/admin/accounts/{member}/operator', json={
+        'is_operator': True, 'confirmed': True, 'current_password': PASSWORD}).status_code == 429
+
+
+def test_operator_preserves_disabled_sole_owner(client, foreign_roles):
+    from test_administration import state
+    wid, owner, member = foreign_roles
+    assert state(client, owner).status_code == 200
+    response = admin_change(client, wid, owner, 'viewer')
+    assert response.status_code == 409 and 'letzte Eigentümer' in response.json()['detail']
+    # Recovery remains possible by promoting another active member first.
+    assert admin_change(client, wid, member, 'owner').status_code == 200
+    assert admin_change(client, wid, owner, 'viewer').status_code == 200
+
+
+def test_operator_preserves_last_active_owner_with_disabled_coowner(client, foreign_roles):
+    from test_administration import state
+    wid, owner, member = foreign_roles
+    assert admin_change(client, wid, member, 'owner').status_code == 200
+    assert state(client, member).status_code == 200
+    response = admin_change(client, wid, owner, 'viewer')
+    assert response.status_code == 409 and 'letzte aktive Eigentümer' in response.json()['detail']
+
+
+def test_operator_can_manage_roles_as_reader_but_cannot_promote_self(client, second_client, foreign_roles):
+    wid, owner, member = foreign_roles
+    actor = account(client, 'a@example.org')['id']
+    invite = second_client.post(f'/api/workspaces/{wid}/invites', json={
+        'email': 'a@example.org', 'role': 'viewer'}).json()
+    assert client.post('/api/invites/accept', json={'token': invite['token']}).status_code == 200
+    assert change(client, wid, member, 'member').status_code == 403
+    assert admin_change(client, wid, member, 'member').status_code == 200
+    response = admin_change(client, wid, actor, 'owner')
+    assert response.status_code == 409 and 'eigene Workspace-Rolle' in response.json()['detail']
+    assert client.post('/api/documents', headers={'X-Workspace-ID': wid}, files={
+        'file': ('fictional.pdf', make_pdf(['No editor access.']))}).status_code == 403
+
+
+@pytest.mark.parametrize('listing', ['workspaces', 'members'])
+def test_operator_role_lists_recheck_revocation_before_response(app, client, foreign_roles, monkeypatch, listing):
+    import backend.api.admin as admin
+    wid, _, _ = foreign_roles
+    actor = account(client, 'a@example.org')['id']
+    original = admin.JSONResponse
+    def response(*args, **kwargs):
+        result = original(*args, **kwargs)
+        with closing(connect(app.state.settings.database_url)) as conn:
+            conn.execute('UPDATE account_controls SET is_operator=FALSE WHERE user_id=?', (actor,))
+        return result
+    monkeypatch.setattr(admin, 'JSONResponse', response)
+    path = '/api/admin/workspace-roles' if listing == 'workspaces' else f'/api/admin/workspaces/{wid}/members'
+    result = client.get(path)
+    assert result.status_code == 403
+    assert 'b@example.org' not in result.text and 'c@example.org' not in result.text

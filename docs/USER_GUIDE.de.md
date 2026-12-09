@@ -319,7 +319,7 @@ Workspaces haben drei feste Rollen:
 
 Bisherige Mitglieder bleiben Bearbeiter. Neue Einladungen bieten die Auswahl **Bearbeiter** oder **Leser**. Eigentümer ändern Mitgliedsrollen über **Workspaces verwalten → Rolle ändern** mit aktuellem Passwort und Bestätigung; die eigene Rolle lässt sich dort nicht ändern. Einladungen eines herabgestuften Eigentümers werden widerrufen und seine Eingangsordner pausiert. Bei einer Änderung zu Leser werden laufende und wartende Uploads beendet.
 
-Betreiber öffnen **Benutzermenü → Einstellungen → Rollen und Rechte**. Die dortige Workspace-Auswahl ist unabhängig vom Header und zeigt nur Workspaces, in denen sie selbst Eigentümer sind. Betreiberrechte gewähren keinen Zugriff auf fremde Workspaces. Unter **Konten verwalten** lassen sich Betreiberrechte anderer Konten mit Passwort und Bestätigung vergeben oder entziehen. Das betroffene Konto muss sich anschließend neu anmelden.
+Betreiber öffnen **Benutzermenü → Einstellungen → Rollen und Rechte**. Die dortige Workspace-Auswahl ist unabhängig vom Header und zeigt alle Workspaces mit den E-Mail-Adressen ihrer Eigentümer. Betreiber können Mitglieder und Rollen auch ohne eigene Workspace-Mitgliedschaft verwalten. Rollenänderungen erfordern das aktuelle Passwort; die eigene Rolle und der letzte aktive Eigentümer bleiben geschützt. Dokumente und Chats bleiben an die Workspace-Mitgliedschaft gebunden. Unter **Konten verwalten** lassen sich Betreiberrechte anderer Konten mit Passwort und Bestätigung vergeben oder entziehen. Das betroffene Konto muss sich anschließend neu anmelden.
 
 Rollenwechsel erscheinen mit alter und neuer Rolle im Workspace-Protokoll; Betreiberrechte im Verwaltungsprotokoll. Ein Klick auf das Raypage-Logo führt zurück zum Archiv.
 

@@ -2467,6 +2467,7 @@ input:focus, textarea:focus, select:focus {
 .role-table th, .role-table td { padding: 10px 12px; border-bottom: 1px solid var(--line); text-align: center; }
 .role-table th:first-child { text-align: left; font-weight: 500; }
 .role-workspace-picker { display: grid; gap: 6px; max-width: 420px; margin-bottom: 16px; }
+.role-workspace-picker select { min-width: 0; width: 100%; }
 .role-workspace-picker select, .account-security-form select, .workspace-form select { min-height: 40px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 6px; background: white; font: inherit; color: inherit; }
 @media (max-width: 760px) { .account-actions { justify-content: flex-start; } .settings-panel .member-list li { flex-wrap: wrap; } }
 
