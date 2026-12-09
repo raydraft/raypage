@@ -22,6 +22,8 @@ A workspace is an authorization boundary enforced by the application. It is not 
 
 Account operators can inspect account addresses and administrative events, but their role does not grant document or conversation access. Administrative events retain actor/target IDs, action types, workspace IDs and timestamps for account controls, operator privileges, invitations and member removal. The UI resolves current account email addresses. New invitation events retain the recipient address and invitation ID as an immutable snapshot, including automatic revocations caused by account disabling or invitation replacement. Events contain no passwords, tokens or document contents, are included in backups and have no automatic expiry. Workspace owners see only events scoped to their workspace. The log is not protected against modification by a host/database administrator.
 
+Workspace owners can also inspect document creation/version events, capture metadata changes, trash, restore and permanent deletion. These events retain document/version IDs, version numbers, actors, timestamps, origin and changed field names, without historical metadata values or document text. Current document titles are resolved for display until permanent deletion starts. Document IDs and events remain after deletion, are included in backups and have no automatic expiry. Document activity is excluded from the instance operator log. Views, downloads and private chats are not recorded. See the [workspace audit log](OPERATIONS.md#workspace-audit-log).
+
 ## Deletion
 
 - Trash excludes a document from new retrieval and ordinary file access; restoration retains all versions.

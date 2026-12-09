@@ -1,10 +1,15 @@
 """Instance account controls; operator privileges never grant document access."""
+from datetime import datetime, timezone
+import json
+from uuid import UUID
+
 from fastapi import Depends, HTTPException, Query
 from pydantic import BaseModel, Field, StrictBool
 
 from ..access import operator
 from ..administration import AdministrationError, change_account
 from ..security import verify_password
+from ..storage.schema import DOCUMENT_ACTIONS, ADMIN_ACTIONS
 from ..upload_jobs import try_cleanup_finished_jobs
 from .dependencies import get_conn, get_user, require_owner, valid_id
 
@@ -21,20 +26,55 @@ def require_operator(user=Depends(get_user), conn=Depends(get_conn)):
     return user
 
 
-def events(conn, before, workspace_id=None):
+def events(conn, before, workspace_id=None, action=None, since=None, until=None):
     where, args = [], []
-    if before:
-        where.append('e.rowid<?')
-        args.append(before)
     if workspace_id:
         where.append('e.workspace_id=?')
         args.append(workspace_id)
-    sql = ('SELECT e.*,a.email AS actor_email,t.email AS target_email FROM admin_events e '
+    else:
+        # Instance operators do not gain access to document activity.
+        where.append("e.document_id IS NULL AND e.action NOT LIKE 'document.%'")
+    if before != '0':
+        try:
+            if str(UUID(before)) != before:
+                raise ValueError
+        except ValueError:
+            raise HTTPException(422, 'Ungültiger Protokoll-Cursor.') from None
+        # A visible event's random ID is the cursor. Never expose global sequence
+        # values or resolve another workspace's/hidden document event as a boundary.
+        boundary = conn.execute('SELECT e.rowid FROM admin_events e WHERE ' + ' AND '.join(where) + ' AND e.id=?',
+                                [*args, before]).fetchone()
+        if boundary is None:
+            raise HTTPException(422, 'Ungültiger Protokoll-Cursor.')
+        where.append('e.rowid<?')
+        args.append(boundary['rowid'])
+    if action:
+        if action not in DOCUMENT_ACTIONS + ADMIN_ACTIONS:
+            raise HTTPException(422, 'Ungültige Protokollaktion.')
+        where.append('e.action=?')
+        args.append(action)
+    for boundary in (since, until):
+        if boundary is not None and boundary.tzinfo is None:
+            raise HTTPException(422, 'Der Zeitraum benötigt eine Zeitzone.')
+    if since is not None and until is not None and since >= until:
+        raise HTTPException(422, 'Das Ende muss nach dem Beginn liegen.')
+    for value, comparison in ((since, '>='), (until, '<')):
+        if value is not None:
+            where.append(f'e.created_at::timestamptz{comparison}?::timestamptz')
+            try:
+                args.append(value.astimezone(timezone.utc).isoformat())
+            except (OverflowError, ValueError):
+                raise HTTPException(422, 'Ungültiger Protokollzeitraum.') from None
+    sql = ('SELECT e.*,a.email AS actor_email,t.email AS target_email,'
+           'd.title AS document_title FROM admin_events e '
+           'LEFT JOIN documents d ON d.id=e.document_id AND d.workspace_id=e.workspace_id AND d.purge_pending=0 '
            'LEFT JOIN users a ON a.id=e.actor_id LEFT JOIN users t ON t.id=e.target_id')
     if where:
         sql += ' WHERE ' + ' AND '.join(where)
     rows = conn.execute(sql + ' ORDER BY e.rowid DESC LIMIT 101', args).fetchall()
-    return {'items': [dict(r) for r in rows[:100]], 'next_cursor': rows[99]['rowid'] if len(rows) > 100 else None}
+    items = [{**{key: r[key] for key in r.keys() if key != 'rowid'},
+              'changed_fields': json.loads(r['changed_fields'])} for r in rows[:100]]
+    return {'items': items, 'next_cursor': rows[99]['id'] if len(rows) > 100 else None}
 
 
 def register_routes(app):
@@ -92,10 +132,13 @@ def register_routes(app):
         return {'ok': True, 'changed': changed, 'account': account}
 
     @app.get('/api/admin/events')
-    def all_events(before: int = Query(default=0, ge=0, le=2**63-1), user=Depends(require_operator), conn=Depends(get_conn)):
+    def all_events(before: str = Query(default='0', max_length=36), user=Depends(require_operator), conn=Depends(get_conn)):
         return events(conn, before)
 
     @app.get('/api/workspaces/{workspace_id}/events')
-    def workspace_events(workspace_id: str, before: int = Query(default=0, ge=0, le=2**63-1), user=Depends(get_user), conn=Depends(get_conn)):
+    def workspace_events(workspace_id: str, before: str = Query(default='0', max_length=36),
+                         action: str | None = Query(default=None, max_length=80),
+                         since: datetime | None = None, until: datetime | None = None,
+                         user=Depends(get_user), conn=Depends(get_conn)):
         require_owner(conn, user, workspace_id)
-        return events(conn, before, workspace_id)
+        return events(conn, before, workspace_id, action, since, until)

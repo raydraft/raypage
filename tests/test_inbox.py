@@ -355,6 +355,8 @@ def test_job_origin_and_review_status_follow_capture(setup_inbox, app, client):
     upload_jobs.Worker(app.state.settings).process_next(conn)
     job = client.get('/api/upload-jobs').json()[0]
     assert job['origin'] == 'inbox' and job['needs_review']
+    event = conn.execute("SELECT actor_id,origin,document_id FROM admin_events WHERE action='document.created'").fetchone()
+    assert tuple(event) == (conn.execute('SELECT user_id FROM upload_jobs WHERE id=?', (job['id'],)).fetchone()[0], 'inbox', job['result_document_id'])
     assert client.get(base).json()['recent'][0]['status'] == 'review'
     capture = client.post(f"/api/versions/{job['result_version_id']}/scan-import", json={
         'groups': [{'pages': [1]}], 'excluded_pages': [],

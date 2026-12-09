@@ -46,6 +46,11 @@ def sample_archive(root):
 def test_backup_restore_preserves_data_and_rebases_paths(tmp_path, restore_url):
     original, restored = tmp_path / "original", tmp_path / "restored"
     sample_archive(original)
+    from backend.administration import record_document
+    with closing(connect(os.environ['DATABASE_URL'])) as conn:
+        conn.begin_write()
+        record_document(conn, 'document.created', 'w', 'u', 'd', version_id='v', version_number=1, origin='upload')
+        conn.commit()
     backup = tmp_path / "backup.zip"
     create_backup(original, backup)
     restore_backup(backup, restored, restore_url)
@@ -54,6 +59,8 @@ def test_backup_restore_preserves_data_and_rebases_paths(tmp_path, restore_url):
     with closing(connect(restore_url)) as db:
         assert db.execute("SELECT file_path FROM versions").fetchone()[0] == str(restored / "uploads/document.pdf")
         assert not (restored / "db/app.db").exists()
+        event = db.execute('SELECT action,actor_id,workspace_id,document_id,version_id,version_number,origin FROM admin_events').fetchone()
+        assert tuple(event) == ('document.created', 'u', 'w', 'd', 'v', 1, 'upload')
     with pytest.raises(ValueError, match="empty"):
         restore_backup(backup, original)
     with pytest.raises(FileExistsError):
@@ -274,6 +281,8 @@ def test_pending_purge_backup_restores_and_can_finish_deletion(tmp_path, restore
         assert conn.execute('SELECT purge_pending FROM documents').fetchone()[0] == 1
         purge_document(conn, target / 'uploads', 'w', 'u', 'd', 'Fictional')
         assert conn.execute('SELECT COUNT(*) FROM documents').fetchone()[0] == 0
+        event = conn.execute("SELECT actor_id,actor_kind FROM admin_events WHERE action='document.purged'").fetchone()
+        assert tuple(event) == ('u', 'account')
 
 
 def test_backup_rejects_missing_queued_input(tmp_path):

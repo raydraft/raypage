@@ -1,5 +1,12 @@
 # Raypage release verification
 
+## Version 0.2.1, 2026-12-09
+
+- 555 backend tests passed, including workspace audit authorization, transactional rollback, filtering, pagination and deletion retries.
+- 54 offline browser tests passed; the paid-inference test was skipped. Coverage includes both interface languages, workspace switching, audit navigation and session expiry.
+- PostgreSQL schema 4→5 upgrades preserve existing events. Restore tests cover older supported snapshots and schema-5 backups, including document audit events and pending deletions.
+- Frontend typecheck/build, Docker build, Compose smoke test, frozen lockfile and release-manifest checks passed. Python and frontend dependency audits reported no known vulnerabilities.
+
 ## Version 0.2.0, 2026-12-08
 
 Verification covers the single-instance deployment for personal archives and small trusted teams described in [capacity and deployment scope](CAPACITY.md). PostgreSQL remains on schema 4.
