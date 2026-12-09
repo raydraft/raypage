@@ -172,11 +172,11 @@ export function Administration({ userId }: { userId: string }) {
   useEffect(() => { void load(); }, []);
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (!selected || !confirmed || inFlight.current) return;
+    if (!selected || !password || (operation === "state" && !confirmed) || inFlight.current) return;
     inFlight.current = true; setBusy(true); setError(""); setNotice("");
     try {
       const result = await api<{ account: Account; changed: boolean }>(`/admin/accounts/${selected.id}/${operation}`, { method: "POST",
-        body: JSON.stringify({ ...(operation === "operator" ? { is_operator: !selected.is_operator } : { disabled: !selected.disabled_at }), confirmed, current_password: password }) });
+        body: JSON.stringify({ ...(operation === "operator" ? { is_operator: !selected.is_operator } : { disabled: !selected.disabled_at }), confirmed: operation === "operator" || confirmed, current_password: password }) });
       setPage(old => ({ ...old, items: old.items.map(account => account.id === result.account.id ? result.account : account) }));
       setNotice(!result.changed ? "Kontostatus aktualisiert." : operation === "operator" ? (selected.is_operator ? "Betreiberrechte entzogen" : "Betreiberrechte erteilt") : (selected.disabled_at ? "Konto entsperrt" : "Konto gesperrt"));
       setSelected(null); setPassword(""); setConfirmed(false);
@@ -211,11 +211,11 @@ export function Administration({ userId }: { userId: string }) {
       {error && <div className="error-box" role="alert">{systemText(error)}</div>}
       <label>{t("Aktuelles Passwort")}<input ref={passwordInput} type="password" autoComplete="current-password" required maxLength={256}
         value={password} disabled={busy} onChange={event => setPassword(event.target.value)} /></label>
-      <label className="mail-choice"><input type="checkbox" required checked={confirmed} disabled={busy}
-        onChange={event => setConfirmed(event.target.checked)} />{operation === "operator" ? t("Ich bestätige diese Rollenänderung.") : t("Ich bestätige diese Kontoänderung.")}</label>
+      {operation === "state" && <label className="mail-choice"><input type="checkbox" required checked={confirmed} disabled={busy}
+        onChange={event => setConfirmed(event.target.checked)} />{t("Ich bestätige diese Kontoänderung.")}</label>}
       <div className="confirmation-actions">
         <button type="button" className="secondary" disabled={busy} onClick={() => { setSelected(null); setPassword(""); }}>{t("Abbrechen")}</button>
-        <button className="primary" disabled={busy || !confirmed}>{busy && <Spinner />}{t("Änderung bestätigen")}</button>
+        <button className="primary" disabled={busy || !password || (operation === "state" && !confirmed)}>{busy && <Spinner />}{t("Änderung bestätigen")}</button>
       </div>
     </form>}
   </section>;

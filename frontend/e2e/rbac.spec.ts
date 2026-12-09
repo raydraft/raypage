@@ -71,7 +71,7 @@ test('reader invitations, role management and workspace isolation through the UI
     await form.getByLabel('Workspace-Rolle', { exact: true }).selectOption('member');
     await expect(form.getByRole('button', { name: 'Rolle speichern' })).toBeDisabled();
     await form.getByLabel('Aktuelles Passwort').fill('incorrect');
-    await form.getByLabel('Ich bestätige diese Rollenänderung.').check();
+    await expect(form.getByRole('checkbox')).toHaveCount(0);
     await form.getByRole('button', { name: 'Rolle speichern' }).click();
     await expect(form.getByRole('alert')).toContainText('Passwort ist falsch');
     await form.getByLabel('Aktuelles Passwort').fill(password);
@@ -114,7 +114,7 @@ test('operator grants need confirmation, revoke existing sessions and do not gra
     await page.goto('/#settings/accounts');
     await page.getByRole('button', { name: `${email} zum Betreiber machen`, exact: true }).click();
     await page.getByLabel('Aktuelles Passwort').fill(password);
-    await page.getByLabel('Ich bestätige diese Rollenänderung.').check();
+    await expect(page.getByRole('checkbox')).toHaveCount(0);
     await page.getByRole('button', { name: 'Änderung bestätigen' }).click();
     await expect(page.getByRole('status').filter({ hasText: 'Betreiberrechte erteilt' })).toBeVisible();
     expect((await guest.request.get('/api/admin/accounts')).status()).toBe(401);
@@ -123,7 +123,7 @@ test('operator grants need confirmation, revoke existing sessions and do not gra
     expect((await guest.request.get('/api/documents', { headers: { 'X-Workspace-ID': workspace.id } })).status()).toBe(404);
     await page.getByRole('button', { name: `Betreiberrechte für ${email} entziehen`, exact: true }).click();
     await page.getByLabel('Aktuelles Passwort').fill(password);
-    await page.getByLabel('Ich bestätige diese Rollenänderung.').check();
+    await expect(page.getByRole('checkbox')).toHaveCount(0);
     await page.getByRole('button', { name: 'Änderung bestätigen' }).click();
     await expect(page.getByRole('status').filter({ hasText: 'Betreiberrechte entzogen' })).toBeVisible();
     expect((await guest.request.get('/api/admin/accounts')).status()).toBe(401);

@@ -13,7 +13,6 @@ export function RoleChange({ workspaceId, member, onClose, onChanged }: {
 }) {
   const [role, setRole] = useState<WorkspaceRole>(member.role);
   const [password, setPassword] = useState("");
-  const [confirmed, setConfirmed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const pending = useRef(false);
@@ -21,17 +20,17 @@ export function RoleChange({ workspaceId, member, onClose, onChanged }: {
   useEffect(() => { select.current?.focus(); }, []);
   return <form className="account-security-form member-confirm" aria-label={t("Workspace-Rolle ändern")} onSubmit={async event => {
     event.preventDefault();
-    if (pending.current || !confirmed || role === member.role) return;
+    if (pending.current || !password || role === member.role) return;
     pending.current = true; setBusy(true); setError("");
     try {
       await api(`/workspaces/${workspaceId}/members/${member.id}/role`, { method: "PUT",
-        body: JSON.stringify({ role, confirmed, current_password: password }) });
+        body: JSON.stringify({ role, confirmed: true, current_password: password }) });
       setPassword(""); await onChanged(); onClose();
     } catch (e) { setError(errorText(e)); }
     finally { pending.current = false; setBusy(false); }
   }}>
     <h3>{t("Rolle für {0}", { 0: member.email })}</h3>
-    <label>{t("Workspace-Rolle")}<select ref={select} aria-label={t("Workspace-Rolle")} value={role} disabled={busy} onChange={event => { setRole(event.target.value as WorkspaceRole); setConfirmed(false); }}>
+    <label>{t("Workspace-Rolle")}<select ref={select} aria-label={t("Workspace-Rolle")} value={role} disabled={busy} onChange={event => { setRole(event.target.value as WorkspaceRole); }}>
       {(["owner", "member", "viewer"] as const).map(value => <option key={value} value={value}>{roleLabel(value)}</option>)}
     </select></label>
     <p>{t("Eigentümer verwalten Mitglieder und Einladungen. Bearbeiter ändern Dokumente. Leser können Dokumente ansehen und chatten.")}</p>
@@ -40,10 +39,8 @@ export function RoleChange({ workspaceId, member, onClose, onChanged }: {
     {error && <div role="alert" className="error-box">{systemText(error)}</div>}
     <label>{t("Aktuelles Passwort")}<input type="password" autoComplete="current-password" required maxLength={256}
       value={password} disabled={busy} onChange={event => setPassword(event.target.value)} /></label>
-    <label className="mail-choice"><input type="checkbox" required checked={confirmed} disabled={busy}
-      onChange={event => setConfirmed(event.target.checked)} />{t("Ich bestätige diese Rollenänderung.")}</label>
     <div className="confirmation-actions"><button className="secondary" type="button" disabled={busy} onClick={onClose}>{t("Abbrechen")}</button>
-      <button className="primary" disabled={busy || !confirmed || role === member.role}>{busy && <Spinner />}{t("Rolle speichern")}</button></div>
+      <button className="primary" disabled={busy || !password || role === member.role}>{busy && <Spinner />}{t("Rolle speichern")}</button></div>
   </form>;
 }
 
