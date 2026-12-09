@@ -4,9 +4,11 @@ import importlib
 import json
 from fastapi import Depends, HTTPException
 from fastapi.responses import JSONResponse
-from .. import document_lifecycle as lifecycle
+from .. import document_lifecycle as lifecycle, token_budget
 from ..security import new_id, now_iso
 from ..access import AccessRevoked
+from ..db import DATABASE_ERRORS
+from ..storage.lease import LeaseLost
 from .dependencies import DEFAULT_CONV_TITLE, NO_STORE, get_conn, get_ctx, log, member_role, nf, valid_id
 from .schemas import ChatIn, DeleteConversationIn
 
@@ -138,14 +140,17 @@ def register_routes(app):
         rag = None
         try:
             rag = importlib.import_module("backend.rag")
-            result = rag.answer_question(conn, workspace_id, question, body.include_history, history)
+            token_budget.flush_pending(app.state.settings, app.state.database_lease.check, workspace_id)
+            token_budget.check(conn, workspace_id)
+            with token_budget.chat_scope(app.state.settings, workspace_id, app.state.database_lease.check, conn.check_access):
+                result = rag.answer_question(conn, workspace_id, question, body.include_history, history)
             answer = str(result["answer"])
             citations = list(result.get("citations") or [])
             warnings = [str(w) for w in (result.get("warnings") or [])]
             if context_warning:
                 warnings.append(context_warning)
             json.dumps(citations)
-        except AccessRevoked:
+        except (AccessRevoked, token_budget.BudgetError, LeaseLost, *DATABASE_ERRORS):
             raise
         except Exception as e:
             log.error("Chat fehlgeschlagen: %s", type(e).__name__)

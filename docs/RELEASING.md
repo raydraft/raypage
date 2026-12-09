@@ -2,7 +2,7 @@
 
 ## Release milestones
 
-The 0.1.x series is for early use and validation; 0.1.1 was published on 2026-12-08. Version 0.2.3 adds workspace roles and operator settings, and migrates PostgreSQL to schema 7. During this phase, a patch number does not promise a migration-free upgrade. Every release must document required configuration, data migration and recovery steps in the changelog.
+The 0.1.x series is for early use and validation; 0.1.1 was published on 2026-12-08. Version 0.2.4 adds workspace chat-token budgets and migrates PostgreSQL to schema 9. During this phase, a patch number does not promise a migration-free upgrade. Every release must document required configuration, data migration and recovery steps in the changelog.
 
 Version 0.2.0 prepares the documented single-instance deployment for personal archives and small, trusted teams. Its operational scope and measured workload are defined in [capacity](CAPACITY.md). The release criteria are:
 
@@ -45,7 +45,7 @@ The public repository is [raydraft/raypage](https://github.com/raydraft/raypage)
 - Let GitHub Actions run on the actual repository; local verification is not a substitute for a successful hosted workflow run.
 - Require `CI / verify`, which combines the parallel backend, frontend and Docker jobs. CI runs automatically for PRs targeting `main`; manual runs remain available. Direct pushes and merges do not trigger another CI run. Protect `main` from direct pushes and require PR branches to be up to date before merging.
 - If a merge queue is introduced later, add its `merge_group` trigger before enabling the queue so it can obtain the required check. The current workflow targets ordinary PR merges.
-- Once CI passes for the selected candidate, create the matching tag (for example `v0.2.3`) and release using `CHANGELOG.md`. Never move an already published version tag. Publish container images together with the corresponding public source and retained notices.
+- Once CI passes for the selected candidate, create the matching tag (for example `v0.2.4`) and release using `CHANGELOG.md`. Never move an already published version tag. Publish container images together with the corresponding public source and retained notices.
 - The [release publication workflow](UPDATES.md#publishing-releases) publishes versioned GHCR images and ready metadata after CI passes. The first publication requires making the package public. Merging changes does not publish a release or deploy it; installing an update remains an explicit host command with a mandatory backup.
 
 ## Modified deployments

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ClipboardList, Download, Users, ShieldCheck } from "lucide-react";
+import { ClipboardList, Download, Users, ShieldCheck, Gauge } from "lucide-react";
 import { api, errorText, WorkspaceInfo } from "./api";
 import { Administration, AuditLog } from "./administration";
 import { systemText, t } from "./i18n";
@@ -7,11 +7,12 @@ import { Updates, UpdateStatus } from "./updates";
 import { Spinner } from "./ui";
 
 import { RolesSettings } from "./roles";
+import { TokenBudgetSettings } from "./token-budget";
 
-type Section = "accounts" | "audit" | "updates" | "roles";
+type Section = "accounts" | "audit" | "updates" | "roles" | "budgets";
 function currentSection(): Section {
   const value = window.location.hash.split("/")[1];
-  return value === "roles" || value === "audit" || value === "updates" ? value : "accounts";
+  return value === "roles" || value === "audit" || value === "updates" || value === "budgets" ? value : "accounts";
 }
 
 function UpdateSettings() {
@@ -63,6 +64,7 @@ export function SettingsPage({ userId, onClose, workspaces, onChanged }: { userI
   const sections = [
     { id: "accounts" as const, label: t("Konten verwalten"), icon: Users },
     { id: "roles" as const, label: t("Rollen und Rechte"), icon: ShieldCheck },
+    { id: "budgets" as const, label: t("Verbrauch & Budgets"), icon: Gauge },
     { id: "audit" as const, label: t("Verwaltungsprotokoll"), icon: ClipboardList },
     { id: "updates" as const, label: t("Updates"), icon: Download },
   ];
@@ -85,6 +87,7 @@ export function SettingsPage({ userId, onClose, workspaces, onChanged }: { userI
         <div className="settings-content">
           {section === "accounts" ? <Administration userId={userId} />
             : section === "roles" ? <RolesSettings userId={userId} workspaces={workspaces} onChanged={onChanged} />
+            : section === "budgets" ? <TokenBudgetSettings onChanged={onChanged} />
             : section === "audit" ? <section className="settings-panel" aria-label={t("Verwaltungsprotokoll")}>
               <h2>{t("Verwaltungsprotokoll")}</h2><AuditLog showTitle={false} />
             </section> : <UpdateSettings />}

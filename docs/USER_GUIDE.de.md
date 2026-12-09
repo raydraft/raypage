@@ -70,7 +70,7 @@ Unter **Gespräche** öffnet das Papierkorb-Symbol am jeweiligen Chat eine Best�
 
 ## Workspaces und Mitglieder
 
-Oben neben dem Logo kannst du den **Workspace wechseln**. Über das Symbol **Workspaces verwalten** daneben kannst du einen neuen Workspace anlegen und die Mitglieder des aktuellen Workspaces sehen.
+Oben neben dem Logo kannst du den **Workspace wechseln**. Über das Symbol **Workspaces verwalten** daneben siehst du die Mitglieder des aktuellen Workspaces. Betreiber können dort außerdem neue Workspaces anlegen.
 
 - Ein Workspace hat ein gemeinsames Dokumentenarchiv: Mitglieder können Dokumente hochladen, neue Versionen anlegen, Quellen öffnen und Fragen stellen. Die Suche berücksichtigt nur Dokumente des gewählten Workspaces.
 - Gespräche bleiben pro Benutzer und Workspace privat. Beim Wechsel werden die offene Unterhaltung und Dokumentansicht zurückgesetzt. Der zuletzt gewählte Workspace wird pro Benutzer in diesem Browser gemerkt; andere Tabs behalten ihren eigenen Kontext.
@@ -241,7 +241,21 @@ Unter **Gespräche → Alle eigenen Gespräche löschen** kannst du nach Bestät
 
 Unter dem Eingabefeld erscheint nach einer Antwort der Verbrauch des Chat-Modells für diese Antwort, mit Eingabe, Ausgabe und Gesamtzahl, soweit der Anbieter diese Werte liefert. Die Eingabe umfasst auch Systemanweisungen, Gesprächskontext und Dokumentauszüge. Suchvektoren, Uploads und Dokumentverarbeitung sind nicht enthalten. Die Anzeige ist keine Kostenabrechnung oder Summe des gesamten Gesprächs.
 
-Fehlende Anbieterangaben werden als nicht verfügbar angezeigt und nicht geschätzt. Wenn mangels passender Belege kein Chat-Modell aufgerufen wird, sind die Chat-Tokens null. Die Anzeige gilt auch für ungespeicherte Gespräche, wird nicht dauerhaft abgelegt und beim Öffnen eines anderen Gesprächs zurückgesetzt.
+Fehlende Anbieterangaben werden als nicht verfügbar angezeigt und nicht geschätzt. Wenn mangels passender Belege kein Chat-Modell aufgerufen wird, sind die Chat-Tokens null. Die Anzeige gilt auch für ungespeicherte Gespräche und wird beim Öffnen eines anderen Gesprächs zurückgesetzt. Unabhängig davon wird der monatliche Gesamtverbrauch pro Workspace gespeichert.
+
+## Workspace-Verbrauch und Chat-Budget
+
+Unter **Benutzermenü → Einstellungen → Verbrauch & Budgets** sehen Betreiber eine Liste aller Workspaces mit Eigentümern, Monatsverbrauch und Limit. Über **Bearbeiten** in der jeweiligen Zeile öffnen sie die Budgeteinstellung und bis zu zwölf Monate Verlauf. Diese Auswahl ist unabhängig vom Workspace im Header und gewährt keinen Zugriff auf Dokumente oder Chats. Neue und bestehende Workspaces sind zunächst **unbegrenzt**. Betreiber können **Monatliches Chat-Budget begrenzen** aktivieren und die Zahl der **Tokens pro Monat** speichern; `0` sperrt neue Chat-Anfragen sofort. Zum Aufheben das Häkchen entfernen und speichern. Änderungen erscheinen im Workspace-Audit-Log und im Verwaltungsprotokoll.
+
+Alle Workspace-Mitglieder, einschließlich Eigentümern, Bearbeitern und Lesern, sehen unter **Workspaces verwalten → Chat-Nutzung und Budget** den aktuellen Gesamtverbrauch und das Limit schreibgeschützt. Die Summe gilt für alle Mitglieder gemeinsam; eine Aufschlüsselung nach Nutzern gibt es nicht. Workspace-Eigentum allein berechtigt nicht dazu, das Budget zu ändern.
+
+Die Zählung beginnt mit Version 0.2.4 und verwendet die vom Chat-Anbieter gemeldeten Tokens, einschließlich Eingabe und Ausgabe. Titelvorschläge, Suchvektoren und sonstige Dokumentverarbeitung sind nicht enthalten. Temporäre oder später gelöschte Chats zählen mit. Auch eine bereits erzeugte Antwort, die wegen geänderter Dokumente oder entzogener Zugriffsrechte nicht ausgeliefert wird, zählt. Frühere Verbräuche werden nicht nachträglich geschätzt.
+
+Alle Mitglieder sehen den Budgetstatus direkt am Eingabefeld: ab **80 %** eine Warnung, bei **100 %** eine Erklärung und eine gesperrte Senden-Schaltfläche. Bei gesetztem Limit werden auch Verbrauch und Limit am Chat angezeigt. Der Status aktualisiert sich regelmäßig, beim Zurückkehren in den Tab und nach eigenen Antworten; bei einer Sperre lässt er sich auch manuell aktualisieren. Dokumente und bisherige Chats bleiben zugänglich.
+
+Der Budgetmonat beginnt am Ersten um 00:00 Uhr in **Europe/Berlin**. Das Limit bleibt bestehen, der neue Monatsverbrauch startet bei null. Eine gestartete Antwort läuft zu Ende und kann das Limit überschreiten, da der genaue Verbrauch erst danach vorliegt. Sie zählt zum Monat ihres Starts. Auch bei gesetztem Budget können mehrere Mitglieder gleichzeitig chatten. Sobald der erfasste Verbrauch das Limit erreicht, werden neue Anfragen gesperrt; bereits laufende Antworten werden abgeschlossen und vollständig gezählt. Mehrere parallele Antworten können das Restbudget zusammen überschreiten. Das Budget ist daher keine garantierte Obergrenze für Anbieterrechnungen.
+
+Fehlende Verbrauchsangaben, unklare Übertragungsabbrüche oder beim Serverneustart unterbrochene Anfragen werden als unvollständig markiert. Bei gesetztem Limit sperrt unvollständiger Monatsverbrauch weitere Anfragen; das gilt auch für fehlende Daten aus der Zeit vor dem Setzen des Limits. Eine Erhöhung behebt diese Sperre nicht. Betreiber können das Limit entfernen; alternativ beginnt im nächsten Monat ein neuer Verbrauchszeitraum. Reine Verbindungsfehler vor der Übertragung zählen mit null Tokens.
 
 ## Eingang und erneute Texterkennung
 
@@ -308,3 +322,11 @@ Bisherige Mitglieder bleiben Bearbeiter. Neue Einladungen bieten die Auswahl **B
 Betreiber öffnen **Benutzermenü → Einstellungen → Rollen und Rechte**. Die dortige Workspace-Auswahl ist unabhängig vom Header und zeigt nur Workspaces, in denen sie selbst Eigentümer sind. Betreiberrechte gewähren keinen Zugriff auf fremde Workspaces. Unter **Konten verwalten** lassen sich Betreiberrechte anderer Konten mit Passwort und Bestätigung vergeben oder entziehen. Das betroffene Konto muss sich anschließend neu anmelden.
 
 Rollenwechsel erscheinen mit alter und neuer Rolle im Workspace-Protokoll; Betreiberrechte im Verwaltungsprotokoll. Ein Klick auf das Raypage-Logo führt zurück zum Archiv.
+
+### Neue Workspaces und persönliche Budgets
+
+Nur Betreiber können neue Workspaces anlegen. Neue eingeladene Konten erhalten ausschließlich Zugriff auf den eingeladenen Workspace, ohne automatisch ein persönliches Archiv zu bekommen. Bestehende persönliche Workspaces bleiben erhalten; eine Leserrolle in einem gemeinsamen Workspace ändert dort keine Rechte.
+
+Unter **Einstellungen → Verbrauch & Budgets → Workspace für ein Konto anlegen** wählt der Betreiber die E-Mail eines registrierten, aktiven Kontos aus den Vorschlägen und anschließend einen gemeinsamen oder persönlichen Workspace. Das Konto wird Eigentümer; der Betreiber erhält dadurch keinen Zugriff auf die Dokumente. Eigentümer können weiterhin Mitglieder einladen und Workspace-Rollen verwalten.
+
+Beim Anlegen wird das Budget direkt im Feld **Monatliches Chat-Budget (Tokens)** gesetzt: leer bedeutet unlimitiert, 0 sperrt neue Chat-Anfragen. Das gilt für gemeinsame und persönliche Workspaces gleichermaßen. Bestehende Budgets bleiben unverändert und lassen sich anschließend einzeln anpassen.

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.4
+
+- Workspace creation is restricted to operators. Newly invited accounts receive only their invited workspace. Operators can provision workspaces for existing accounts and set their monthly budget directly at creation (blank means unlimited); existing workspaces and limits are preserved.
+- Operators manage shared monthly chat-token budgets for all workspaces under Settings → Usage & budgets, with current totals and up to twelve months of history. Workspaces remain unlimited by default. All workspace members can see their current usage and limit, but only operators can change it. Budget administration does not grant document or chat access, and usage is not broken down by member.
+- All members see a warning at 80% and an explanation when the budget is exhausted. New chat requests are blocked at the limit; an already started answer completes and can exceed it. Chat requests can run in parallel, so answers already in flight can together exceed the remaining budget.
+- Accounting starts with this release, includes temporary/deleted chats and discarded model answers, and uses provider-reported chat input/output totals. Embeddings and title suggestions are excluded. Months reset in Europe/Berlin; budget changes appear in the workspace audit log.
+- Missing or ambiguous provider usage is shown as incomplete. A limited workspace then blocks further requests for that month until an operator removes the limit; increasing it does not resolve incomplete usage. Connection failures before transmission do not consume the budget.
+- PostgreSQL upgrades from schema 7 to 9, adding budget settings and independent monthly accounting. Existing workspaces start unlimited with no historical backfill. The host updater creates the pre-upgrade backup; rollback requires the previous release and that matching backup. Older supported backups remain restorable into empty targets.
+
 ## 0.2.3
 
 - Operator settings are available through the user menu, bringing account management, administration logs, updates and role management together. The header stays visible; the Raypage logo returns to the archive.

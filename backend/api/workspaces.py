@@ -2,10 +2,11 @@
 from __future__ import annotations
 from fastapi import Depends, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
-from .. import mailer
+from .. import mailer, token_budget
 from ..administration import AdministrationError, cancel_jobs, change_member_role, record
 from ..upload_jobs import try_cleanup_finished_jobs
-from ..db import create_personal_workspace, ensure_personal_workspace
+from ..db import ensure_personal_workspace
+from .admin import require_operator
 from ..security import COOKIE_NAME, LoginLimiter, create_session, hash_password, lookup_session, new_id, now_iso, token_hash, verify_password
 from datetime import datetime, timedelta, timezone
 import secrets
@@ -31,7 +32,7 @@ def register_routes(app):
         return [workspace_shape(conn, r["workspace_id"], user["id"]) for r in ids]
 
     @app.post("/api/workspaces")
-    def create_workspace(body: WorkspaceIn, user=Depends(get_user), conn=Depends(get_conn)):
+    def create_workspace(body: WorkspaceIn, user=Depends(require_operator), conn=Depends(get_conn)):
         name = body.name.strip()
         if not name or len(name) > 80:
             raise HTTPException(422, "Der Name muss zwischen 1 und 80 Zeichen lang sein.")
@@ -41,11 +42,18 @@ def register_routes(app):
             conn.execute("INSERT INTO workspaces(id,name,created_at) VALUES(?,?,?)", (wid, name, now))
             conn.execute("INSERT INTO workspace_members(workspace_id,user_id,role,created_at) VALUES(?,?,?,?)",
                          (wid, user["id"], "owner", now))
+            record(conn, 'workspace.created', actor_id=user['id'], target_id=user['id'], workspace_id=wid)
             conn.execute("COMMIT")
         except BaseException:
             tx_abort(conn)
             raise
         return JSONResponse(workspace_shape(conn, wid, user["id"]), headers=NO_STORE)
+
+    @app.get('/api/workspaces/{workspace_id}/token-budget')
+    def budget_status(workspace_id: str, user=Depends(get_user), conn=Depends(get_conn)):
+        require_member(conn, user, workspace_id)
+        token_budget.flush_pending(settings, app.state.database_lease.check, workspace_id)
+        return JSONResponse(token_budget.status(conn, workspace_id, details=True), headers=NO_STORE)
 
     @app.get("/api/workspaces/{workspace_id}/members")
     def list_members(workspace_id: str, user=Depends(get_user), conn=Depends(get_conn)):
@@ -259,7 +267,9 @@ def register_routes(app):
                                              "Bitte melde dich an und öffne den Einladungslink erneut.")
                 conn.execute("INSERT INTO users(id,email,password_hash,created_at) VALUES(?,?,?,?)",
                              (uid, email, pw_hash, now_iso()))
-                create_personal_workspace(conn, uid)
+                # This account starts with the invited workspace only. Mark bootstrap
+                # complete so subsequent logins cannot create an unlimited archive.
+                conn.execute("INSERT INTO workspace_bootstrap(user_id) VALUES(?)", (uid,))
             elif conn.execute("SELECT 1 FROM users WHERE id=?", (uid,)).fetchone() is None:
                 raise nf()
             conn.execute("INSERT INTO workspace_members(workspace_id,user_id,role,created_at) "

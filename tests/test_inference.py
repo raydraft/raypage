@@ -226,6 +226,7 @@ def test_unreadable_key_encoding_is_safe(monkeypatch,tmp_path):
     ({'total_tokens':2**54}, None),
     ({'prompt_tokens':100,'total_tokens':10}, None),
     ({'prompt_tokens':100,'completion_tokens':50,'total_tokens':120}, None),
+    ({'prompt_tokens':100,'completion_tokens':50,'total_tokens':200}, {'input_tokens':100,'output_tokens':50,'total_tokens':200}),
     (None,None),
     ('unexpected',None),
 ])

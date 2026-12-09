@@ -168,7 +168,8 @@ for (const language of ['de', 'en'] as const) {
     await expect(page.getByRole('region', { name: 'Chat', exact: true })).toHaveCount(0);
     await expect(page.locator('.viewer')).toHaveCount(0);
     await expect(page.locator('.app-header')).toBeVisible();
-    await expect(log.locator('.admin-events > li')).toHaveCount(1);
+    await expect(log.locator('.admin-events > li')).toHaveCount(2);
+    await expect(log.locator('.admin-events')).toContainText(en ? 'Workspace created' : 'Workspace angelegt');
     await expect(log).toContainText('Fiktiver Audit-Beleg');
     await expect(log).toContainText(en ? 'Document added' : 'Dokument hinzugefügt');
     await log.getByLabel(en ? 'Action' : 'Aktion', { exact: true }).selectOption('document.trashed');
@@ -188,12 +189,12 @@ for (const language of ['de', 'en'] as const) {
     await log.getByLabel(en ? 'From' : 'Von', { exact: true }).fill('2099-01-01');
     await expect(log.locator('.admin-events > li')).toHaveCount(0);
     await log.getByRole('button', { name: en ? 'Reset filters' : 'Filter zurücksetzen' }).click();
-    await expect(log.locator('.admin-events > li')).toHaveCount(2);
+    await expect(log.locator('.admin-events > li')).toHaveCount(3);
     expect((await page.request.delete(`/api/documents/${document.id}/permanent`, { headers,
       data: { confirm_title: 'Fiktiver Audit-Beleg' },
     })).ok()).toBeTruthy();
     await log.getByRole('button', { name: en ? 'Refresh log' : 'Protokoll aktualisieren' }).click();
-    await expect(log.locator('.admin-events > li')).toHaveCount(4);
+    await expect(log.locator('.admin-events > li')).toHaveCount(5);
     await expect(log).not.toContainText('Fiktiver Audit-Beleg');
     await expect(log.locator('.admin-events > li').first()).toContainText(en ? 'Document permanently deleted' : 'Dokument endgültig gelöscht');
     await expect(log.locator('.admin-events > li').first()).toContainText(document.id);

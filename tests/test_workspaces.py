@@ -98,7 +98,7 @@ def test_invite_new_account(app, client):
         r = c.post("/api/invites/accept", json={"token": inv["token"], "password": PASSWORD})
         assert r.status_code == 200 and r.json()["user"]["email"] == "neu@example.org"
         names = [w["name"] for w in c.get("/api/workspaces").json()]
-        assert names == ["Persönlicher Workspace", "Team"]
+        assert names == ["Team"]
         assert c.get("/api/auth/status").json()["user"]["email"] == "neu@example.org"
     # Setup bleibt gesperrt, kein offenes Signup
     assert client.post("/api/auth/setup", json={"email": "x@example.org", "password": PASSWORD}).status_code == 409
