@@ -1,6 +1,13 @@
 # Changelog
 
-## 0.2.0 (candidate)
+## 0.2.1
+
+- Workspace owners open a dedicated audit page through the account menu; the header workspace selector controls its scope. They can inspect document activity alongside invitation and member events, filter by action and local date range, and load older entries.
+- Uploads, incoming-folder imports, document versions, capture metadata, scan splits, trash, restore and permanent deletion write audit events in the action transaction. Permanent deletion records its start separately from completion, including safe retries.
+- Document history retains IDs and changed field names without document text or historical metadata values. Current titles are visible until permanent deletion starts. Instance operator logs do not expose document activity.
+- PostgreSQL upgrades to schema 5 while preserving existing events. Back up with the old release first; rollback to 0.2.0 requires its matching pre-upgrade backup. Existing schema 1–4 and legacy SQLite backups remain restorable into empty targets. No historical document activity is backfilled.
+
+## 0.2.0
 
 ### Added
 

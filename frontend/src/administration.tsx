@@ -1,55 +1,140 @@
 import { FormEvent, useEffect, useId, useRef, useState } from "react";
-import { api, errorText } from "./api";
+import { api, errorText, WorkspaceInfo } from "./api";
 import { locale, systemText, t } from "./i18n";
 import { Modal, Spinner } from "./ui";
 
 type Account = { id: string; email: string; disabled_at: string | null; is_operator: boolean };
 type Event = { id: string; created_at: string; action: string; actor_kind: string;
   actor_email: string | null; actor_id: string | null; target_email: string | null; target_id: string | null;
-  invitation_email: string | null; invitation_id: string | null };
-type Page<T> = { items: T[]; next_cursor: number | null };
+  invitation_email: string | null; invitation_id: string | null;
+  document_id: string | null; document_title: string | null; version_number: number | null;
+  changed_fields: string[]; origin: string | null };
+type Page<T, Cursor = number> = { items: T[]; next_cursor: Cursor | null };
 
-export function AuditLog({ workspaceId, revision = 0 }: { workspaceId?: string; revision?: number }) {
-  const [page, setPage] = useState<Page<Event>>({ items: [], next_cursor: null });
+export function AuditLog({ workspaceId, revision = 0, showTitle = true }: { workspaceId?: string; revision?: number; showTitle?: boolean }) {
+  const [page, setPage] = useState<Page<Event, string>>({ items: [], next_cursor: null });
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [action, setAction] = useState("");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
   const pending = useRef<AbortController | null>(null);
   const base = workspaceId ? `/workspaces/${workspaceId}/events` : "/admin/events";
-  const load = async (before = 0) => {
+  const load = async (before = "0") => {
     pending.current?.abort();
     const controller = new AbortController();
     pending.current = controller; setBusy(true); setError("");
+    if (before === "0") setPage({ items: [], next_cursor: null });
     try {
-      const result = await api<Page<Event>>(`${base}?before=${before}`, { signal: controller.signal });
+      const query = new URLSearchParams({ before });
+      if (workspaceId) {
+        if (action) query.set("action", action);
+        const boundary = (value: string, inclusiveEnd = false) => {
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) throw new Error("Ungültiger Protokollzeitraum.");
+          const date = new Date(`${value}T00:00:00`);
+          if (inclusiveEnd) date.setDate(date.getDate() + 1);
+          if (!Number.isFinite(date.getTime()) || date.getUTCFullYear() < 1 || date.getUTCFullYear() > 9999)
+            throw new Error("Ungültiger Protokollzeitraum.");
+          return date.toISOString();
+        };
+        if (from) query.set("since", boundary(from));
+        if (to) query.set("until", boundary(to, true));
+        if (from && to && from > to) throw new Error("Das Ende muss nach dem Beginn liegen.");
+      }
+      const result = await api<Page<Event, string>>(`${base}?${query}`, { signal: controller.signal });
       if (controller.signal.aborted) return;
-      setPage(old => ({ ...result, items: before ? [...old.items, ...result.items] : result.items }));
+      setPage(old => ({ ...result, items: before !== "0" ? [...old.items, ...result.items] : result.items }));
     } catch (e) { if (!controller.signal.aborted) setError(errorText(e)); }
     finally { if (!controller.signal.aborted) setBusy(false); }
   };
-  useEffect(() => { void load(); return () => pending.current?.abort(); }, [base, revision]);
+  useEffect(() => { void load(); return () => pending.current?.abort(); }, [base, revision, action, from, to]);
   const labels: Record<string, string> = {
     "account.disabled": t("Konto gesperrt"), "account.enabled": t("Konto entsperrt"),
     "operator.granted": t("Betreiberrechte erteilt"), "operator.revoked": t("Betreiberrechte entzogen"),
+    "document.created": t("Dokument hinzugefügt"), "document.version_added": t("Dokumentversion hinzugefügt"),
+    "document.metadata_changed": t("Dokumentangaben geändert"), "document.trashed": t("Dokument in den Papierkorb verschoben"),
+    "document.restored": t("Dokument wiederhergestellt"), "document.purge_started": t("Endgültiges Löschen begonnen"),
+    "document.purged": t("Dokument endgültig gelöscht"),
     "member.removed": t("Mitglied entfernt"), "invitation.created": t("Einladung erstellt"),
     "invitation.revoked": t("Einladung widerrufen"), "invitation.accepted": t("Einladung angenommen"),
   };
-  return <section className="workspace-section">
-    <h3>{t("Verwaltungsprotokoll")}</h3>
-    <button className="secondary" disabled={busy} onClick={() => void load()}>{t("Protokoll aktualisieren")}</button>
+  const fieldLabels: Record<string, string> = { title: t("Titel"), sender: t("Absender"),
+    designation: t("Bezeichnung"), document_date: t("Dokumentdatum") };
+  const origins: Record<string, string> = { upload: t("Upload"), inbox: t("Eingangsordner"),
+    demo: t("Demo"), scan: t("Scan-Erfassung") };
+  return <section className="workspace-section audit-log">
+    {showTitle && <h3>{workspaceId ? t("Workspace-Audit-Log") : t("Verwaltungsprotokoll")}</h3>}
+    {workspaceId && <>
+      <div className="audit-filters">
+        <label>{t("Aktion")}<select aria-label={t("Aktion")} value={action} onChange={event => setAction(event.target.value)}>
+          <option value="">{t("Alle Aktionen")}</option>
+          <optgroup label={t("Dokumente")}>
+            {Object.entries(labels).filter(([key]) => key.startsWith("document."))
+              .map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+          </optgroup>
+          <optgroup label={t("Einladungen und Mitglieder")}>
+            {Object.entries(labels).filter(([key]) => key.startsWith("invitation.") || key.startsWith("member."))
+              .map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+          </optgroup>
+        </select></label>
+        <label>{t("Von")}<input type="date" value={from} max={to || undefined} onChange={event => setFrom(event.target.value)} /></label>
+        <label>{t("Bis einschließlich")}<input type="date" value={to} min={from || undefined} onChange={event => setTo(event.target.value)} /></label>
+        <button className="secondary" onClick={() => { setAction(""); setFrom(""); setTo(""); }}>{t("Filter zurücksetzen")}</button>
+        <button className="secondary" disabled={busy} onClick={() => void load()}>{t("Protokoll aktualisieren")}</button>
+      </div>
+    </>}
+    {!workspaceId && <button className="secondary" disabled={busy} onClick={() => void load()}>{t("Protokoll aktualisieren")}</button>}
     {error && <div className="error-box" role="alert">{systemText(error)}</div>}
-    {busy && <Spinner />}
-    {!busy && !error && !page.items.length && <p>{t("Noch keine Verwaltungsaktionen.")}</p>}
+    <p role="status" aria-live="polite" className="audit-status">
+      {busy ? <><Spinner /> {t("Protokoll wird geladen …")}</> : !error && (page.items.length
+        ? t("{0} Ereignisse geladen", { 0: page.items.length })
+        : workspaceId ? t("Keine Ereignisse für diese Auswahl.") : t("Noch keine Verwaltungsaktionen."))}
+    </p>
     <ol className="admin-events">{page.items.map(event => <li key={event.id}>
-      <strong>{labels[event.action] || event.action}</strong>
-      <time dateTime={event.created_at}>{new Date(event.created_at).toLocaleString(locale())}</time>
-      <span>{t("Ausgeführt von")}: {event.actor_kind === "host" ? t("Serververwaltung")
-        : event.actor_kind === "setup" ? t("Ersteinrichtung") : event.actor_email || event.actor_id}</span>
-      {event.target_id && <span>{t("Ziel")}: {event.invitation_email || event.target_email || event.target_id}</span>}
-      {event.invitation_id && <span>{t("Einladungs-ID")}: {event.invitation_id}</span>}
+      <div className="audit-event-action">
+        <strong>{labels[event.action] || event.action}</strong>
+        <time dateTime={event.created_at}>{new Date(event.created_at).toLocaleString(locale())}</time>
+      </div>
+      <div className="audit-event-target">
+        {event.document_id ? <>
+          <strong>{event.document_title || t("Gelöschtes Dokument")}</strong>
+          <span className="audit-event-id">{t("Dokument-ID")}: {event.document_id}</span>
+          <div className="audit-event-details">
+            {event.version_number !== null && <span>{t("Version")}: {event.version_number}</span>}
+            {event.origin && <span>{t("Herkunft")}: {origins[event.origin] || event.origin}</span>}
+          </div>
+          {!!event.changed_fields?.length && <span>{t("Geänderte Felder")}: {event.changed_fields.map(field => fieldLabels[field] || field).join(", ")}</span>}
+        </> : <>
+          {event.target_id && <strong>{event.invitation_email || event.target_email || event.target_id}</strong>}
+          {event.invitation_id ? <span className="audit-event-id">{t("Einladungs-ID")}: {event.invitation_id}</span>
+            : event.target_id && <span className="audit-event-id">{t("Ziel-ID")}: {event.target_id}</span>}
+        </>}
+      </div>
+      <div className="audit-event-actor">
+        <span className="audit-event-label">{t("Ausgeführt von")}</span>
+        <span>{event.actor_kind === "host" ? t("Serververwaltung")
+          : event.actor_kind === "setup" ? t("Ersteinrichtung") : event.actor_email || event.actor_id}</span>
+      </div>
     </li>)}</ol>
     {page.next_cursor !== null && <button className="secondary" disabled={busy}
       onClick={() => void load(page.next_cursor!)}>{t("Weitere laden")}</button>}
   </section>;
+}
+
+export function WorkspaceAuditPage({ workspace, onClose, revision }: { workspace: WorkspaceInfo; onClose: () => void; revision: number }) {
+  const title = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { if (!document.querySelector("dialog[open]")) title.current?.focus(); }, [workspace.id]);
+  return <main className="audit-page" aria-labelledby="workspace-audit-title">
+    <div className="audit-page-content">
+      <div className="audit-page-heading">
+        <div><h1 ref={title} tabIndex={-1} id="workspace-audit-title">{t("Workspace-Audit-Log")}</h1>
+          <p className="audit-workspace-name">{workspace.name}</p></div>
+        <button className="secondary" onClick={onClose}>{t("Zurück zum Archiv")}</button>
+      </div>
+      {workspace.role === "owner" ? <AuditLog key={workspace.id} workspaceId={workspace.id} revision={revision} showTitle={false} />
+        : <p role="status">{t("Das Audit-Log ist nur für Eigentümer dieses Workspaces sichtbar. Wähle oben einen anderen Workspace oder kehre zum Archiv zurück.")}</p>}
+    </div>
+  </main>;
 }
 
 export function Administration({ userId, onClose }: { userId: string; onClose: () => void }) {

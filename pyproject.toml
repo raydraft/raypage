@@ -1,6 +1,6 @@
 [project]
 name = "raypage"
-version = "0.2.0"
+version = "0.2.1"
 description = "Private document archive with verifiable answers"
 readme = "README.md"
 license = "AGPL-3.0-only"

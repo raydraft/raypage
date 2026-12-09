@@ -248,6 +248,8 @@ def test_concurrent_purge_is_idempotent(client, app):
     lc.finish_purge(c1, ws, d, inv1)
     lc.finish_purge(c2, ws, d, inv2)  # Dokument schon weg: kein Fehler
     assert c1.execute("SELECT COUNT(*) FROM documents").fetchone()[0] == 0
+    assert [tuple(row) for row in c1.execute("SELECT actor_id,actor_kind FROM admin_events "
+                                            "WHERE document_id=? AND action='document.purged'", (d,))] == [(uid, 'account')]
     c1.close()
     c2.close()
 

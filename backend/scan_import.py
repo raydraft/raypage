@@ -17,6 +17,7 @@ from .storage.transactions import COMMIT_FAILURES, commit_files
 from .storage.postgres import validate_text
 from .storage.lease import LeaseLost
 from .access import AccessRevoked
+from .administration import record_document
 
 from . import extraction, document_lifecycle as lifecycle
 from .ingest import IngestError, _cleanup, _index, _write
@@ -137,7 +138,10 @@ def commit(conn, settings, workspace_id, user_id, version_id, groups, excluded):
                 conn.executemany("INSERT INTO chunks(id,version_id,page,text,boxes,lines) VALUES(?,?,?,?,?,?)",
                                  [(new_id(), vid, c["page"], c["text"], json.dumps(c["boxes"]),
                                    json.dumps(c.get("lines", []))) for c in chunks])
+                record_document(conn, 'document.created', workspace_id, user_id, did,
+                                version_id=vid, version_number=1, origin='scan')
             conn.execute("UPDATE documents SET deleted_at=? WHERE id=?", (created, row["document_id"]))
+            record_document(conn, 'document.trashed', workspace_id, user_id, row['document_id'], origin='scan')
             lifecycle.bump_revision(conn, workspace_id)
             commit_files(conn)
         except BaseException:

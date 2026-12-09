@@ -1,6 +1,9 @@
 """Explicit host/operator authority and transactional administrative events."""
+import json
+
 from .access import active_account, operator
 from .security import new_id, now_iso
+from .storage.schema import DOCUMENT_ACTIONS
 
 
 class AdministrationError(ValueError):
@@ -8,12 +11,26 @@ class AdministrationError(ValueError):
 
 
 def record(conn, action, actor_id=None, target_id=None, workspace_id=None, actor_kind='account',
-           invitation_id=None, invitation_email=None):
+           invitation_id=None, invitation_email=None, document_id=None, version_id=None,
+           version_number=None, changed_fields=(), origin=None):
     if not conn.in_transaction:
         raise RuntimeError('Administrative events must share the action transaction')
-    conn.execute('INSERT INTO admin_events(id,created_at,actor_id,actor_kind,action,target_id,workspace_id,invitation_id,invitation_email) '
-                 'VALUES(?,?,?,?,?,?,?,?,?)',
-                 (new_id(), now_iso(), actor_id, actor_kind, action, target_id, workspace_id, invitation_id, invitation_email))
+    conn.execute('INSERT INTO admin_events(id,created_at,actor_id,actor_kind,action,target_id,workspace_id,invitation_id,invitation_email,'
+                 'document_id,version_id,version_number,changed_fields,origin) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+                 (new_id(), now_iso(), actor_id, actor_kind, action, target_id, workspace_id, invitation_id, invitation_email,
+                  document_id, version_id, version_number, json.dumps(list(changed_fields)), origin))
+
+
+def record_document(conn, action, workspace_id, actor_id, document_id, *, version_id=None,
+                    version_number=None, changed_fields=(), origin=None):
+    """Keep stable identifiers and field names, never document text or metadata values."""
+    if action not in DOCUMENT_ACTIONS or not set(changed_fields) <= {'title', 'sender', 'designation', 'document_date'}:
+        raise ValueError('Invalid document event')
+    if origin not in (None, 'upload', 'inbox', 'demo', 'scan'):
+        raise ValueError('Invalid document event origin')
+    record(conn, action, actor_id=actor_id, actor_kind='account' if actor_id else 'host',
+           workspace_id=workspace_id, document_id=document_id, version_id=version_id,
+           version_number=version_number, changed_fields=changed_fields, origin=origin)
 
 
 def cancel_jobs(conn, user_id, workspace_id=None):

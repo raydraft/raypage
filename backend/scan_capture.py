@@ -10,6 +10,7 @@ from .storage.transactions import COMMIT_FAILURES, commit_files
 from .storage.postgres import validate_text
 from .storage.lease import LeaseLost
 from .access import AccessRevoked
+from .administration import record_document
 
 from . import document_lifecycle as lifecycle, scan_import
 from .ingest import IngestError, _cleanup, _write
@@ -164,8 +165,13 @@ def save_item(conn, settings, workspace_id, user_id, import_id, item_id, metadat
                 scan_import.source(conn, settings, workspace_id, user_id, job["source_version_id"])
                 created = now_iso()
                 if unchanged:
+                    previous = conn.execute('SELECT title,sender,designation,document_date FROM documents WHERE id=?', (did,)).fetchone()
+                    changed = [key for key, value in {'title': title, **values}.items() if previous[key] != value]
                     conn.execute("UPDATE documents SET title=?,sender=?,designation=?,document_date=? WHERE id=?",
                                  (title, values["sender"], values["designation"], values["document_date"], did))
+                    if changed:
+                        record_document(conn, 'document.metadata_changed', workspace_id, user_id, did,
+                                        version_id=vid, version_number=row['number'], changed_fields=changed, origin='scan')
                 else:
                     conn.execute("INSERT INTO documents(id,user_id,title,created_at,workspace_id,sender,designation,document_date) "
                                  "VALUES(?,?,?,?,?,?,?,?)", (did, user_id, title, created, workspace_id,
@@ -177,10 +183,13 @@ def save_item(conn, settings, workspace_id, user_id, import_id, item_id, metadat
                                   len(pages), created, note, "ready" if chunks and all(c["embedding"] for c in chunks) else "keyword_only"))
                     conn.executemany("INSERT INTO chunks(id,version_id,page,text,boxes,lines,embedding,embedding_space) VALUES(?,?,?,?,?,?,?,?)",
                                      [(new_id(), vid, c["page"], c["text"], c["boxes"], c["lines"], c["embedding"], c["embedding_space"]) for c in chunks])
+                    record_document(conn, 'document.created', workspace_id, user_id, did,
+                                    version_id=vid, version_number=1, origin='scan')
                 conn.execute("UPDATE scan_items SET saved_at=?,document_id=? WHERE id=?", (created, did, item_id))
                 remaining = conn.execute("SELECT 1 FROM scan_items WHERE import_id=? AND saved_at IS NULL", (import_id,)).fetchone()
                 if not remaining and not unchanged:
                     conn.execute("UPDATE documents SET deleted_at=? WHERE id=?", (created, row["document_id"]))
+                    record_document(conn, 'document.trashed', workspace_id, user_id, row['document_id'], origin='scan')
                 lifecycle.bump_revision(conn, workspace_id)
             commit_files(conn)
             published = not duplicate

@@ -1,3 +1,4 @@
+import { WorkspaceAuditPage } from "./administration";
 import { AccountMenu } from "./account-menu";
 import { systemText, t } from "./i18n";
 import React, { useContext, useEffect, useRef, useState } from "react";
@@ -17,7 +18,10 @@ import { DocumentLibrary } from "./document-library";
 import { ConversationLibrary, AnswerText, TokenUsage } from "./conversations";
 import { Viewer } from "./document-viewer";
 
-export function Workspace({ user, onLogout, workspaceControls }: { user: User; onLogout: () => void; workspaceControls: React.ReactNode }) {
+export function Workspace({ user, onLogout, workspaceControls, auditOpen, onAuditChange, auditRevision }: {
+  user: User; onLogout: () => void; workspaceControls: React.ReactNode;
+  auditOpen: boolean; onAuditChange: (open: boolean) => void; auditRevision: number;
+}) {
   const { api } = useWorkspaceApi();
   const workspace = useContext(WorkspaceContext)!;
   const inbox = useInboxStatus(workspace.role === "owner" ? workspace.id : undefined);
@@ -46,6 +50,8 @@ export function Workspace({ user, onLogout, workspaceControls }: { user: User; o
     [mobilePane, setMobilePane] = useState<"chat" | "document">("chat");
   const bottom = useRef<HTMLDivElement>(null),
     textarea = useRef<HTMLTextAreaElement>(null);
+  const archiveMain = useRef<HTMLElement>(null);
+  const wasAuditOpen = useRef(auditOpen);
   const pendingUploads = useRef(new Set<string>());
   const [viewerRevision, setViewerRevision] = useState(0);
   const openingJob = useRef(false);
@@ -64,6 +70,7 @@ export function Workspace({ user, onLogout, workspaceControls }: { user: User; o
     const document = current.find(d => d.id === job.result_document_id);
     if (!document) throw new Error("Das Dokument ist nicht mehr im Archiv verfügbar.");
     pendingUploads.current.delete(job.id);
+    onAuditChange(false);
     setModal(null);
     if (job.needs_review) setScanQueue([document]);
     else {
@@ -106,8 +113,15 @@ export function Workspace({ user, onLogout, workspaceControls }: { user: User; o
     return () => { alive = false; clearTimeout(timer); };
   }, [api]);
   useEffect(() => {
-    bottom.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-  }, [messages, busy]);
+    if (!auditOpen) {
+      bottom.current?.scrollIntoView({ behavior: wasAuditOpen.current ? "instant" : "smooth", block: "end" });
+      if (wasAuditOpen.current && !document.querySelector("dialog[open]")) {
+        if (mobilePane === "chat" && !textarea.current?.disabled) textarea.current?.focus();
+        else archiveMain.current?.focus();
+      }
+    }
+    wasAuditOpen.current = auditOpen;
+  }, [messages, busy, auditOpen]);
   const openCitation = (c: Citation) => {
     if (unavailable(c)) return;
     setSelection({
@@ -198,6 +212,7 @@ export function Workspace({ user, onLogout, workspaceControls }: { user: User; o
     }
   };
   const newChat = () => {
+    onAuditChange(false);
     setMessages([]);
     setChatUsage(undefined);
     setConversationId(undefined);
@@ -217,6 +232,7 @@ export function Workspace({ user, onLogout, workspaceControls }: { user: User; o
   const openConversation = async (c: Conversation) => {
     try {
       const loaded = await api<Message[]>(`/conversations/${c.id}/messages`);
+      onAuditChange(false);
       setMessages(loaded);
       setChatUsage(undefined);
       setConversationId(c.id);
@@ -261,7 +277,7 @@ export function Workspace({ user, onLogout, workspaceControls }: { user: User; o
         <Brand />
         {workspaceControls}
         <nav>
-          <button className="nav-button" aria-label={t("Dokumente")} onClick={() => setModal("library")}>
+          <button className="nav-button" aria-label={t("Dokumente")} onClick={() => { onAuditChange(false); setModal("library"); }}>
             <FolderOpen size={18} />
             <span>{t("Dokumente")}</span>
             <span className="count-badge">{docs.length}</span>
@@ -269,7 +285,7 @@ export function Workspace({ user, onLogout, workspaceControls }: { user: User; o
           <button
             className="nav-button"
             disabled={busy}
-            onClick={() => setModal("conversations")}
+            onClick={() => { onAuditChange(false); setModal("conversations"); }}
             title={t("Gesprächsverlauf")}
             aria-label={t("Gespräche")}
           >
@@ -279,20 +295,24 @@ export function Workspace({ user, onLogout, workspaceControls }: { user: User; o
           <div className="header-divider" />
           <button className={`nav-button jobs-button ${uploads.active ? "jobs-active" : ""}`}
             aria-label={t("Eingang und Aufträge{0}{1}{2}", { 0: awaitingReview ? t(", {0} zu prüfen", { 0: awaitingReview }) : "", 1: failedJobs ? t(", {0} fehlgeschlagen", { 0: failedJobs }) : "", 2: inboxError ? t(", Ordnerfehler") : "" })}
-            onClick={() => setModal("jobs")}>
+            onClick={() => { onAuditChange(false); setModal("jobs"); }}>
             {inboxError || failedJobs ? <AlertCircle size={18} /> : uploads.active ? <LoaderCircle size={18} className="spin" /> : <ListTodo size={18} />}
             <span>{t("Eingang")}</span>{!!awaitingReview && <span className="count-badge">{awaitingReview} {t("zu prüfen")}</span>}
             {!!uploads.active && <span className="count-badge">{uploads.active} {t("in Arbeit")}</span>}
             {!!failedJobs && <span className="count-badge">{failedJobs} {t("fehlgeschlagen")}</span>}
             {!!inboxError && <span className="count-badge">{t("Ordnerfehler")}</span>}
           </button>
-          <button className="primary compact" aria-label={t("Hochladen")} onClick={() => upload()}>
+          <button className="primary compact" aria-label={t("Hochladen")} onClick={() => { onAuditChange(false); upload(); }}>
             <Plus size={18} />
             <span>{t("Hochladen")}</span>
           </button>
-          <AccountMenu user={user} onLogout={onLogout} />
+          <AccountMenu user={user} onLogout={onLogout} onAudit={workspace.role === "owner" ? () => {
+            onAuditChange(true);
+            requestAnimationFrame(() => document.getElementById("workspace-audit-title")?.focus());
+          } : undefined} />
         </nav>
       </header>
+      {auditOpen ? <WorkspaceAuditPage workspace={workspace} revision={auditRevision} onClose={() => onAuditChange(false)} /> : <>
       <div className="mobile-tabs">
         <button
           className={mobilePane === "chat" ? "active" : ""}
@@ -307,7 +327,7 @@ export function Workspace({ user, onLogout, workspaceControls }: { user: User; o
         >
           <File size={16} /> {t("Dokument")} </button>
       </div>
-      <main className={"workspace show-" + mobilePane}>
+      <main ref={archiveMain} tabIndex={-1} className={"workspace show-" + mobilePane}>
         <section className="chat-panel" aria-label="Chat">
           <div className="chat-heading">
             <h1>Chat</h1>
@@ -502,6 +522,7 @@ export function Workspace({ user, onLogout, workspaceControls }: { user: User; o
           onRefresh={refreshDocs}
         />
       </main>
+      </>}
       <footer className="app-footer">
         <span>
           <LockKeyhole size={12} /> {t("Lokale Ablage")}<span className="footer-separator">/</span> {t("KI über")} {health?.provider === "hetzner" ? "Hetzner" : health?.provider === "ollama" ? "Ollama" : health?.provider === "lmstudio" ? "LM Studio" : t("konfigurierte Dienste")}
@@ -550,6 +571,7 @@ export function Workspace({ user, onLogout, workspaceControls }: { user: User; o
         }} wide>
         <ScanReview key={scanQueue[0].latest_version.id} versionId={scanQueue[0].latest_version.id}
           onBusy={setScanBusy} onProgress={refreshCapture} onDone={async result => {
+            onAuditChange(false);
             if (result.source_trashed) await documentChanged(scanQueue[0], "trash");
             else {
               await refreshCapture();
@@ -572,6 +594,7 @@ export function Workspace({ user, onLogout, workspaceControls }: { user: User; o
           docs={docs}
           onClose={() => setModal(null)}
           onOpen={(d) => {
+            onAuditChange(false);
             setSelection({
               documentId: d.id,
               versionId: d.latest_version.id,
@@ -581,7 +604,7 @@ export function Workspace({ user, onLogout, workspaceControls }: { user: User; o
             setMobilePane("document");
           }}
           onUpload={() => upload()}
-          onResume={d => { setModal(null); setScanQueue([d]); }}
+          onResume={d => { onAuditChange(false); setModal(null); setScanQueue([d]); }}
           onChanged={documentChanged}
           onOCR={async versionId => {
             await api(`/versions/${versionId}/ocr`, { method: "POST", body: JSON.stringify({ request_id: crypto.randomUUID() }) });

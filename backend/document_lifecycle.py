@@ -13,6 +13,7 @@ from pathlib import Path
 
 from .security import now_iso
 from .access import membership
+from .administration import record_document
 
 log = logging.getLogger("raypage")
 UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
@@ -77,6 +78,7 @@ def trash_document(conn, workspace_id: str, user_id: str, document_id: str) -> N
             raise LifecycleError(409, "Das Dokument wird gerade endgültig gelöscht.")
         if doc["deleted_at"] is None:
             conn.execute("UPDATE documents SET deleted_at=? WHERE id=?", (now_iso(), document_id))
+            record_document(conn, 'document.trashed', workspace_id, user_id, document_id)
             bump_revision(conn, workspace_id)
     _tx(conn, run)
 
@@ -90,6 +92,7 @@ def restore_document(conn, workspace_id: str, user_id: str, document_id: str) ->
             raise LifecycleError(409, "Das Dokument wird gerade endgültig gelöscht und kann nicht wiederhergestellt werden.")
         if doc["deleted_at"] is not None:
             conn.execute("UPDATE documents SET deleted_at=NULL WHERE id=?", (document_id,))
+            record_document(conn, 'document.restored', workspace_id, user_id, document_id)
             bump_revision(conn, workspace_id)
     _tx(conn, run)
 
@@ -137,6 +140,8 @@ def begin_purge(conn, workspace_id: str, user_id: str, document_id: str, confirm
                                 (document_id,)).fetchall()
         ids = [v["id"] for v in versions]
         conn.execute("UPDATE documents SET purge_pending=1 WHERE id=?", (document_id,))
+        if not doc['purge_pending']:
+            record_document(conn, 'document.purge_started', workspace_id, user_id, document_id)
         for vid in ids:
             conn.execute("DELETE FROM chunks WHERE version_id=?", (vid,))
         _scrub_citations(conn, workspace_id, document_id, ids)
@@ -191,7 +196,7 @@ def remove_files(uploads_dir: Path, inventory: list[dict]) -> int:
     return failures
 
 
-def finish_purge(conn, workspace_id: str, document_id: str, inventory: list[dict]) -> None:
+def finish_purge(conn, workspace_id: str, document_id: str, inventory: list[dict], actor_id: str | None = None) -> None:
     """Complete an already-authorized purge using begin_purge's server-side inventory.
 
     Files have irreversibly gone. Finish bookkeeping even if the initiating
@@ -209,6 +214,15 @@ def finish_purge(conn, workspace_id: str, document_id: str, inventory: list[dict
         current = {r["id"] for r in conn.execute("SELECT id FROM versions WHERE document_id=?", (document_id,))}
         if not current <= removed:
             raise LifecycleError(503, "Das Dokument konnte nicht vollständig gelöscht werden. Bitte erneut versuchen.")
+        # Attribute completion to the current authorized call, including retries
+        # by another owner. Internal recovery may only have the original actor.
+        completed_by = actor_id
+        if completed_by is None:
+            started = conn.execute("SELECT actor_id FROM admin_events WHERE workspace_id=? AND document_id=? "
+                                   "AND action='document.purge_started' ORDER BY rowid DESC LIMIT 1",
+                                   (workspace_id, document_id)).fetchone()
+            completed_by = started['actor_id'] if started else None
+        record_document(conn, 'document.purged', workspace_id, completed_by, document_id)
         conn.execute("DELETE FROM chunks WHERE version_id IN (SELECT id FROM versions WHERE document_id=?)", (document_id,))
         conn.execute("DELETE FROM versions WHERE document_id=?", (document_id,))
         conn.execute("DELETE FROM documents WHERE id=?", (document_id,))
@@ -227,7 +241,7 @@ def purge_document(conn, uploads_dir: Path, workspace_id: str, user_id: str, doc
     if remove_files(uploads_dir, inventory):
         raise LifecycleError(503, "Nicht alle Dateien konnten gelöscht werden. Das Dokument bleibt im Papierkorb; "
                                   "bitte das endgültige Löschen erneut versuchen.")
-    finish_purge(conn, workspace_id, document_id, inventory)
+    finish_purge(conn, workspace_id, document_id, inventory, actor_id=user_id)
 
 
 # ---------- Quellenstatus ----------

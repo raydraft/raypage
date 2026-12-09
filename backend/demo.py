@@ -35,7 +35,7 @@ def import_demo(conn, settings, workspace_id: str, user_id: str) -> tuple[int, l
             try:
                 res = ingest(conn, settings, workspace_id, user_id, item["filename"], item["data"], title=item["title"],
                              document_id=doc["id"] if doc else None, note=item["note"],
-                             demo_key=None if doc else item["doc_key"])
+                             demo_key=item["doc_key"])
             except IngestError as e:
                 if e.status == 409 and attempt == 0:
                     continue  # parallele Anfrage hat gewonnen

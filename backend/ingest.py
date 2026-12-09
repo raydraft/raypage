@@ -12,6 +12,7 @@ from .storage.transactions import COMMIT_FAILURES, commit_files
 from .storage.postgres import validate_text
 from .storage.lease import LeaseLost
 from .access import AccessRevoked, membership
+from .administration import record_document
 
 from . import extraction
 from .document_lifecycle import capture_pending, bump_revision
@@ -181,6 +182,13 @@ def ingest(conn, settings: Settings, workspace_id: str, user_id: str, filename: 
                                        (document_id, version_id, created, job_id, workspace_id, user_id))
                 if updated.rowcount != 1:
                     raise IngestError(409, "Der Upload wurde bereits verarbeitet.")
+            origin = 'demo' if demo_key else 'upload'
+            if job_id and conn.execute('SELECT 1 FROM inbox_receipts WHERE job_id=? AND workspace_id=?',
+                                       (job_id, workspace_id)).fetchone():
+                origin = 'inbox'
+            record_document(conn, 'document.created' if number == 1 else 'document.version_added',
+                            workspace_id, user_id, document_id, version_id=version_id,
+                            version_number=number, origin=origin)
             bump_revision(conn, workspace_id)
             commit_files(conn)
         except BaseException:

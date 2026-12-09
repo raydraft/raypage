@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 
 from backend.administration import AdministrationError, change_account, set_operator
 from backend.db import connect
+from backend.storage.schema import SCHEMA_VERSION
 from backend.security import COOKIE_NAME, new_id, now_iso, token_hash
 from conftest import PASSWORD, make_pdf
 
@@ -178,7 +179,7 @@ def test_upgrade_does_not_promote_existing_accounts(app, client, version):
         conn.execute('UPDATE raypage_schema SET version=?', (version,))
         initialize(conn)
         initialize(conn)
-        assert conn.execute('SELECT version,archive_id FROM raypage_schema').fetchone() == (4, binding)
+        assert conn.execute('SELECT version,archive_id FROM raypage_schema').fetchone() == (SCHEMA_VERSION, binding)
         assert conn.execute('SELECT COUNT(*) FROM account_controls').fetchone()[0] == 0
     assert client.get('/api/admin/status').json() == {'is_operator': False, 'operator_setup_required': True}
     assert client.get('/api/admin/accounts').status_code == 403
@@ -205,7 +206,7 @@ def test_host_grant_revokes_sessions_and_protects_last_operator(app, client, sec
     assert second_client.get('/api/admin/accounts').status_code == 200
 
 
-@pytest.mark.parametrize('version', [2, 3, 4])
+@pytest.mark.parametrize('version', [2, 3, 4, 5])
 def test_backup_restore_administration_and_old_schema(app, tmp_path, version):
     from scripts.backup import create_backup, restore_backup
     from scripts.manage_accounts import manage
@@ -216,7 +217,7 @@ def test_backup_restore_administration_and_old_schema(app, tmp_path, version):
     assert manage(settings.data_dir, settings.database_url, 'list')[0]['is_operator']
     source = tmp_path / 'current.zip'
     create_backup(settings.data_dir, source, settings.database_url)
-    if version < 4:
+    if version < 5:
         previous = tmp_path / 'previous.zip'
         with zipfile.ZipFile(source) as src, zipfile.ZipFile(previous, 'w') as dst:
             metadata = json.loads(src.read('backup.json'))
@@ -232,10 +233,13 @@ def test_backup_restore_administration_and_old_schema(app, tmp_path, version):
                 import csv, hashlib, io
                 name = 'db/tables/admin_events.csv'
                 fields = metadata['database']['tables']['admin_events']['columns']
-                assert fields[-2:] == ['invitation_id', 'invitation_email']
-                metadata['database']['tables']['admin_events']['columns'] = fields[:-2]
+                excluded = {'document_id', 'version_id', 'version_number', 'changed_fields', 'origin'}
+                if version == 3:
+                    excluded.update(('invitation_id', 'invitation_email'))
+                retained = [i for i, field in enumerate(fields) if field not in excluded]
+                metadata['database']['tables']['admin_events']['columns'] = [fields[i] for i in retained]
                 output = io.StringIO(newline='')
-                csv.writer(output, lineterminator='\n').writerows(row[:-2] for row in csv.reader(io.StringIO(src.read(name).decode())))
+                csv.writer(output, lineterminator='\n').writerows([row[i] for i in retained] for row in csv.reader(io.StringIO(src.read(name).decode())))
                 replacement[name] = output.getvalue().encode()
                 metadata['sha256'][name] = hashlib.sha256(replacement[name]).hexdigest()
             for name in src.namelist():
@@ -412,7 +416,7 @@ def test_schema_three_upgrade_preserves_existing_roles_and_events(app, client):
         conn.execute('UPDATE raypage_schema SET version=3')
         initialize(conn)
         initialize(conn)
-        assert conn.execute('SELECT version FROM raypage_schema').fetchone()[0] == 4
+        assert conn.execute('SELECT version FROM raypage_schema').fetchone()[0] == SCHEMA_VERSION
         assert conn.execute('SELECT is_operator FROM account_controls').fetchone()[0]
         assert conn.execute('SELECT action,invitation_id,invitation_email FROM admin_events').fetchone() == ('operator.granted', None, None)
 
@@ -505,3 +509,197 @@ def test_cleanup_lock_timeout_rolls_back_and_keeps_connection_usable(app, client
             assert path.exists()  # No deletion without acquiring the lock.
         finally:
             holder.rollback()
+
+
+def audit_url(client):
+    return '/api/workspaces/' + client.get('/api/workspaces').json()[0]['id'] + '/events'
+
+
+def test_document_audit_lifecycle_and_privacy(client, second_client):
+    from conftest import upload
+    pdf = make_pdf(['Private body not retained in audit history.'])
+    doc = upload(client, pdf, title='Fictional original').json()['document']['id']
+    url = audit_url(client)
+    created = client.get(url).json()['items'][0]
+    assert (created['action'], created['document_id'], created['version_number'], created['origin']) == ('document.created', doc, 1, 'upload')
+    assert created['actor_email'] == 'a@example.org'
+    assert second_client.get(url).status_code == 404
+    assert upload(client, make_pdf(['A revised fictional document.']), document_id=doc).status_code == 200
+    assert upload(client, pdf, document_id=doc).status_code == 409
+    for _ in range(2):
+        assert client.post(f'/api/documents/{doc}/trash').status_code == 200
+    for _ in range(2):
+        assert client.post(f'/api/documents/{doc}/restore').status_code == 200
+    assert client.post(f'/api/documents/{doc}/trash').status_code == 200
+    assert client.request('DELETE', f'/api/documents/{doc}/permanent', json={'confirm_title': 'wrong'}).status_code == 422
+    assert client.request('DELETE', f'/api/documents/{doc}/permanent', json={'confirm_title': 'Fictional original'}).status_code == 200
+    rows = client.get(url).json()['items']
+    assert [r['action'] for r in rows] == ['document.purged', 'document.purge_started', 'document.trashed',
+                                         'document.restored', 'document.trashed', 'document.version_added', 'document.created']
+    assert all(r['document_id'] == doc and r['document_title'] is None for r in rows)
+    assert rows[-2]['version_number'] == 2
+    assert 'Fictional original' not in json.dumps(rows)
+    assert 'Private body' not in json.dumps(rows)
+    assert not any(e['action'].startswith('document.') for e in client.get('/api/admin/events').json()['items'])
+
+
+def test_document_audit_metadata_only_field_names_and_idempotent_capture(client, app):
+    from conftest import upload
+    doc = upload(client, make_pdf(['Fictional capture document.'])).json()
+    plan = client.post(f"/api/versions/{doc['version']['id']}/scan-import", json={
+        'groups': [{'pages': [1]}], 'excluded_pages': []}).json()
+    endpoint = f"/api/scan-imports/{plan['id']}/items/{plan['items'][0]['id']}"
+    fields = {'sender': 'Private sender', 'designation': 'Fictional invoice', 'document_date': '2026-12-09'}
+    assert client.post(endpoint, json=fields).status_code == 200
+    assert client.post(endpoint, json=fields).status_code == 200
+    rows = client.get(audit_url(client)).json()['items']
+    assert [r['action'] for r in rows] == ['document.metadata_changed', 'document.created']
+    assert set(rows[0]['changed_fields']) == {'title', 'sender', 'designation', 'document_date'}
+    with closing(connect(app.state.settings.database_url)) as conn:
+        stored = [dict(r) for r in conn.execute('SELECT * FROM admin_events')]
+    assert 'Private sender' not in json.dumps(stored)
+    assert 'Fictional invoice' not in json.dumps(stored)
+
+
+@pytest.mark.parametrize('legacy', [False, True])
+def test_document_audit_scan_split_covers_children_and_source(client, legacy):
+    from conftest import upload
+    doc = upload(client, make_pdf(['Fictional first document.', 'Fictional second document.'])).json()
+    version = doc['version']['id']
+    if legacy:
+        response = client.post(f'/api/versions/{version}/scan-commit', json={
+            'groups': [{'pages': [1], 'title': 'First'}, {'pages': [2], 'title': 'Second'}], 'excluded_pages': []})
+        assert response.status_code == 200
+    else:
+        plan = client.post(f'/api/versions/{version}/scan-import', json={
+            'groups': [{'pages': [1]}, {'pages': [2]}], 'excluded_pages': []}).json()
+        for item in plan['items']:
+            endpoint = f"/api/scan-imports/{plan['id']}/items/{item['id']}"
+            assert client.post(endpoint, json={'designation': 'Part'}).status_code == 200
+            assert client.post(endpoint, json={'designation': 'Part'}).status_code == 200
+    rows = client.get(audit_url(client)).json()['items']
+    assert [r['action'] for r in rows] == ['document.trashed', 'document.created', 'document.created', 'document.created']
+    assert all(r['origin'] == 'scan' for r in rows[:3])
+    assert rows[0]['document_id'] == doc['document']['id']
+    assert len({r['document_id'] for r in rows}) == 3
+
+
+def test_document_audit_failure_rolls_back_action(app, client, monkeypatch):
+    from conftest import upload
+    from backend import administration
+    doc = upload(client, make_pdf(['Fictional document that must survive.'])).json()['document']['id']
+    def fail(*args, **kwargs):
+        raise RuntimeError('fictional audit failure')
+    monkeypatch.setattr(administration, 'record', fail)
+    with pytest.raises(RuntimeError, match='fictional audit failure'):
+        client.post(f'/api/documents/{doc}/trash')
+    assert [d['id'] for d in client.get('/api/documents').json()] == [doc]
+    assert upload(client, make_pdf(['Another fictional document.'])).status_code == 500
+    assert [d['id'] for d in client.get('/api/documents').json()] == [doc]
+    assert len(client.get(audit_url(client)).json()['items']) == 1
+    assert len(list(app.state.settings.uploads_dir.glob('*.pdf'))) == 1
+
+
+@pytest.mark.parametrize('different_owner', [False, True])
+def test_document_audit_purge_retry_records_completion_once(app, client, second_client, monkeypatch, different_owner):
+    from conftest import upload
+    from backend import document_lifecycle as lifecycle
+    doc = upload(client, make_pdf(['Fictional deletion retry.']), title='Retry').json()['document']['id']
+    client.post(f'/api/documents/{doc}/trash')
+    original = lifecycle.remove_files
+    monkeypatch.setattr(lifecycle, 'remove_files', lambda *args: 1)
+    endpoint = f'/api/documents/{doc}/permanent'
+    assert client.request('DELETE', endpoint, json={'confirm_title': 'Retry'}).status_code == 503
+    rows = client.get(audit_url(client)).json()['items']
+    assert rows[0]['action'] == 'document.purge_started'
+    assert all(r['document_title'] is None for r in rows)
+    started_by = rows[0]['actor_id']
+    completed_by = second_client.get('/api/auth/status').json()['user']['id'] if different_owner else started_by
+    workspace = client.get('/api/workspaces').json()[0]['id']
+    if different_owner:
+        with closing(connect(app.state.settings.database_url)) as conn:
+            conn.execute("INSERT INTO workspace_members(workspace_id,user_id,role,created_at) VALUES(?,?,'owner',?)",
+                         (workspace, completed_by, now_iso()))
+    monkeypatch.setattr(lifecycle, 'remove_files', original)
+    retry_client = second_client if different_owner else client
+    assert retry_client.request('DELETE', endpoint, json={'confirm_title': 'Retry'},
+                                headers={'X-Workspace-ID': workspace}).status_code == 200
+    rows = client.get(audit_url(client)).json()['items']
+    assert [r['action'] for r in rows].count('document.purge_started') == 1
+    assert [r['action'] for r in rows].count('document.purged') == 1
+    assert rows[0]['actor_id'] == completed_by
+    assert rows[1]['actor_id'] == started_by
+
+
+def test_document_audit_filters_pagination_and_workspace_isolation(app, client, second_client):
+    from backend.administration import record_document
+    workspace = client.get('/api/workspaces').json()[0]['id']
+    other = second_client.get('/api/workspaces').json()[0]['id']
+    url = f'/api/workspaces/{workspace}/events'
+    with closing(connect(app.state.settings.database_url)) as conn:
+        conn.begin_write()
+        for n in range(105):
+            record_document(conn, 'document.created', workspace, None, new_id(), origin='upload')
+        record_document(conn, 'document.trashed', workspace, None, new_id())
+        record_document(conn, 'document.created', other, None, new_id())
+        conn.execute("UPDATE admin_events SET created_at='2026-12-09T12:00:00+00:00' WHERE document_id IS NOT NULL")
+        conn.commit()
+    params = {'action': 'document.created', 'since': '2026-12-09T13:00:00+01:00', 'until': '2026-12-10T00:00:00Z'}
+    first = client.get(url, params=params).json()
+    assert len(first['items']) == 100
+    assert isinstance(first['next_cursor'], str) and len(first['next_cursor']) == 36
+    assert all('rowid' not in row for row in first['items'])
+    second = client.get(url, params={**params, 'before': first['next_cursor']}).json()
+    assert len(second['items']) == 5 and second['next_cursor'] is None
+    assert len({r['id'] for r in first['items'] + second['items']}) == 105
+    assert all(r['workspace_id'] == workspace for r in first['items'] + second['items'])
+    assert client.get(url, params={'until': '2026-12-09T12:00:00Z'}).json()['items'] == []
+    for invalid in ({'action': 'invalid'}, {'since': '2026-12-09'}, {'since': 'garbage'},
+                    {'since': '2026-12-10T00:00:00Z', 'until': '2026-12-09T00:00:00Z'},
+                    {'since': '0001-01-01T00:00:00+01:00'}, {'until': '9999-12-31T23:59:59-01:00'}):
+        assert client.get(url, params=invalid).status_code == 422
+    invitation = client.post(f'/api/workspaces/{workspace}/invites', json={'email': 'b@example.org'}).json()
+    assert second_client.post('/api/invites/accept', json={'token': invitation['token']}).status_code == 200
+    assert second_client.get(url, params=params).status_code == 403
+
+
+def test_schema_four_upgrade_preserves_events_and_supports_document_audit(app, client):
+    from backend.storage.postgres import initialize
+    from backend.storage.schema import ADMIN_ACTIONS
+    from conftest import upload
+    workspace = client.get('/api/workspaces').json()[0]['id']
+    client.post(f'/api/workspaces/{workspace}/invites', json={'email': 'old@example.org'})
+    with closing(connect(app.state.settings.database_url)) as conn:
+        old = [tuple(r) for r in conn.execute('SELECT id,action,invitation_email FROM admin_events ORDER BY rowid')]
+        conn.execute('ALTER TABLE admin_events DROP COLUMN document_id, DROP COLUMN version_id, DROP COLUMN version_number, DROP COLUMN changed_fields, DROP COLUMN origin')
+        conn.execute('ALTER TABLE admin_events DROP CONSTRAINT admin_events_action_check')
+        conn.execute('ALTER TABLE admin_events ADD CONSTRAINT admin_events_action_check CHECK(action IN (' + ','.join("'" + a + "'" for a in ADMIN_ACTIONS) + '))')
+        conn.execute('UPDATE raypage_schema SET version=4')
+        initialize(conn)
+        initialize(conn)
+        assert conn.execute('SELECT version FROM raypage_schema').fetchone()[0] == SCHEMA_VERSION
+        assert [tuple(r) for r in conn.execute('SELECT id,action,invitation_email FROM admin_events ORDER BY rowid')] == old
+    assert upload(client, make_pdf(['A document after schema migration.'])).status_code == 200
+    assert client.get(audit_url(client)).json()['items'][0]['action'] == 'document.created'
+
+
+def test_document_audit_cursors_do_not_resolve_hidden_events(client, second_client):
+    from conftest import upload
+    assert upload(client, make_pdf(['A private fictional document.'])).status_code == 200
+    url = audit_url(client)
+    event = client.get(url).json()['items'][0]
+    assert 'rowid' not in event
+    assert client.get('/api/admin/events', params={'before': event['id']}).status_code == 422
+    assert second_client.get(audit_url(second_client), params={'before': event['id']}).status_code == 422
+    assert client.get(url, params={'before': new_id()}).status_code == 422
+    assert client.get(url, params={'before': '42'}).status_code == 422
+    assert all('rowid' not in r for r in client.get('/api/admin/events').json()['items'])
+
+
+def test_demo_versions_retain_demo_origin(client):
+    assert client.post('/api/demo').status_code == 200
+    rows = client.get(audit_url(client)).json()['items']
+    assert any(r['action'] == 'document.version_added' for r in rows)
+    assert all(r['origin'] == 'demo' for r in rows)
+    assert client.post('/api/demo').status_code == 200
+    assert client.get(audit_url(client)).json()['items'] == rows

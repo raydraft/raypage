@@ -39,9 +39,17 @@ function App() {
       user: User | null;
     } | null>(null),
     [error, setError] = useState("");
+  const clearWorkspaceState = () => {
+    if (window.location.hash === "#audit") window.history.replaceState(null, "", window.location.pathname + window.location.search);
+    setInitialWorkspace(undefined);
+  };
+  const logout = () => {
+    clearWorkspaceState();
+    setState(current => current ? { ...current, user: null } : null);
+  };
   const refresh = () =>
     api<{ setup_required: boolean; user: User | null }>("/auth/status")
-      .then(setState)
+      .then(current => { if (!current.user) clearWorkspaceState(); setState(current); })
       .catch((e) => setError(errorText(e)));
   useEffect(() => {
     refresh();
@@ -60,7 +68,10 @@ function App() {
           try {
             const current = await api<{ setup_required: boolean; user: User | null }>("/auth/status");
             if (revision !== getSessionRevision() || requestNumber !== requested) continue;
-            if (active) setState(current);
+            if (active) {
+              if (!current.user) clearWorkspaceState();
+              setState(current);
+            }
             break;
           } catch (e) {
             if (revision !== getSessionRevision() || requestNumber !== requested) continue;
@@ -68,7 +79,7 @@ function App() {
           }
         }
       } catch {
-        if (active) setState(s => s ? { ...s, user: null } : null);
+        if (active) logout();
       } finally { checking = false; }
     };
     window.addEventListener("session-expired", handler);
@@ -102,14 +113,15 @@ function App() {
     onAccepted={(user, workspaceId) => {
       setInitialWorkspace(workspaceId); setState({ setup_required: false, user }); clearInvite();
     }}
-    onLogout={async () => { await api("/auth/logout", { method: "POST" }); setState({ ...state, user: null }); }}
+    onLogout={async () => { await api("/auth/logout", { method: "POST" }); logout(); }}
     login={<Auth setup={false} onSuccess={user => setState({ setup_required: false, user })} />}
   />;
   return state.user ? (
     <WorkspaceShell key={state.user.id} user={state.user} initialWorkspace={initialWorkspace}
-      onLogout={() => { setInitialWorkspace(undefined); setState({ ...state, user: null }); }}>
-      {(controls, workspace) => <Workspace key={workspace.id} user={state.user!} workspaceControls={controls}
-        onLogout={() => { setInitialWorkspace(undefined); setState({ ...state, user: null }); }} />}
+      onLogout={logout}>
+      {(controls, workspace, auditOpen, onAuditChange, auditRevision) => <Workspace key={workspace.id} user={state.user!} workspaceControls={controls}
+        auditOpen={auditOpen} onAuditChange={onAuditChange} auditRevision={auditRevision}
+        onLogout={logout} />}
     </WorkspaceShell>
   ) : (
     <Auth

@@ -68,13 +68,15 @@ def test_upload_returns_before_processing_and_progress_survives_new_request(clie
     assert len(client.get('/api/documents?trashed=true').json()) == 1
 
 
-def test_repeated_upload_request_does_not_duplicate_document(client):
+def test_repeated_upload_request_does_not_duplicate_document(client, app):
     jid = str(uuid.uuid4())
     assert queue(client, jid=jid).status_code == 202
     first = finished(client)[0]
     response = queue(client, jid=jid)
     assert response.status_code == 202
     assert response.json()['result_version_id'] == first['result_version_id']
+    with connect(app.state.settings.database_url) as conn:
+        assert conn.execute("SELECT COUNT(*) FROM admin_events WHERE action='document.created'").fetchone()[0] == 1
     assert len(client.get('/api/documents').json()) == 1
 
 

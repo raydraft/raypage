@@ -47,7 +47,7 @@ export function LogoutConfirmation({ onLogout, onClose }: {
   </Modal>;
 }
 
-export function AccountMenu({ user, onLogout }: { user: User; onLogout: () => void }) {
+export function AccountMenu({ user, onLogout, onAudit }: { user: User; onLogout: () => void; onAudit?: () => void }) {
   const [open, setOpen] = useState(false);
   const [operator, setOperator] = useState(false);
   const [operatorMissing, setOperatorMissing] = useState(false);
@@ -133,6 +133,7 @@ export function AccountMenu({ user, onLogout }: { user: User; onLogout: () => vo
     {open && <div ref={menu} id={id} role="dialog" aria-label={t("Benutzerkonto")} className="account-popover">
       <strong className="account-email">{user.email}</strong>
       <LanguageSelect />
+      {onAudit && <button className="account-logout" onClick={() => { setOpen(false); onAudit(); }}>{t("Workspace-Audit-Log")}</button>}
       {operator && <button className="account-logout" onClick={() => { setOpen(false); setAdministration(true); }}>{t("Konten verwalten")}</button>}
       {operator && <button className="account-logout" onClick={() => { setOpen(false); setUpdates(true); }}>
         {updateStatus?.status === "available" ? t("Update verfügbar") : t("Updates")}</button>}

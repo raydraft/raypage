@@ -5,7 +5,6 @@ import { Check, Copy, Plus, Settings2, Users, X } from "lucide-react";
 import { api, errorText, User, WorkspaceContext, WorkspaceInfo } from "./api";
 
 import { InboxSettings } from "./inbox-settings";
-import { AuditLog } from "./administration";
 import { ReleaseLinks } from "./ui";
 
 type Member = { id: string; email: string; role: string };
@@ -29,7 +28,6 @@ function WorkspaceDialog({ workspace, onClose, onCreated, onChanged }: {
   const [loading, setLoading] = useState(!!workspace);
   const [error, setError] = useState("");
   const [remove, setRemove] = useState<Member | null>(null);
-  const [auditRevision, setAuditRevision] = useState(0);
   const base = workspace ? `/workspaces/${workspace.id}` : "";
   const refresh = async () => {
     if (!workspace) return;
@@ -39,7 +37,6 @@ function WorkspaceDialog({ workspace, onClose, onCreated, onChanged }: {
       workspace.role === "owner" ? api<{ email_available: boolean }>(base + "/invitation-options") : Promise.resolve({ email_available: false }),
     ]);
     setMembers(people); setInvites(pending); setEmailAvailable(options.email_available);
-    setAuditRevision(value => value + 1);
   };
   useEffect(() => {
     ref.current?.showModal();
@@ -109,7 +106,6 @@ function WorkspaceDialog({ workspace, onClose, onCreated, onChanged }: {
       </>}
     </section>}
     {workspace?.role === "owner" && <InboxSettings key={workspace.id} workspaceId={workspace.id} />}
-    {workspace?.role === "owner" && <AuditLog workspaceId={workspace.id} revision={auditRevision} />}
     <section className="workspace-section">
       <h3>{t("Neuen Workspace anlegen")}</h3>
       <form className="workspace-form" onSubmit={e => { e.preventDefault(); run(async () => {
@@ -127,8 +123,21 @@ function WorkspaceDialog({ workspace, onClose, onCreated, onChanged }: {
 
 export function WorkspaceShell({ user, initialWorkspace, onLogout, children }: {
   user: User; initialWorkspace?: string; onLogout: () => void;
-  children: (controls: React.ReactNode, workspace: WorkspaceInfo) => React.ReactNode;
+  children: (controls: React.ReactNode, workspace: WorkspaceInfo, auditOpen: boolean, onAuditChange: (open: boolean) => void, auditRevision: number) => React.ReactNode;
 }) {
+  const [auditRevision, setAuditRevision] = useState(0);
+  const picker = useRef<HTMLSelectElement>(null);
+  const restorePickerFocus = useRef(false);
+  const [auditOpen, setAuditOpen] = useState(() => window.location.hash === "#audit");
+  useEffect(() => {
+    const changed = () => setAuditOpen(window.location.hash === "#audit");
+    window.addEventListener("hashchange", changed);
+    return () => window.removeEventListener("hashchange", changed);
+  }, []);
+  const navigateAudit = (open: boolean) => {
+    setAuditOpen(open);
+    if (window.location.hash !== (open ? "#audit" : "")) window.location.hash = open ? "audit" : "";
+  };
   const [workspaces, setWorkspaces] = useState<WorkspaceInfo[]>([]);
   const [selected, setSelected] = useState(() => {
     if (initialWorkspace) return initialWorkspace;
@@ -144,10 +153,15 @@ export function WorkspaceShell({ user, initialWorkspace, onLogout, children }: {
   };
   useEffect(() => { refresh().catch(e => setError(errorText(e))).finally(() => setLoading(false)); }, []);
   useEffect(() => { try { localStorage.setItem(`workspace:${user.id}`, selected); } catch { /* optional preference */ } }, [selected, user.id]);
+  useEffect(() => {
+    if (restorePickerFocus.current) { picker.current?.focus(); restorePickerFocus.current = false; }
+  }, [selected]);
   const workspace = workspaces.find(w => w.id === selected);
   const controls = <div className="workspace-controls">
     <label className="workspace-picker"><Users size={17} />
-      <select aria-label={t("Workspace wechseln")} value={selected} onChange={e => setSelected(e.target.value)}>
+      <select ref={picker} aria-label={t("Workspace wechseln")} value={selected} onChange={e => {
+        restorePickerFocus.current = true; setSelected(e.target.value);
+      }}>
         {workspaces.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}
       </select>
     </label>
@@ -155,7 +169,7 @@ export function WorkspaceShell({ user, initialWorkspace, onLogout, children }: {
   </div>;
   return <>
     {workspace ? <WorkspaceContext.Provider value={workspace} key={workspace.id}>
-      {children(controls, workspace)}
+      {children(controls, workspace, auditOpen, navigateAudit, auditRevision)}
     </WorkspaceContext.Provider> : <div className="boot">
       <h1>Raypage</h1>
       {loading ? <p role="status">{t("Workspaces werden geladen …")}</p> : <>
@@ -167,7 +181,7 @@ export function WorkspaceShell({ user, initialWorkspace, onLogout, children }: {
       <footer><ReleaseLinks /></footer>
     </div>}
     {manage && <WorkspaceDialog key={`manage:${workspace?.id || "new"}`} workspace={workspace}
-      onClose={() => setManage(false)} onChanged={refresh} onCreated={created => {
+      onClose={() => { setManage(false); setAuditRevision(value => value + 1); }} onChanged={refresh} onCreated={created => {
         setWorkspaces(old => [...old, created]); setSelected(created.id); setManage(false);
       }} />}
   </>;
