@@ -282,3 +282,11 @@ Mit **Aktion**, **Von** und **Bis einschließlich** grenzt du die Liste ein. Die
 Jeder Eintrag nennt Zeitpunkt, handelndes Konto und Dokument-ID; je nach Aktion auch Version, Herkunft oder geänderte Feldnamen. Titel zeigen den aktuellen Stand. Nach Beginn einer endgültigen Löschung bleibt nur die ID. Ein Eintrag „Endgültiges Löschen begonnen“ bestätigt noch keinen erfolgreichen Abschluss; dafür gibt es „Dokument endgültig gelöscht“.
 
 Das Log enthält keine Dokumenttexte, früheren Metadatenwerte oder privaten Chats. Ansichten und Downloads werden nicht erfasst. Dokumentereignisse beginnen erst mit diesem Update. Mitglieder sehen das Log nicht; Betreiberrechte allein gewähren ebenfalls keinen Zugriff.
+
+## Optionale Zwei-Faktor-Authentifizierung
+
+Unter **Benutzermenü → Zwei-Faktor-Authentifizierung** schützt du dein eigenes Konto freiwillig mit einer Authenticator-App. Gib dein aktuelles Passwort ein, scanne den QR-Code oder übertrage den Einrichtungsschlüssel und bestätige mit dem sechsstelligen App-Code. Die Einrichtung gilt zehn Minuten. Erst nach der Bestätigung ist MFA aktiv; deine anderen Sitzungen werden abgemeldet.
+
+Sichere die zehn angezeigten **Wiederherstellungscodes**, zum Beispiel über **Codes herunterladen**, und bewahre sie sicher getrennt von deinem Gerät auf. Sie werden nur einmal angezeigt. Jeder Code funktioniert genau einmal anstelle der App. Bei der Anmeldung folgen nach E-Mail und Passwort der App-Code oder **Wiederherstellungscode verwenden**. Ein bereits verwendeter App-Code funktioniert nicht erneut; warte auf den nächsten Code und achte auf eine korrekt eingestellte Gerätezeit.
+
+Du kannst neue Wiederherstellungscodes erzeugen oder MFA deaktivieren, jeweils mit Passwort und einem App- oder unbenutzten Wiederherstellungscode. Neue Codes ersetzen alle alten. Das Deaktivieren meldet die anderen Sitzungen ab. Ein Passwort-Reset schaltet MFA nicht aus. Wenn du sowohl App als auch alle Codes verloren hast, wende dich an den Betreiber für die ausdrücklich bestätigte Wiederherstellung am Server.

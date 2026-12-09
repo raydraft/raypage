@@ -25,7 +25,7 @@ from backend.storage.postgres import initialize, table_names
 from backend.storage.archive_files import validate_files
 from backend.storage.snapshot import export_snapshot, import_snapshot, rebase_paths, require_empty
 
-DATA_FOLDERS = {"db", "uploads", "jobs"}
+DATA_FOLDERS = {"db", "uploads", "jobs", "security"}
 
 
 def sync_directory(path):
@@ -84,10 +84,12 @@ def create_backup(root, output, database_url=None):
         raise ValueError("Store the backup outside the archive directory")
     with offline_database(root, database_url) as conn, tempfile.TemporaryDirectory(prefix='.raypage-backup-', dir=output.parent) as temp:
         validate_files(conn, root, root)
+        from backend.mfa import validate_secrets
+        validate_secrets(conn, root)
         snapshot = Path(temp) / 'tables'
         database = export_snapshot(conn, snapshot)
         paths = {f'db/tables/{p.name}': p for p in snapshot.iterdir()}
-        for folder in ('uploads', 'jobs'):
+        for folder in ('uploads', 'jobs', 'security'):
             base = root / folder
             if base.is_symlink():
                 raise ValueError("Symlinks are not supported in backups")
@@ -202,7 +204,7 @@ def restore_backup(source, target, database_url=None, *, strip_nul=False):
                     pending.flush()
                     os.fsync(pending.fileno())
                 sync_directory(target)
-                for folder in ('uploads', 'jobs'):
+                for folder in ('uploads', 'jobs', 'security'):
                     if (staging / folder).exists():
                         shutil.move(str(staging / folder), target / folder)
                         moved.append(target / folder)

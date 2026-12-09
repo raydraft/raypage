@@ -206,7 +206,7 @@ def test_host_grant_revokes_sessions_and_protects_last_operator(app, client, sec
     assert second_client.get('/api/admin/accounts').status_code == 200
 
 
-@pytest.mark.parametrize('version', [2, 3, 4, 5])
+@pytest.mark.parametrize('version', [2, 3, 4, 5, 6])
 def test_backup_restore_administration_and_old_schema(app, tmp_path, version):
     from scripts.backup import create_backup, restore_backup
     from scripts.manage_accounts import manage
@@ -217,19 +217,23 @@ def test_backup_restore_administration_and_old_schema(app, tmp_path, version):
     assert manage(settings.data_dir, settings.database_url, 'list')[0]['is_operator']
     source = tmp_path / 'current.zip'
     create_backup(settings.data_dir, source, settings.database_url)
-    if version < 5:
+    if version < 6:
         previous = tmp_path / 'previous.zip'
         with zipfile.ZipFile(source) as src, zipfile.ZipFile(previous, 'w') as dst:
             metadata = json.loads(src.read('backup.json'))
             metadata['database']['schema_version'] = version
             removed = set()
             replacement = {}
+            for table in ('mfa_recovery_codes', 'user_mfa'):
+                removed.add(f'db/tables/{table}.csv')
+                del metadata['database']['tables'][table]
+                del metadata['sha256'][f'db/tables/{table}.csv']
             if version == 2:
                 for table in ('account_controls', 'admin_events'):
                     removed.add(f'db/tables/{table}.csv')
                     del metadata['database']['tables'][table]
                     del metadata['sha256'][f'db/tables/{table}.csv']
-            else:
+            elif version < 5:
                 import csv, hashlib, io
                 name = 'db/tables/admin_events.csv'
                 fields = metadata['database']['tables']['admin_events']['columns']

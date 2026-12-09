@@ -46,7 +46,7 @@ def require_empty(conn):
 def import_snapshot(conn, directory, metadata):
     """Called in the restore transaction after checking checksums and paths."""
     version = metadata.get('schema_version')
-    if version not in (1, 2, 3, 4, SCHEMA_VERSION) or set(metadata.get('tables', {})) != set(table_names(version)):
+    if version not in (1, 2, 3, 4, 5, SCHEMA_VERSION) or set(metadata.get('tables', {})) != set(table_names(version)):
         raise ValueError("Unsupported database snapshot schema")
     require_empty(conn)
     for table in table_names(version):
@@ -69,6 +69,8 @@ def import_snapshot(conn, directory, metadata):
 
 def rebase_paths(conn, old_root, target, files_root):
     from .archive_files import document_paths, validate_files
+    from ..mfa import validate_secrets
+    validate_secrets(conn, files_root)
     validate_files(conn, old_root, files_root)
     for version_id, paths in document_paths(conn, old_root, files_root):
         values = [str(target / path) if path is not None else None for path in paths]

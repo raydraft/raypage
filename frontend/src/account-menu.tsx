@@ -3,6 +3,7 @@ import { LogOut, UserRound } from "lucide-react";
 import { api, errorText, User } from "./api";
 import { Language, systemText, t, useLanguage } from "./i18n";
 import { AccountSecurity } from "./account-security";
+import { MFASettings } from "./mfa";
 import { Administration } from "./administration";
 import { Updates, UpdateStatus } from "./updates";
 import { Modal, Spinner } from "./ui";
@@ -95,6 +96,7 @@ export function AccountMenu({ user, onLogout, onAudit }: { user: User; onLogout:
   }, [user.id]);
   const [confirmLogout, setConfirmLogout] = useState(false);
   const [security, setSecurity] = useState<"password" | "sessions" | null>(null);
+  const [mfa, setMfa] = useState(false);
   const wrapper = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
@@ -138,6 +140,7 @@ export function AccountMenu({ user, onLogout, onAudit }: { user: User; onLogout:
       {operator && <button className="account-logout" onClick={() => { setOpen(false); setUpdates(true); }}>
         {updateStatus?.status === "available" ? t("Update verfügbar") : t("Updates")}</button>}
       <button className="account-logout" onClick={() => { setOpen(false); setSecurity("password"); }}>{t("Passwort ändern")}</button>
+      <button className="account-logout" onClick={() => { setOpen(false); setMfa(true); }}>{t("Zwei-Faktor-Authentifizierung")}</button>
       <button className="account-logout" onClick={() => { setOpen(false); setSecurity("sessions"); }}>{t("Andere Sitzungen abmelden")}</button>
       <button className="account-logout" onClick={() => { setOpen(false); setConfirmLogout(true); }}>
         <LogOut size={16} />{t("Abmelden")}
@@ -146,6 +149,7 @@ export function AccountMenu({ user, onLogout, onAudit }: { user: User; onLogout:
     {security && <AccountSecurity mode={security} onClose={() => {
       setSecurity(null); requestAnimationFrame(() => trigger.current?.focus());
     }} />}
+    {mfa && <MFASettings onClose={() => { setMfa(false); requestAnimationFrame(() => trigger.current?.focus()); }} />}
     {administration && <Administration userId={user.id} onClose={() => {
       setAdministration(false); requestAnimationFrame(() => trigger.current?.focus());
     }} />}

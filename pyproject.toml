@@ -1,6 +1,6 @@
 [project]
 name = "raypage"
-version = "0.2.1"
+version = "0.2.2"
 description = "Private document archive with verifiable answers"
 readme = "README.md"
 license = "AGPL-3.0-only"
@@ -19,6 +19,9 @@ dependencies = [
   "numpy>=2,<3",
   "opencv-python-headless>=4.8,<6",
   "psycopg[binary]>=3.3,<4",
+  "pyotp>=2.9,<3",
+  "qrcode>=8,<9",
+  "cryptography>=46,<53",
 ]
 
 [dependency-groups]

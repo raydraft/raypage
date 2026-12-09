@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from contextlib import closing
+import logging
 import os
 import psycopg
 
@@ -33,6 +34,12 @@ def init_db(settings):
     with archive_lock(settings.data_dir, exclusive=True), closing(connect(settings.database_url)) as conn, maintenance_lock(conn):
         initialize(conn)
         bind_postgres(settings.data_dir, conn)
+        from .mfa import MFAKeyError, purge_pending, validate_secrets
+        purge_pending(conn)
+        try:
+            validate_secrets(conn, settings.data_dir)
+        except MFAKeyError as exc:
+            logging.getLogger('raypage').warning('%s', exc)
 
 
 def create_personal_workspace(conn, user_id: str) -> str | None:

@@ -1,7 +1,7 @@
 import { ForgotPassword } from "./account-security";
 import { LanguageSelect } from "./account-menu";
 import { systemText, t } from "./i18n";
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 
 import { LockKeyhole, ShieldCheck } from "lucide-react";
 
@@ -17,25 +17,32 @@ export function Auth({
   onSuccess: (u: User) => void;
 }) {
   const [forgot, setForgot] = useState(false);
+  const [mfaRequired, setMfaRequired] = useState(false);
+  const [code, setCode] = useState("");
+  const [recovery, setRecovery] = useState(false);
+  const inFlight = useRef(false);
   const [email, setEmail] = useState(""),
     [password, setPassword] = useState(""),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (inFlight.current) return;
+    inFlight.current = true;
     setBusy(true);
     setError("");
     try {
-      onSuccess(
-        await api<User>("/auth/" + (setup ? "setup" : "login"), {
+      const result = await api<User | { mfa_required: true }>("/auth/" + (setup ? "setup" : "login"), {
           method: "POST",
-          body: JSON.stringify({ email, password }),
-        }),
-      );
+          body: JSON.stringify({ email, password, ...(mfaRequired ? { mfa_code: code } : {}) }),
+        });
+      if ('mfa_required' in result) { setMfaRequired(true); setCode(""); }
+      else { setPassword(""); setCode(""); onSuccess(result); }
     } catch (e) {
       setError(errorText(e));
     } finally {
       setBusy(false);
+      inFlight.current = false;
     }
   };
   return (
@@ -53,14 +60,14 @@ export function Auth({
           <div className="lock-icon">
             <LockKeyhole size={24} />
           </div>
-          <h2>{setup ? t("Dein Archiv beginnt hier.") : t("Willkommen zurück.")}</h2>
+          <h2>{mfaRequired ? t("Anmeldung bestätigen") : setup ? t("Dein Archiv beginnt hier.") : t("Willkommen zurück.")}</h2>
           <p>
-            {setup
+            {mfaRequired ? t("Gib den aktuellen Code deiner Authenticator-App oder einen Wiederherstellungscode ein.") : setup
               ? t("Lege dein lokales Benutzerkonto an.")
               : t("Melde dich an, um deine Unterlagen zu öffnen.")}
           </p>
           <form onSubmit={submit}>
-            <label> {t("E-Mail-Adresse")} <input
+            {!mfaRequired && <><label> {t("E-Mail-Adresse")} <input
                 type="email"
                 autoComplete="username"
                 required
@@ -78,7 +85,12 @@ export function Auth({
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
               />
-            </label>
+            </label></>}
+            {mfaRequired && <label>{recovery ? t("Wiederherstellungscode") : t("Authenticator-Code")}<input
+              key={recovery ? 'recovery' : 'totp'} autoFocus autoComplete="one-time-code" type="text"
+              inputMode={recovery ? 'text' : 'numeric'} maxLength={recovery ? 100 : 6}
+              pattern={recovery ? undefined : '[0-9]{6}'} required value={code}
+              onChange={event => setCode(event.target.value)} /></label>}
             {error && (
               <div className="error-box" role="alert">
                 {systemText(error)}
@@ -86,10 +98,14 @@ export function Auth({
             )}
             <button className="primary full" disabled={busy}>
               {busy ? <Spinner /> : null}
-              {setup ? t("Konto erstellen") : t("Anmelden")}
+              {mfaRequired ? t("Anmeldung bestätigen") : setup ? t("Konto erstellen") : t("Anmelden")}
             </button>
           </form>
-          {!setup && <button className="secondary full" disabled={busy} onClick={() => setForgot(true)}>{t("Passwort vergessen?")}</button>}
+          {mfaRequired ? <>
+            <button className="secondary full" disabled={busy} onClick={() => { setRecovery(value => !value); setCode(""); setError(""); }}>
+              {recovery ? t("Authenticator-App verwenden") : t("Wiederherstellungscode verwenden")}</button>
+            <button className="secondary full" disabled={busy} onClick={() => { setMfaRequired(false); setCode(""); setPassword(""); setError(""); setRecovery(false); }}>{t("Zurück zur Anmeldung")}</button>
+          </> : !setup && <button className="secondary full" disabled={busy} onClick={() => setForgot(true)}>{t("Passwort vergessen?")}</button>}
           {forgot && <ForgotPassword onClose={() => setForgot(false)} />}
           <div className="auth-note">
             <ShieldCheck size={18} />

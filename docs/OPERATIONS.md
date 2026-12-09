@@ -130,7 +130,7 @@ Filter by action and an inclusive local date range; dates use the browser's time
 
 Events retain document/version IDs, version numbers, actors, timestamps, origin and changed field names. They do not retain document contents, filenames, historical titles, metadata values or private chats. Displayed document titles and account emails reflect current records. Titles disappear once permanent deletion begins; document IDs remain after deletion. Viewing, downloading, OCR refresh and reindexing are not recorded in this first version. Older document activity is not backfilled.
 
-This change migrates PostgreSQL schema 4 to 5 on startup. Stop the old application and create a verified backup before upgrading. Existing administrative events are preserved. Schema 1–4 PostgreSQL backups and legacy SQLite backups can still be restored into an empty target with the new code; new backups include document events. To return to 0.2.0, use its matching pre-upgrade backup and code. Audit records are retained with the archive and are not tamper-evident against host/database administrators.
+Version 0.2.1 introduced the PostgreSQL schema 4 to 5 migration. Stop the old application and create a verified backup before upgrading. Existing administrative events are preserved. Schema 1–4 PostgreSQL backups and legacy SQLite backups can still be restored into an empty target with the new code; new backups include document events. To return to 0.2.0, use its matching pre-upgrade backup and code. Audit records are retained with the archive and are not tamper-evident against host/database administrators.
 
 
 ## Account recovery without SMTP
@@ -150,6 +150,28 @@ Enter the new password twice at the hidden prompts (10–256 characters). Do not
 Email resets and operator resets require signing in again. Changing a password from the account menu keeps only a newly issued current session. **Andere Sitzungen abmelden / Sign out other sessions** preserves the current session and requires the current password. Revocation prevents subsequent authenticated requests; it does not retract downloaded data or cancel every request that already passed authentication. Already accepted background uploads continue.
 
 Backups contain the credential state at backup time. A restore can bring back earlier passwords, unexpired sessions and unexpired reset links; perform the necessary credential resets before reopening a restored instance.
+
+## Optional MFA
+
+Successful MFA activation, deactivation, recovery-code replacement and explicit host resets are recorded in the operator administration log with the account, actor and timestamp. These account-wide events do not appear in workspace logs. Setup keys and codes are never included. Earlier changes are not backfilled.
+
+Users manage **Benutzermenü → Zwei-Faktor-Authentifizierung** independently of their workspace role. Setup requires the current password, scanning the locally generated QR code (or entering its key), and a valid six-digit authenticator code within ten minutes. Ten recovery codes are shown once; each replaces the authenticator code for one operation. Replacing the codes or disabling MFA requires the password and a current second factor. Enabling or disabling MFA invalidates all existing sessions and reset links, then creates a fresh session for the initiating browser.
+
+MFA uses 30-second TOTP intervals with a one-interval clock tolerance and rejects previously accepted counters. Keep the host clock synchronized. Account-level factor limits apply across login and MFA management, in addition to the existing password limits; the process-local limits reset on restart. A password-only login never creates a session for an MFA account. Email password recovery preserves active MFA, and invitations to existing accounts still require login.
+
+TOTP seeds are encrypted in PostgreSQL with the key at `DATA_DIR/security/mfa.key`. Normal backup/restore includes and validates that key. Update the host checkout used by scheduled backups and updates to 0.2.2 before enabling MFA; older host helpers reject the new security directory. Do not remove or replace it: a missing or mismatched key prevents TOTP verification and backups. Recovery codes and accounts without MFA remain usable; restore the matching key from a trusted backup. Protect full backups as credentials; restoring a backup also restores its MFA settings and recovery-code usage state. Schema 6 upgrades schemas 1–5 transactionally. Back up the stopped archive with the previous release before upgrading; rollback to 0.2.1 requires its matching pre-upgrade backup.
+
+If the authenticator and all recovery codes are lost, a trusted host administrator can use **`python scripts/manage_accounts.py reset-mfa --email person@example.org`** against the stopped archive after verifying the account owner's identity. The command requires typing the account email at an interactive prompt. It removes MFA and recovery codes and revokes sessions/reset links while preserving the password. A pending, unconfirmed setup is discarded without revoking sessions or recording an active-factor reset; an account without any MFA setup is unchanged. The host command `list` reports enabled or pending MFA without exposing secrets. Ordinary password recovery preserves active MFA. There is no web-admin MFA bypass.
+
+Use an interactive terminal after verifying the account owner's identity:
+
+```sh
+docker compose stop raypage
+docker compose run --rm --no-deps raypage python scripts/manage_accounts.py reset-mfa --email person@example.org
+docker compose up -d --wait raypage
+```
+
+Do not add `-T`: the confirmation requires an interactive terminal. For a native installation, stop the server and use its private `DATABASE_URL` with `--data-dir /path/to/archive`.
 
 ## Restore for an actual cutover
 

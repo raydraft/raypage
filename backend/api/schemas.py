@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field, StrictInt, StrictBool
 class Credentials(BaseModel):
     email: str = Field(max_length=254)
     password: str = Field(max_length=256)
+    mfa_code: str | None = Field(default=None, max_length=100)
 
 class PasswordChangeIn(BaseModel):
     current_password: str = Field(max_length=256)

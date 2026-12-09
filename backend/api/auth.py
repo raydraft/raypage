@@ -1,7 +1,7 @@
 """Initial setup, login and sessions."""
 from __future__ import annotations
 from fastapi import BackgroundTasks, Depends, HTTPException, Request, Response
-from .. import mailer
+from .. import mailer, mfa
 from ..account_recovery import deliver_reset, replace_password
 from ..access import active_account
 from ..administration import record
@@ -66,18 +66,29 @@ def register_routes(app):
         if not ok:
             limiter.fail(*keys)
             raise HTTPException(401, "E-Mail oder Passwort ist falsch.")
-        limiter.reset(*keys)
         purge_expired(conn)
         conn.begin_write()
         try:
             current = conn.execute('SELECT password_hash FROM users WHERE id=?', (row['id'],)).fetchone()
             if current is None or current['password_hash'] != row['password_hash'] or not active_account(conn, row['id']):
                 raise HTTPException(401, "E-Mail oder Passwort ist falsch.")
+            if mfa.enabled(conn, row['id']):
+                if not body.mfa_code:
+                    conn.rollback()
+                    response.headers.update(NO_STORE)
+                    return {"mfa_required": True}
+                if not app.state.mfa_limiter.consume(row['id']):
+                    raise HTTPException(429, "Zu viele Versuche. Bitte später erneut versuchen.")
+                if not mfa.verify_factor(conn, settings.data_dir, row['id'], body.mfa_code):
+                    limiter.fail(*keys)
+                    raise HTTPException(401, "Der Sicherheitscode ist ungültig oder wurde bereits verwendet. Bitte verwende einen neuen Code.")
             token = create_session(conn, settings, row["id"])
             conn.execute('COMMIT')
         except BaseException:
             conn.rollback()
             raise
+        limiter.reset(*keys)
+        app.state.mfa_limiter.reset(row['id'])
         set_session_cookie(response, settings, token)
         response.headers.update(NO_STORE)
         return {"id": row["id"], "email": row["email"]}
@@ -174,3 +185,6 @@ def register_routes(app):
             raise
         # Reset is not login, and must not sign out an unrelated account in this browser.
         return {"ok": True}
+
+    from . import mfa as mfa_api
+    mfa_api.register_routes(app, checked_credentials)

@@ -24,6 +24,12 @@ Account operators can inspect account addresses and administrative events, but t
 
 Workspace owners can also inspect document creation/version events, capture metadata changes, trash, restore and permanent deletion. These events retain document/version IDs, version numbers, actors, timestamps, origin and changed field names, without historical metadata values or document text. Current document titles are resolved for display until permanent deletion starts. Document IDs and events remain after deletion, are included in backups and have no automatic expiry. Document activity is excluded from the instance operator log. Views, downloads and private chats are not recorded. See the [workspace audit log](OPERATIONS.md#workspace-audit-log).
 
+## Optional MFA
+
+Successful MFA activation, deactivation, recovery-code replacement and explicit host resets are recorded in the operator administration log with the account, actor and timestamp. These account-wide events do not appear in workspace logs. Setup keys and codes are never included. Earlier changes are not backfilled.
+
+Optional MFA stores an encrypted TOTP seed, the last accepted time counter and hashes of single-use recovery codes. The encryption key is held in the local archive at `security/mfa.key`, separately from PostgreSQL; normal backups include it. A full archive backup therefore contains the material needed to restore MFA and must be kept private. QR codes are generated locally, and seeds/codes are not sent to an external QR or authentication service. Pending enrollment is bound to the current session and expires after ten minutes. Disabling MFA removes that account's seed and recovery-code records; existing backups retain their earlier state.
+
 ## Deletion
 
 - Trash excludes a document from new retrieval and ordinary file access; restoration retains all versions.

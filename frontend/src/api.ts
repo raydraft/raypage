@@ -18,7 +18,7 @@ export async function api<T>(url: string, options: RequestInit = {}): Promise<T>
   // A stale request may return 401 while a password change is setting a new
   // cookie. Let the app validate that cookie after session-changing calls settle.
   let settle: (() => void) | undefined;
-  const sessionChange = options.method === "POST" && ["/auth/password", "/auth/login", "/auth/setup", "/auth/logout", "/invites/accept"].includes(url)
+  const sessionChange = options.method === "POST" && ["/auth/password", "/auth/login", "/auth/setup", "/auth/logout", "/invites/accept", "/auth/mfa/enable", "/auth/mfa/disable"].includes(url)
     ? new Promise<void>(resolve => { settle = resolve; }) : null;
   if (sessionChange) { sessionChanges.add(sessionChange); sessionRevision++; }
   try {
