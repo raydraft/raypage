@@ -26,6 +26,10 @@ class PasswordResetIn(BaseModel):
 class WorkspaceIn(BaseModel):
     name: str = Field(max_length=500)
 
+class TokenBudgetIn(BaseModel):
+    monthly_limit: Annotated[StrictInt, Field(ge=0, le=10**12)] | None
+
+
 class MemberRoleIn(BaseModel):
     role: Literal['owner', 'member', 'viewer']
     current_password: str = Field(max_length=256)

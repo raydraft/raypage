@@ -94,6 +94,7 @@ frontend/src/models.ts
 frontend/src/scan-review.tsx
 frontend/src/settings.tsx
 frontend/src/roles.tsx
+frontend/src/token-budget.tsx
 frontend/src/styles.css
 frontend/src/ui.tsx
 frontend/src/upload-dialog.tsx
@@ -184,6 +185,8 @@ frontend/e2e/account-security.spec.ts
 backend/access.py
 backend/administration.py
 backend/permissions.py
+backend/token_budget.py
+tests/test_token_budget.py
 backend/api/admin.py
 scripts/manage_accounts.py
 frontend/src/administration.tsx
@@ -214,3 +217,4 @@ backend/api/mfa.py
 frontend/src/mfa.tsx
 tests/test_mfa.py
 frontend/e2e/mfa.spec.ts
+frontend/e2e/token-budget.spec.ts

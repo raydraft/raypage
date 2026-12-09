@@ -1,3 +1,4 @@
+import { WorkspaceTokenBudget } from "./token-budget";
 import { AccountMenu, LanguageSelect, LogoutConfirmation } from "./account-menu";
 import { locale, systemText, t } from "./i18n";
 import React, { useEffect, useRef, useState } from "react";
@@ -12,8 +13,8 @@ import { roleLabel, RoleChange, RoleMember, WorkspaceRole } from "./roles";
 type Member = RoleMember;
 type Invite = { role: WorkspaceRole; id: string; email: string; expires_at: string };
 
-function WorkspaceDialog({ userId, workspace, onClose, onCreated, onChanged }: {
-  userId: string; workspace?: WorkspaceInfo; onClose: () => void;
+function WorkspaceDialog({ userId, canCreate, workspace, onClose, onCreated, onChanged }: {
+  userId: string; canCreate: boolean; workspace?: WorkspaceInfo; onClose: () => void;
   onCreated: (workspace: WorkspaceInfo) => void; onChanged: () => Promise<void>;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -114,8 +115,9 @@ function WorkspaceDialog({ userId, workspace, onClose, onCreated, onChanged }: {
         </div>}
       </>}
     </section>}
+    {workspace && <WorkspaceTokenBudget key={`budget:${workspace.id}`} workspaceId={workspace.id} />}
     {workspace?.role === "owner" && <InboxSettings key={workspace.id} workspaceId={workspace.id} />}
-    <section className="workspace-section">
+    {canCreate && <section className="workspace-section">
       <h3>{t("Neuen Workspace anlegen")}</h3>
       <form className="workspace-form" onSubmit={e => { e.preventDefault(); run(async () => {
         const created = await api<WorkspaceInfo>("/workspaces", { method: "POST", body: JSON.stringify({ name }) });
@@ -125,7 +127,7 @@ function WorkspaceDialog({ userId, workspace, onClose, onCreated, onChanged }: {
           disabled={busy} placeholder={t("Zum Beispiel: Familie oder Buchhaltung")} /></label>
         <button className="primary" disabled={busy || !name.trim()}><Plus size={16} />{t("Workspace anlegen")}</button>
       </form>
-    </section>
+    </section>}
     {error && <div className="error-box" role="alert">{systemText(error)}</div>}
   </dialog>;
 }
@@ -156,12 +158,15 @@ export function WorkspaceShell({ user, initialWorkspace, onLogout, children }: {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [manage, setManage] = useState(false);
+  const [canCreate, setCanCreate] = useState(false);
   const refreshGeneration = useRef(0);
   const refresh = async () => {
     const generation = ++refreshGeneration.current;
-    const list = await api<WorkspaceInfo[]>("/workspaces");
+    const [list, authority] = await Promise.all([
+      api<WorkspaceInfo[]>("/workspaces"), api<{ is_operator: boolean }>("/admin/status"),
+    ]);
     if (generation !== refreshGeneration.current) return;
-    setWorkspaces(list);
+    setWorkspaces(list); setCanCreate(authority.is_operator);
     setSelected(id => list.some(w => w.id === id) ? id : list[0]?.id || "");
   };
   useEffect(() => { refresh().catch(e => setError(errorText(e))).finally(() => setLoading(false)); }, []);
@@ -197,14 +202,15 @@ export function WorkspaceShell({ user, initialWorkspace, onLogout, children }: {
       {loading ? <p role="status">{t("Workspaces werden geladen …")}</p> : <>
         <p>{systemText(error) || t("Du bist noch in keinem Workspace.")}</p>
         {error && <button className="secondary" onClick={() => { setError(""); refresh().catch(e => setError(errorText(e))); }}>{t("Erneut versuchen")}</button>}
-        <button className="primary" onClick={() => setManage(true)}>{t("Workspace anlegen")}</button>
+        {canCreate ? <button className="primary" onClick={() => setManage(true)}>{t("Workspace anlegen")}</button>
+          : !error && <p>{t("Bitte wende dich für einen Workspace an einen Betreiber oder nimm eine Einladung an.")}</p>}
         <AccountMenu user={user} onLogout={onLogout} />
       </>}
       <footer><ReleaseLinks /></footer>
     </div>}
     {settingsOpen && !loading && !error && <SettingsPage userId={user.id} workspaces={workspaces} onChanged={refresh} onClose={() => navigateAudit(false)} />}
     {settingsOpen && !loading && !error && <footer className="app-footer"><span>Raypage</span><ReleaseLinks /></footer>}
-    {manage && <WorkspaceDialog userId={user.id} key={`manage:${workspace?.id || "new"}`} workspace={workspace}
+    {manage && <WorkspaceDialog userId={user.id} canCreate={canCreate} key={`manage:${workspace?.id || "new"}`} workspace={workspace}
       onClose={() => { setManage(false); setAuditRevision(value => value + 1); }} onChanged={refresh} onCreated={created => {
         setWorkspaces(old => [...old, created]); setSelected(created.id); setManage(false);
       }} />}
@@ -234,7 +240,7 @@ export function Invitation({ token, user, onAccepted, onCancel, onLogout, login 
     <Users size={28} /><h1>{t("Einladung zum Workspace")}</h1>
     {invite ? <>
       <h2>{invite.workspace_name}</h2><p>{t("Für")} {invite.email}</p>
-      <p className="workspace-help">{roleLabel(invite.role)} · {invite.role === "viewer" ? t("Du kannst Dokumente ansehen und chatten. Deine persönlichen Workspaces bleiben getrennt.") : t("Du erhältst Zugriff auf die Dokumente und kannst neue Versionen hinzufügen. Deine persönlichen Workspaces bleiben getrennt.")}</p>
+      <p className="workspace-help">{roleLabel(invite.role)} · {invite.role === "viewer" ? t("Du kannst Dokumente ansehen und chatten. Andere Workspaces bleiben getrennt.") : t("Du erhältst Zugriff auf die Dokumente und kannst neue Versionen hinzufügen. Andere Workspaces bleiben getrennt.")}</p>
       {wrongAccount ? <>
         <p role="alert">{t("Du bist als {0} angemeldet. Melde dich mit der eingeladenen Adresse an.", { 0: user.email })}</p>
         <button className="secondary" disabled={busy} onClick={() => setConfirmLogout(true)}>{t("Konto wechseln")}</button>

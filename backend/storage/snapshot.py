@@ -46,7 +46,7 @@ def require_empty(conn):
 def import_snapshot(conn, directory, metadata):
     """Called in the restore transaction after checking checksums and paths."""
     version = metadata.get('schema_version')
-    if version not in (1, 2, 3, 4, 5, 6, SCHEMA_VERSION) or set(metadata.get('tables', {})) != set(table_names(version)):
+    if version not in (1, 2, 3, 4, 5, 6, 7, 8, SCHEMA_VERSION) or set(metadata.get('tables', {})) != set(table_names(version)):
         raise ValueError("Unsupported database snapshot schema")
     require_empty(conn)
     for table in table_names(version):

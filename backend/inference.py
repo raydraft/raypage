@@ -150,19 +150,34 @@ def post(endpoint, payload):
         if not config.json_mode:
             payload.pop("response_format", None)
     headers = {"Authorization": "Bearer " + target.key} if target.key else {}
+    from .token_budget import current_meter
+    meter = current_meter() if endpoint == '/chat/completions' else None
+    ticket = meter.begin() if meter else None
+    usage = None
     try:
         response = httpx.post(target.url + endpoint, headers=headers, json=payload,
                               timeout=httpx.Timeout(120, connect=15), follow_redirects=False)
+        if 300 <= response.status_code < 400 or response.status_code in (400, 401, 402, 403, 404, 405, 413, 415, 422, 429):
+            usage = {'total_tokens': 0}  # The provider explicitly rejected this request.
         if response.status_code in (401, 403):
             raise InferenceError("Der KI-Dienst hat den Zugang abgelehnt. Bitte den API-Schlüssel prüfen.")
         if response.status_code == 429:
             raise InferenceError("Das Nutzungslimit des KI-Dienstes ist erreicht. Bitte später erneut versuchen.")
         response.raise_for_status()
-        return response.json()
+        data = response.json()
+        usage = chat_token_usage(data)
+        return data
     except InferenceError:
         raise
+    except (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout, httpx.UnsupportedProtocol, httpx.LocalProtocolError):
+        usage = {'total_tokens': 0}  # No request reached the provider.
+        raise InferenceError("Der KI-Dienst ist nicht erreichbar oder hat die Anfrage abgelehnt. Bitte Endpunkt, Modell und JSON-Unterstützung prüfen. Deine Dokumente bleiben gespeichert.") from None
     except (httpx.HTTPError, ValueError):
         raise InferenceError("Der KI-Dienst ist nicht erreichbar oder hat die Anfrage abgelehnt. Bitte Endpunkt, Modell und JSON-Unterstützung prüfen. Deine Dokumente bleiben gespeichert.") from None
+
+    finally:
+        if meter and ticket:
+            meter.finish(ticket, usage)
 
 
 def chat_token_usage(response):
@@ -178,7 +193,7 @@ def chat_token_usage(response):
     incoming, outgoing, total = (counter(name) for name in ('prompt_tokens', 'completion_tokens', 'total_tokens'))
     if incoming is not None and outgoing is not None:
         combined = incoming + outgoing
-        if combined > 2**53 - 1 or (total is not None and total != combined):
+        if combined > 2**53 - 1 or (total is not None and total < combined):
             return None
         if total is None:
             total = combined

@@ -84,8 +84,8 @@ test("workspace creation, shared documents, invitations, isolation and removal",
     await expect(page.getByRole("button", { name: "member@example.test entfernen", exact: true })).toHaveCount(0);
     expect((await guest.request.get(`/api/versions/${document.latest_version.id}/file?workspace_id=${team}`)).status()).toBe(404);
     await guest.reload();
-    await expect(guest.getByRole("combobox", { name: "Workspace wechseln" })).not.toHaveValue(team);
-    await expect(guest.locator(".scope-pill")).toContainText("0 Dokumente");
+    await expect(guest.getByText("Du bist noch in keinem Workspace.")).toBeVisible();
+    await expect(guest.getByRole("button", { name: "Workspace anlegen", exact: true })).toHaveCount(0);
     await page.getByRole("button", { name: "Schließen", exact: true }).click();
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(switcher).toBeVisible();

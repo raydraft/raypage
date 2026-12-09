@@ -1,3 +1,4 @@
+import { BudgetNotice, useTokenBudget } from "./token-budget";
 import { canEdit } from "./roles";
 import { WorkspaceAuditPage } from "./administration";
 import { AccountMenu } from "./account-menu";
@@ -26,6 +27,7 @@ export function Workspace({ user, onLogout, workspaceControls, auditOpen, onAudi
   const { api } = useWorkspaceApi();
   const workspace = useContext(WorkspaceContext)!;
   const writable = canEdit(workspace.role);
+  const tokenBudget = useTokenBudget(workspace.id, workspace.role);
   const inbox = useInboxStatus(workspace.role === "owner" ? workspace.id : undefined);
   const inboxError = inbox.error || inbox.state?.binding?.error;
   const [docs, setDocs] = useState<Doc[]>([]),
@@ -144,7 +146,7 @@ export function Workspace({ user, onLogout, workspaceControls, auditOpen, onAudi
     setModal("upload");
   };
   const ask = async (text = question) => {
-    if (!text.trim() || busy) return;
+    if (!text.trim() || busy || tokenBudget.status?.blocked) return;
     const value = text.trim();
     setQuestion("");
     setBusy(true);
@@ -214,6 +216,7 @@ export function Workspace({ user, onLogout, workspaceControls, auditOpen, onAudi
       setMessages((prev) => prev.filter((m) => m.id !== temporary.id));
       setQuestion(value);
     } finally {
+      void tokenBudget.refresh();
       setBusy(false);
       textarea.current?.focus();
     }
@@ -506,7 +509,7 @@ export function Workspace({ user, onLogout, workspaceControls, auditOpen, onAudi
                 <button
                   className="send-button"
                   disabled={
-                    !question.trim() || busy || !docs.length
+                    !question.trim() || busy || !docs.length || tokenBudget.status?.blocked
                   }
                   aria-label={t("Frage senden")}
                 >
@@ -514,6 +517,7 @@ export function Workspace({ user, onLogout, workspaceControls, auditOpen, onAudi
                 </button>
               </div>
             </form>
+            <BudgetNotice status={tokenBudget.status} error={tokenBudget.error} onRetry={() => void tokenBudget.refresh()} />
             <TokenUsage usage={chatUsage} />
             <p className="composer-hint">
               {!saveChat && <>{t("Raypage speichert diesen Chat nicht. Beim Neuladen geht der Verlauf verloren.")} </>} {t("KI kann sich irren. Prüfe wichtige Angaben in den Quellen.")} </p>

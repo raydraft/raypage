@@ -8,6 +8,9 @@ export type WorkspaceInfo = {
 export const WorkspaceContext = createContext<WorkspaceInfo | null>(null);
 
 const sessionChanges = new Set<Promise<void>>();
+export class ApiError extends Error {
+  constructor(message: string, public readonly status: number) { super(message); }
+}
 let sessionRevision = 0;
 export const getSessionRevision = () => sessionRevision;
 export async function waitForSessionChanges() {
@@ -34,7 +37,7 @@ export async function api<T>(url: string, options: RequestInit = {}): Promise<T>
       } catch { /* non-JSON */ }
       if (res.status === 401 && !url.startsWith("/auth/"))
         window.dispatchEvent(new Event("session-expired"));
-      throw new Error(detail);
+      throw new ApiError(detail, res.status);
     }
     return res.status === 204 ? undefined as T : await res.json();
   } finally {

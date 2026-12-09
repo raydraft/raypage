@@ -9,7 +9,7 @@ type Account = { id: string; email: string; disabled_at: string | null; is_opera
 type Event = { id: string; created_at: string; action: string; actor_kind: string;
   actor_email: string | null; actor_id: string | null; target_email: string | null; target_id: string | null;
   invitation_email: string | null; invitation_id: string | null;
-  document_id: string | null; document_title: string | null; version_number: number | null;
+  workspace_id: string | null; document_id: string | null; document_title: string | null; version_number: number | null;
   previous_role: string | null; new_role: string | null; changed_fields: string[]; origin: string | null };
 type Page<T, Cursor = number> = { items: T[]; next_cursor: Cursor | null };
 
@@ -51,6 +51,9 @@ export function AuditLog({ workspaceId, revision = 0, showTitle = true }: { work
   };
   useEffect(() => { void load(); return () => pending.current?.abort(); }, [base, revision, action, from, to]);
   const labels: Record<string, string> = {
+    "workspace.budget_changed": t("Chat-Budget geändert"),
+    "workspace.created": t("Workspace angelegt"),
+    "budget.default_changed": t("Standardbudget geändert"),
     "member.role_changed": t("Workspace-Rolle geändert"),
     "account.disabled": t("Konto gesperrt"), "account.enabled": t("Konto entsperrt"),
     "operator.granted": t("Betreiberrechte erteilt"), "operator.revoked": t("Betreiberrechte entzogen"),
@@ -63,7 +66,7 @@ export function AuditLog({ workspaceId, revision = 0, showTitle = true }: { work
     "member.removed": t("Mitglied entfernt"), "invitation.created": t("Einladung erstellt"),
     "invitation.revoked": t("Einladung widerrufen"), "invitation.accepted": t("Einladung angenommen"),
   };
-  const fieldLabels: Record<string, string> = { title: t("Titel"), sender: t("Absender"),
+  const fieldLabels: Record<string, string> = { personal_monthly_limit: t("Standardbudget für persönliche Workspaces"), monthly_token_limit: t("Monatliches Budget"), title: t("Titel"), sender: t("Absender"),
     designation: t("Bezeichnung"), document_date: t("Dokumentdatum") };
   const origins: Record<string, string> = { upload: t("Upload"), inbox: t("Eingangsordner"),
     demo: t("Demo"), scan: t("Scan-Erfassung") };
@@ -77,6 +80,7 @@ export function AuditLog({ workspaceId, revision = 0, showTitle = true }: { work
             {Object.entries(labels).filter(([key]) => key.startsWith("document."))
               .map(([key, label]) => <option key={key} value={key}>{label}</option>)}
           </optgroup>
+          <optgroup label={t("Workspace-Einstellungen")}><option value="workspace.budget_changed">{t("Chat-Budget geändert")}</option><option value="workspace.created">{t("Workspace angelegt")}</option></optgroup>
           <optgroup label={t("Einladungen und Mitglieder")}>
             {Object.entries(labels).filter(([key]) => key.startsWith("invitation.") || key.startsWith("member."))
               .map(([key, label]) => <option key={key} value={key}>{label}</option>)}
@@ -110,6 +114,13 @@ export function AuditLog({ workspaceId, revision = 0, showTitle = true }: { work
             {event.origin && <span>{t("Herkunft")}: {origins[event.origin] || event.origin}</span>}
           </div>
           {!!event.changed_fields?.length && <span>{t("Geänderte Felder")}: {event.changed_fields.map(field => fieldLabels[field] || field).join(", ")}</span>}
+        </> : event.action === "workspace.budget_changed" ? <>
+          <strong>{t("Monatliches Budget")}</strong>
+          <span className="audit-event-id">{t("Workspace-ID")}: {event.target_id}</span>
+        </> : event.action === "budget.default_changed" ? <strong>{t("Standardbudget für persönliche Workspaces")}</strong>
+        : event.action === "workspace.created" ? <>
+          <strong>{event.target_email || event.target_id}</strong>
+          <span className="audit-event-id">{t("Workspace-ID")}: {event.workspace_id}</span>
         </> : <>
           {event.target_id && <strong>{event.invitation_email || event.target_email || event.target_id}</strong>}
           {event.invitation_id ? <span className="audit-event-id">{t("Einladungs-ID")}: {event.invitation_id}</span>

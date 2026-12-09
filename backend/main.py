@@ -4,12 +4,12 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
-from . import upload_jobs
+from . import upload_jobs, token_budget
 from .config import REPO_ROOT, load_settings
 from . import __version__
 from .updates import UpdateChecker
 from .archive_lock import archive_lock
-from .db import DATABASE_ERRORS, init_db
+from .db import DATABASE_ERRORS, init_db, connect
 from .storage.lease import DatabaseLease, LeaseLost
 from .storage.transactions import CommitUncertain
 from .storage.postgres import InvalidText
@@ -29,6 +29,9 @@ def create_app(data_dir=None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app):
         with archive_lock(settings.data_dir), database_lease:
+            if database_lease.users == 1:
+                with connect(settings.database_url, guard=database_lease.check) as conn:
+                    token_budget.recover_interrupted(conn)
             worker.start()
             try:
                 yield
@@ -45,6 +48,10 @@ def create_app(data_dir=None) -> FastAPI:
     app.state.mfa_limiter = LoginLimiter(limit=5, window=300)
     app.add_middleware(ResponseAccessMiddleware, settings=settings)
     app.add_middleware(GuardMiddleware, settings=settings)
+
+    @app.exception_handler(token_budget.BudgetError)
+    async def _budget_exceeded(request, exc):
+        return JSONResponse({'detail': exc.message}, status_code=exc.status, headers={'Cache-Control': 'no-store'})
 
     @app.exception_handler(AccessRevoked)
     async def _access_revoked(request, exc):

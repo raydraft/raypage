@@ -5,6 +5,7 @@ import tomllib
 
 import pytest
 from fastapi.testclient import TestClient
+from backend import __version__
 
 from scripts.release_manifest import release_files, dockerignore_text
 from scripts.check_release import check_runtimes
@@ -15,7 +16,7 @@ from scripts.check_release import check_runtimes
     ("frontend/.nvmrc", "26.14.0", "24.11.0"),
     (".github/workflows/ci.yml", 'python-version: "3.14.10"', 'python-version: "3.14"'),
     ("Dockerfile", "uv:0.13.13", "uv:0.12.3"),
-    ("Dockerfile", 'org.opencontainers.image.version="0.2.3"', 'org.opencontainers.image.version="0.0.9"'),
+    ("Dockerfile", f'org.opencontainers.image.version="{__version__}"', 'org.opencontainers.image.version="0.0.9"'),
     ("start.sh", "--package=npm@12.2.3", "--package=npm@11.6.1"),
     ("start.sh", "--python 3.14.10", "--python 3.14.100"),
     ("CONTRIBUTING.md", "3.14.10", "3.14.2"),

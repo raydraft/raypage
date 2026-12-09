@@ -2,16 +2,28 @@
 from datetime import datetime, timezone
 import json
 from uuid import UUID
+from typing import Annotated
 
 from fastapi import Depends, HTTPException, Query
-from pydantic import BaseModel, Field, StrictBool
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field, StrictBool, StrictInt
 
 from ..access import operator
+from .. import token_budget
 from ..administration import AdministrationError, change_account, set_operator
-from ..security import verify_password
-from ..storage.schema import DOCUMENT_ACTIONS, ADMIN_ACTIONS, ROLE_ACTIONS
+from ..security import verify_password, new_id, now_iso
+from ..access import active_account
+from ..storage.schema import DOCUMENT_ACTIONS, ADMIN_ACTIONS, ROLE_ACTIONS, BUDGET_ACTIONS
 from ..upload_jobs import try_cleanup_finished_jobs
-from .dependencies import get_conn, get_user, require_owner, valid_id
+from .dependencies import EMAIL_RE, NO_STORE, get_conn, get_user, require_owner, valid_id, nf
+from .schemas import TokenBudgetIn
+
+
+class AdminWorkspaceIn(BaseModel):
+    monthly_limit: Annotated[StrictInt, Field(ge=0, le=10**12)] | None = None
+    name: str = Field(min_length=1, max_length=80)
+    owner_email: str = Field(max_length=254)
+    personal: StrictBool = False
 
 
 class AccountStateIn(BaseModel):
@@ -55,7 +67,7 @@ def events(conn, before, workspace_id=None, action=None, since=None, until=None)
         where.append('e.rowid<?')
         args.append(boundary['rowid'])
     if action:
-        if action not in DOCUMENT_ACTIONS + ADMIN_ACTIONS + ROLE_ACTIONS:
+        if action not in DOCUMENT_ACTIONS + ADMIN_ACTIONS + ROLE_ACTIONS + BUDGET_ACTIONS:
             raise HTTPException(422, 'Ungültige Protokollaktion.')
         where.append('e.action=?')
         args.append(action)
@@ -85,6 +97,69 @@ def events(conn, before, workspace_id=None, action=None, since=None, until=None)
 
 def register_routes(app):
     credentials = app.state.credentials_limiter
+
+    @app.post('/api/admin/workspaces')
+    def provision_workspace(body: AdminWorkspaceIn, user=Depends(require_operator), conn=Depends(get_conn)):
+        from ..administration import record
+        name, email = body.name.strip(), body.owner_email.strip().lower()
+        if not name or not EMAIL_RE.match(email):
+            raise HTTPException(422, 'Bitte Workspace-Namen und gültige E-Mail-Adresse angeben.')
+        wid, now = new_id(), now_iso()
+        conn.begin_write()
+        try:
+            owner = conn.execute('SELECT id FROM users WHERE email=?', (email,)).fetchone()
+            if not owner or not active_account(conn, owner['id']):
+                raise HTTPException(404, 'Das Konto fehlt oder ist gesperrt.')
+            conn.execute('INSERT INTO workspaces(id,name,created_at) VALUES(?,?,?)', (wid, name, now))
+            conn.execute("INSERT INTO workspace_members(workspace_id,user_id,role,created_at) VALUES(?,?,'owner',?)",
+                         (wid, owner['id'], now))
+            # Provisioning another account's archive does not give the operator membership.
+            limit = body.monthly_limit
+            token_budget.set_limit(conn, wid, user['id'], limit)
+            record(conn, 'workspace.created', actor_id=user['id'], target_id=owner['id'], workspace_id=wid)
+            conn.commit()
+        except BaseException:
+            conn.rollback()
+            raise
+        return JSONResponse({'id': wid, 'name': name, 'monthly_limit': limit}, headers=NO_STORE)
+
+    @app.get('/api/admin/workspaces')
+    def budget_workspaces(user=Depends(require_operator), conn=Depends(get_conn)):
+        # Owner addresses distinguish identically named personal workspaces.
+        token_budget.flush_pending(app.state.settings, app.state.database_lease.check)
+        period, _ = token_budget.month()
+        rows = [dict(r) for r in conn.execute(
+            "SELECT w.id,w.name,? AS period,b.monthly_limit,COALESCE(t.total_tokens,0) AS total_tokens,"
+            "COALESCE(t.unreported_requests,0) AS unreported_requests,"
+            "ARRAY(SELECT u.email FROM workspace_members m JOIN users u ON u.id=m.user_id "
+            "WHERE m.workspace_id=w.id AND m.role='owner' ORDER BY u.email) AS owner_emails "
+            "FROM workspaces w LEFT JOIN workspace_token_budgets b ON b.workspace_id=w.id "
+            "LEFT JOIN workspace_token_months t ON t.workspace_id=w.id AND t.period=? "
+            "ORDER BY w.name,w.id", (period, period))]
+        return JSONResponse(rows, headers=NO_STORE)
+
+    def budget_workspace(conn, workspace_id):
+        valid_id(workspace_id)
+        if not conn.execute('SELECT 1 FROM workspaces WHERE id=?', (workspace_id,)).fetchone():
+            raise nf()
+        token_budget.flush_pending(app.state.settings, app.state.database_lease.check, workspace_id)
+
+    @app.get('/api/admin/workspaces/{workspace_id}/token-budget')
+    def budget_status(workspace_id: str, user=Depends(require_operator), conn=Depends(get_conn)):
+        budget_workspace(conn, workspace_id)
+        return JSONResponse(token_budget.status(conn, workspace_id, details=True, history=True), headers=NO_STORE)
+
+    @app.put('/api/admin/workspaces/{workspace_id}/token-budget')
+    def budget_update(workspace_id: str, body: TokenBudgetIn, user=Depends(require_operator), conn=Depends(get_conn)):
+        budget_workspace(conn, workspace_id)
+        conn.begin_write()
+        try:
+            changed = token_budget.set_limit(conn, workspace_id, user['id'], body.monthly_limit)
+            conn.commit()
+        except BaseException:
+            conn.rollback()
+            raise
+        return JSONResponse({**token_budget.status(conn, workspace_id, details=True, history=True), 'changed': changed}, headers=NO_STORE)
 
     @app.get('/api/admin/updates')
     def updates(user=Depends(require_operator)):
