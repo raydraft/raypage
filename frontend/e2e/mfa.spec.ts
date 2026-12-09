@@ -133,8 +133,9 @@ for (const language of ['de', 'en']) {
     await page.request.post('/api/auth/login', { data: { email: 'owner@example.test', password: 'workspace-test-password' } });
     await page.reload();
     await page.getByRole('button', { name: en ? 'User menu' : 'Benutzermenü', exact: true }).click();
-    await page.getByRole('button', { name: en ? 'Manage accounts' : 'Konten verwalten', exact: true }).click();
-    const auditRows = page.getByRole('dialog').locator('.admin-events li').filter({ hasText: email });
+    await page.getByRole('button', { name: en ? /^Settings/ : /^Einstellungen/ }).click();
+    await page.getByRole('button', { name: en ? 'Administration log' : 'Verwaltungsprotokoll', exact: true }).click();
+    const auditRows = page.locator('.admin-events li').filter({ hasText: email });
     for (const label of en ? ['MFA enabled', 'MFA disabled', 'MFA recovery codes replaced']
       : ['MFA aktiviert', 'MFA deaktiviert', 'MFA-Wiederherstellungscodes erneuert']) {
       await expect(auditRows.getByText(label, { exact: true })).toHaveCount(1);

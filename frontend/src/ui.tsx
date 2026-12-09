@@ -8,7 +8,12 @@ import { api } from "./api";
 
 export function Brand() {
   return (
-    <div className="brand" title="Raypage. Out of mind, within reach.">
+    <a className="brand" href="/" aria-label={t("Raypage – Startseite")} title="Raypage. Out of mind, within reach."
+      onClick={event => {
+        if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        window.dispatchEvent(new Event("raypage-home"));
+      }}>
       <div className="brand-icon">
         <Layers3 size={23} />
       </div>
@@ -16,7 +21,7 @@ export function Brand() {
         <span className="brand-name">Raypage</span>
         <span className="brand-tagline">Out of mind, within reach.</span>
       </div>
-    </div>
+    </a>
   );
 }
 export function Spinner() {

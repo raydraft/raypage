@@ -539,5 +539,10 @@
   "MFA aktiviert": "MFA enabled",
   "MFA deaktiviert": "MFA disabled",
   "MFA-Wiederherstellungscodes erneuert": "MFA recovery codes replaced",
-  "MFA durch Serververwaltung zurückgesetzt": "MFA reset by server administration"
+  "MFA durch Serververwaltung zurückgesetzt": "MFA reset by server administration",
+  "Einstellungen": "Settings",
+  "Verwaltung dieser Raypage-Instanz": "Administration of this Raypage instance",
+  "Diese Einstellungen sind nur für Betreiber zugänglich.": "These settings are only available to operators.",
+  "Einstellungsbereiche": "Settings sections",
+  "Raypage – Startseite": "Raypage – Home"
 }

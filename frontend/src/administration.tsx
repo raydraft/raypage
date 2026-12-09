@@ -1,7 +1,7 @@
 import { FormEvent, useEffect, useId, useRef, useState } from "react";
 import { api, errorText, WorkspaceInfo } from "./api";
 import { locale, systemText, t } from "./i18n";
-import { Modal, Spinner } from "./ui";
+import { Spinner } from "./ui";
 
 type Account = { id: string; email: string; disabled_at: string | null; is_operator: boolean };
 type Event = { id: string; created_at: string; action: string; actor_kind: string;
@@ -139,7 +139,7 @@ export function WorkspaceAuditPage({ workspace, onClose, revision }: { workspace
   </main>;
 }
 
-export function Administration({ userId, onClose }: { userId: string; onClose: () => void }) {
+export function Administration({ userId }: { userId: string }) {
   const [page, setPage] = useState<Page<Account>>({ items: [], next_cursor: null });
   const [selected, setSelected] = useState<Account | null>(null);
   const [password, setPassword] = useState("");
@@ -148,11 +148,12 @@ export function Administration({ userId, onClose }: { userId: string; onClose: (
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [revision, setRevision] = useState(0);
   const inFlight = useRef(false);
   const loadingRef = useRef(false);
   const passwordInput = useRef<HTMLInputElement>(null);
+  const noticeRef = useRef<HTMLParagraphElement>(null);
   const formTitle = useId();
+  useEffect(() => { if (notice) noticeRef.current?.focus(); }, [notice]);
   useEffect(() => { if (selected) passwordInput.current?.focus(); }, [selected?.id]);
   const load = async (after = 0) => {
     if (loadingRef.current) return;
@@ -173,13 +174,13 @@ export function Administration({ userId, onClose }: { userId: string; onClose: (
         body: JSON.stringify({ disabled: !selected.disabled_at, confirmed, current_password: password }) });
       setPage(old => ({ ...old, items: old.items.map(account => account.id === result.account.id ? result.account : account) }));
       setNotice(selected.disabled_at ? "Konto entsperrt" : "Konto gesperrt");
-      setSelected(null); setPassword(""); setConfirmed(false); setRevision(value => value + 1);
+      setSelected(null); setPassword(""); setConfirmed(false);
     } catch (e) { setError(errorText(e)); }
     finally { inFlight.current = false; setBusy(false); }
   };
-  return <Modal title={t("Konten verwalten")} onClose={() => { if (!inFlight.current) onClose(); }}>
+  return <section className="settings-panel" aria-label={t("Konten verwalten")}><h2>{t("Konten verwalten")}</h2>
     <p>{t("Betreiber verwalten Konten. Zugriff auf Dokumente erhalten sie durch ihre Workspace-Mitgliedschaften.")}</p>
-    {notice && <p role="status">{systemText(notice)}</p>}
+    {notice && <p role="status" ref={noticeRef} tabIndex={-1}>{systemText(notice)}</p>}
     {error && !selected && <div className="error-box" role="alert">{systemText(error)}</div>}
     <button className="secondary" disabled={busy || loading} onClick={() => void load()}>{t("Konten aktualisieren")}</button>
     {loading && <Spinner />}
@@ -208,6 +209,5 @@ export function Administration({ userId, onClose }: { userId: string; onClose: (
         <button className="primary" disabled={busy || !confirmed}>{busy && <Spinner />}{t("Änderung bestätigen")}</button>
       </div>
     </form>}
-    <AuditLog revision={revision} />
-  </Modal>;
+  </section>;
 }

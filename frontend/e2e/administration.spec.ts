@@ -20,13 +20,16 @@ test('operator disables and enables an account with confirmation and translated 
     const guestPage = await guest.newPage();
     await guestPage.goto('/');
     await guestPage.getByRole('button', { name: 'Benutzermenü' }).click();
-    await expect(guestPage.getByRole('button', { name: 'Konten verwalten', exact: true })).toHaveCount(0);
+    await guestPage.goto('/#settings');
+    await expect(guestPage.getByRole('status')).toContainText('nur für Betreiber');
+    await guestPage.getByRole('button', { name: 'Benutzermenü' }).click();
+    await expect(guestPage.getByRole('button', { name: /^Einstellungen/ })).toHaveCount(0);
     expect((await guest.request.get('/api/admin/accounts')).status()).toBe(403);
 
     await page.goto('/');
     await page.getByRole('button', { name: 'Benutzermenü' }).click();
-    await page.getByRole('button', { name: 'Konten verwalten', exact: true }).click();
-    const dialog = page.getByRole('dialog', { name: 'Konten verwalten', exact: true });
+    await page.getByRole('button', { name: /^Einstellungen/ }).click();
+    const dialog = page.getByRole('region', { name: 'Konten verwalten', exact: true });
     await expect(dialog.getByRole('button', { name: 'owner@example.test sperren', exact: true })).toBeDisabled();
     await dialog.getByRole('button', { name: `${email} sperren`, exact: true }).click();
     await expect(dialog.getByRole('button', { name: 'Änderung bestätigen' })).toBeDisabled();
@@ -39,7 +42,9 @@ test('operator disables and enables an account with confirmation and translated 
     await dialog.getByRole('button', { name: 'Änderung bestätigen' }).click();
     await expect(dialog.getByRole('status').filter({ hasText: /^Konto / })).toHaveText('Konto gesperrt');
     expect((await guest.request.get('/api/documents')).status()).toBe(401);
-    await expect(dialog.locator('.admin-events')).toContainText('Konto gesperrt');
+    await page.getByRole('button', { name: 'Verwaltungsprotokoll', exact: true }).click();
+    await expect(page.locator('.admin-events')).toContainText('Konto gesperrt');
+    await page.getByRole('button', { name: 'Konten verwalten', exact: true }).click();
 
     await dialog.getByRole('button', { name: `${email} entsperren`, exact: true }).click();
     await dialog.getByRole('button', { name: 'Abbrechen', exact: true }).click();
@@ -51,16 +56,17 @@ test('operator disables and enables an account with confirmation and translated 
     await expect(dialog.getByRole('status').filter({ hasText: /^Konto / })).toHaveText('Konto entsperrt');
     expect((await guest.request.get('/api/documents')).status()).toBe(401);
     expect((await guest.request.post('/api/auth/login', { data: { email, password } })).status()).toBe(200);
-    await dialog.getByRole('button', { name: 'Schließen', exact: true }).click();
+    await page.getByRole('button', { name: 'Zurück zum Archiv', exact: true }).click();
 
     await page.getByRole('button', { name: 'Benutzermenü' }).click();
     await page.getByLabel('Sprache', { exact: true }).selectOption('en');
-    await page.getByRole('button', { name: 'Manage accounts', exact: true }).click();
-    const english = page.getByRole('dialog', { name: 'Manage accounts', exact: true });
+    await page.getByRole('button', { name: /^Settings/ }).click();
+    await page.getByRole('button', { name: 'Administration log', exact: true }).click();
+    const english = page.getByRole('region', { name: 'Administration log', exact: true });
     await expect(english.getByRole('heading', { name: 'Administration log' })).toBeVisible();
     await expect(english.locator('.admin-events')).toContainText('Account enabled');
     await page.setViewportSize({ width: 390, height: 844 });
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
+    expect(await page.locator('.settings-page').evaluate(element => element.scrollWidth <= element.clientWidth)).toBeTruthy();
   } finally { await guest.close(); }
 });
 
@@ -80,8 +86,8 @@ test('account confirmation receives focus, keeps later pages and shows operator 
   } }));
   await page.goto('/');
   await page.getByRole('button', { name: 'Benutzermenü' }).click();
-  await page.getByRole('button', { name: 'Konten verwalten', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Konten verwalten', exact: true });
+  await page.getByRole('button', { name: /^Einstellungen/ }).click();
+  const dialog = page.getByRole('region', { name: 'Konten verwalten', exact: true });
   await dialog.getByRole('button', { name: 'Weitere laden', exact: true }).click();
   await dialog.getByRole('button', { name: 'member-100@example.test entsperren', exact: true }).click();
   const form = dialog.getByRole('form', { name: 'member-100@example.test entsperren' });
@@ -333,7 +339,7 @@ test('audit return shows pending answers, dialog actions reopen the archive, and
   await page.goBack();
   await expect(page).toHaveURL(/#audit$/);
   await page.locator('.document-row').filter({ hasText: 'Navigation fixture' }).click();
-  await expect(page.locator('.audit-page')).toHaveCount(0);
+  await expect(page.locator('.audit-page, .settings-page')).toHaveCount(0);
   await expect(page.locator('.pdf-page img')).toBeVisible();
 
   await openAudit(page);
@@ -344,11 +350,11 @@ test('audit return shows pending answers, dialog actions reopen the archive, and
   expect(new URL(page.url()).hash).toBe('');
 });
 
-for (const statusFails of [false, true]) {
-  test(`session expiry clears the audit route before the next login (status failure: ${statusFails})`, async ({ page }) => {
+for (const route of ['audit', 'settings']) for (const statusFails of [false, true]) {
+  test(`session expiry clears the ${route} route before the next login (status failure: ${statusFails})`, async ({ page }) => {
     await page.request.post('/api/auth/login', { data: { email: 'owner@example.test', password: 'workspace-test-password' } });
-    await page.goto('/#audit');
-    await expect(page.locator('.audit-log')).toBeVisible();
+    await page.goto('/#' + route);
+    await expect(page.locator(route === 'audit' ? '.audit-log' : '.settings-page')).toBeVisible();
     if (statusFails) await page.route('**/api/auth/status', route => route.fulfill({ status: 503, json: { detail: 'Unavailable' } }));
     const checked = page.waitForResponse(response => response.url().endsWith('/api/auth/status') && response.status() === (statusFails ? 503 : 200));
     await page.request.post('/api/auth/logout');
@@ -361,6 +367,6 @@ for (const statusFails of [false, true]) {
     await page.getByLabel('Passwort', { exact: true }).fill('workspace-test-password');
     await page.getByRole('button', { name: 'Anmelden', exact: true }).click();
     await expect(page.getByRole('region', { name: 'Chat', exact: true })).toBeVisible();
-    await expect(page.locator('.audit-page')).toHaveCount(0);
+    await expect(page.locator('.audit-page, .settings-page')).toHaveCount(0);
   });
 }

@@ -4,8 +4,9 @@ import React, { useEffect, useRef, useState } from "react";
 import { Check, Copy, Plus, Settings2, Users, X } from "lucide-react";
 import { api, errorText, User, WorkspaceContext, WorkspaceInfo } from "./api";
 
+import { SettingsPage } from "./settings";
 import { InboxSettings } from "./inbox-settings";
-import { ReleaseLinks } from "./ui";
+import { Brand, ReleaseLinks } from "./ui";
 
 type Member = { id: string; email: string; role: string };
 type Invite = { id: string; email: string; expires_at: string };
@@ -123,19 +124,20 @@ function WorkspaceDialog({ workspace, onClose, onCreated, onChanged }: {
 
 export function WorkspaceShell({ user, initialWorkspace, onLogout, children }: {
   user: User; initialWorkspace?: string; onLogout: () => void;
-  children: (controls: React.ReactNode, workspace: WorkspaceInfo, auditOpen: boolean, onAuditChange: (open: boolean) => void, auditRevision: number) => React.ReactNode;
+  children: (controls: React.ReactNode, workspace: WorkspaceInfo, auditOpen: boolean, onAuditChange: (open: boolean) => void, auditRevision: number, settingsOpen: boolean) => React.ReactNode;
 }) {
   const [auditRevision, setAuditRevision] = useState(0);
   const picker = useRef<HTMLSelectElement>(null);
   const restorePickerFocus = useRef(false);
   const [auditOpen, setAuditOpen] = useState(() => window.location.hash === "#audit");
+  const [settingsOpen, setSettingsOpen] = useState(() => window.location.hash.startsWith("#settings"));
   useEffect(() => {
-    const changed = () => setAuditOpen(window.location.hash === "#audit");
+    const changed = () => { setAuditOpen(window.location.hash === "#audit"); setSettingsOpen(window.location.hash.startsWith("#settings")); };
     window.addEventListener("hashchange", changed);
     return () => window.removeEventListener("hashchange", changed);
   }, []);
   const navigateAudit = (open: boolean) => {
-    setAuditOpen(open);
+    setAuditOpen(open); setSettingsOpen(false);
     if (window.location.hash !== (open ? "#audit" : "")) window.location.hash = open ? "audit" : "";
   };
   const [workspaces, setWorkspaces] = useState<WorkspaceInfo[]>([]);
@@ -167,10 +169,12 @@ export function WorkspaceShell({ user, initialWorkspace, onLogout, children }: {
     </label>
     <button className="icon-button" title={t("Workspaces verwalten")} aria-label={t("Workspaces verwalten")} onClick={() => setManage(true)}><Settings2 size={18} /></button>
   </div>;
-  return <>
+  return <div className={settingsOpen ? "settings-shell" : undefined}>
     {workspace ? <WorkspaceContext.Provider value={workspace} key={workspace.id}>
-      {children(controls, workspace, auditOpen, navigateAudit, auditRevision)}
-    </WorkspaceContext.Provider> : <div className="boot">
+      {children(controls, workspace, auditOpen, navigateAudit, auditRevision, settingsOpen)}
+    </WorkspaceContext.Provider> : settingsOpen && !loading && !error ? <div className="app-shell">
+      <header className="app-header"><Brand /><nav><AccountMenu user={user} onLogout={onLogout} /></nav></header>
+    </div> : <div className="boot">
       <h1>Raypage</h1>
       {loading ? <p role="status">{t("Workspaces werden geladen …")}</p> : <>
         <p>{systemText(error) || t("Du bist noch in keinem Workspace.")}</p>
@@ -180,11 +184,13 @@ export function WorkspaceShell({ user, initialWorkspace, onLogout, children }: {
       </>}
       <footer><ReleaseLinks /></footer>
     </div>}
+    {settingsOpen && !loading && !error && <SettingsPage userId={user.id} onClose={() => navigateAudit(false)} />}
+    {settingsOpen && !loading && !error && <footer className="app-footer"><span>Raypage</span><ReleaseLinks /></footer>}
     {manage && <WorkspaceDialog key={`manage:${workspace?.id || "new"}`} workspace={workspace}
       onClose={() => { setManage(false); setAuditRevision(value => value + 1); }} onChanged={refresh} onCreated={created => {
         setWorkspaces(old => [...old, created]); setSelected(created.id); setManage(false);
       }} />}
-  </>;
+  </div>;
 }
 
 export function Invitation({ token, user, onAccepted, onCancel, onLogout, login }: {

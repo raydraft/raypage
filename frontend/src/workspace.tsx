@@ -18,9 +18,9 @@ import { DocumentLibrary } from "./document-library";
 import { ConversationLibrary, AnswerText, TokenUsage } from "./conversations";
 import { Viewer } from "./document-viewer";
 
-export function Workspace({ user, onLogout, workspaceControls, auditOpen, onAuditChange, auditRevision }: {
+export function Workspace({ user, onLogout, workspaceControls, auditOpen, onAuditChange, auditRevision, settingsOpen }: {
   user: User; onLogout: () => void; workspaceControls: React.ReactNode;
-  auditOpen: boolean; onAuditChange: (open: boolean) => void; auditRevision: number;
+  settingsOpen: boolean; auditOpen: boolean; onAuditChange: (open: boolean) => void; auditRevision: number;
 }) {
   const { api } = useWorkspaceApi();
   const workspace = useContext(WorkspaceContext)!;
@@ -51,7 +51,8 @@ export function Workspace({ user, onLogout, workspaceControls, auditOpen, onAudi
   const bottom = useRef<HTMLDivElement>(null),
     textarea = useRef<HTMLTextAreaElement>(null);
   const archiveMain = useRef<HTMLElement>(null);
-  const wasAuditOpen = useRef(auditOpen);
+  const secondaryPage = auditOpen || settingsOpen;
+  const wasAuditOpen = useRef(secondaryPage);
   const pendingUploads = useRef(new Set<string>());
   const [viewerRevision, setViewerRevision] = useState(0);
   const openingJob = useRef(false);
@@ -113,15 +114,15 @@ export function Workspace({ user, onLogout, workspaceControls, auditOpen, onAudi
     return () => { alive = false; clearTimeout(timer); };
   }, [api]);
   useEffect(() => {
-    if (!auditOpen) {
+    if (!secondaryPage) {
       bottom.current?.scrollIntoView({ behavior: wasAuditOpen.current ? "instant" : "smooth", block: "end" });
       if (wasAuditOpen.current && !document.querySelector("dialog[open]")) {
         if (mobilePane === "chat" && !textarea.current?.disabled) textarea.current?.focus();
         else archiveMain.current?.focus();
       }
     }
-    wasAuditOpen.current = auditOpen;
-  }, [messages, busy, auditOpen]);
+    wasAuditOpen.current = secondaryPage;
+  }, [messages, busy, secondaryPage]);
   const openCitation = (c: Citation) => {
     if (unavailable(c)) return;
     setSelection({
@@ -312,7 +313,7 @@ export function Workspace({ user, onLogout, workspaceControls, auditOpen, onAudi
           } : undefined} />
         </nav>
       </header>
-      {auditOpen ? <WorkspaceAuditPage workspace={workspace} revision={auditRevision} onClose={() => onAuditChange(false)} /> : <>
+      {settingsOpen ? null : auditOpen ? <WorkspaceAuditPage workspace={workspace} revision={auditRevision} onClose={() => onAuditChange(false)} /> : <>
       <div className="mobile-tabs">
         <button
           className={mobilePane === "chat" ? "active" : ""}
@@ -523,7 +524,7 @@ export function Workspace({ user, onLogout, workspaceControls, auditOpen, onAudi
         />
       </main>
       </>}
-      <footer className="app-footer">
+      {!settingsOpen && <footer className="app-footer">
         <span>
           <LockKeyhole size={12} /> {t("Lokale Ablage")}<span className="footer-separator">/</span> {t("KI über")} {health?.provider === "hetzner" ? "Hetzner" : health?.provider === "ollama" ? "Ollama" : health?.provider === "lmstudio" ? "LM Studio" : t("konfigurierte Dienste")}
         </span>
@@ -541,7 +542,7 @@ export function Workspace({ user, onLogout, workspaceControls, auditOpen, onAudi
           )}
           <span className="footer-separator">/</span><ReleaseLinks />
         </span>
-      </footer>
+      </footer>}
       {modal === "upload" && (
         <UploadDialog
           docs={docs}

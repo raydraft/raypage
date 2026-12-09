@@ -4,8 +4,7 @@ import { api, errorText, User } from "./api";
 import { Language, systemText, t, useLanguage } from "./i18n";
 import { AccountSecurity } from "./account-security";
 import { MFASettings } from "./mfa";
-import { Administration } from "./administration";
-import { Updates, UpdateStatus } from "./updates";
+import { UpdateStatus } from "./updates";
 import { Modal, Spinner } from "./ui";
 
 export function LanguageSelect() {
@@ -53,39 +52,18 @@ export function AccountMenu({ user, onLogout, onAudit }: { user: User; onLogout:
   const [operator, setOperator] = useState(false);
   const [operatorMissing, setOperatorMissing] = useState(false);
   const [operatorHelp, setOperatorHelp] = useState(false);
-  const [administration, setAdministration] = useState(false);
-  const [updates, setUpdates] = useState(false);
   const [updateStatus, setUpdateStatus] = useState<UpdateStatus | null>(null);
-  const [updateError, setUpdateError] = useState(false);
-  const [checkingUpdates, setCheckingUpdates] = useState(false);
-  const [cooldown, setCooldown] = useState(0);
-  const updateRequest = useRef<AbortController | null>(null);
-  const checkUpdates = (force = false) => {
-    if (force && (updateRequest.current || cooldown > 0)) return;
-    updateRequest.current?.abort();
+  const updateChecked = useRef(false);
+  useEffect(() => {
+    if (!operator) { setUpdateStatus(null); updateChecked.current = false; return; }
+    if (!open && updateChecked.current) return;
+    updateChecked.current = true;
     const controller = new AbortController();
-    updateRequest.current = controller;
-    setCheckingUpdates(true); setUpdateError(false);
-    api<UpdateStatus>(force ? "/admin/updates/check" : "/admin/updates", {
-      signal: controller.signal, ...(force ? { method: "POST" } : {}),
-    }).then(result => {
-      if (!controller.signal.aborted) { setUpdateStatus(result); setCooldown(result.retry_after || 0); }
-    }).catch(() => { if (!controller.signal.aborted) setUpdateError(true); })
-      .finally(() => { if (!controller.signal.aborted) { updateRequest.current = null; setCheckingUpdates(false); } });
-  };
-  useEffect(() => {
-    updateRequest.current?.abort();
-    updateRequest.current = null;
-    setUpdateStatus(null); setUpdateError(false); setCheckingUpdates(false); setCooldown(0);
-    if (!operator) return;
-    checkUpdates();
-    return () => updateRequest.current?.abort();
-  }, [operator, user.id]);
-  useEffect(() => {
-    if (cooldown <= 0) return;
-    const timer = window.setTimeout(() => setCooldown(value => Math.max(0, value - 1)), 1000);
-    return () => window.clearTimeout(timer);
-  }, [cooldown]);
+    api<UpdateStatus>("/admin/updates", { signal: controller.signal }).then(value => {
+      if (!controller.signal.aborted) setUpdateStatus(value);
+    }).catch(() => {});
+    return () => controller.abort();
+  }, [operator, user.id, open]);
   useEffect(() => {
     let active = true;
     setOperator(false); setOperatorMissing(false); setOperatorHelp(false);
@@ -136,9 +114,8 @@ export function AccountMenu({ user, onLogout, onAudit }: { user: User; onLogout:
       <strong className="account-email">{user.email}</strong>
       <LanguageSelect />
       {onAudit && <button className="account-logout" onClick={() => { setOpen(false); onAudit(); }}>{t("Workspace-Audit-Log")}</button>}
-      {operator && <button className="account-logout" onClick={() => { setOpen(false); setAdministration(true); }}>{t("Konten verwalten")}</button>}
-      {operator && <button className="account-logout" onClick={() => { setOpen(false); setUpdates(true); }}>
-        {updateStatus?.status === "available" ? t("Update verfügbar") : t("Updates")}</button>}
+      {operator && <button className="account-logout" onClick={() => { setOpen(false); window.location.hash = "settings"; }}>
+        {t("Einstellungen")}{updateStatus?.status === "available" && <small>{t("Update verfügbar")}</small>}</button>}
       <button className="account-logout" onClick={() => { setOpen(false); setSecurity("password"); }}>{t("Passwort ändern")}</button>
       <button className="account-logout" onClick={() => { setOpen(false); setMfa(true); }}>{t("Zwei-Faktor-Authentifizierung")}</button>
       <button className="account-logout" onClick={() => { setOpen(false); setSecurity("sessions"); }}>{t("Andere Sitzungen abmelden")}</button>
@@ -150,13 +127,6 @@ export function AccountMenu({ user, onLogout, onAudit }: { user: User; onLogout:
       setSecurity(null); requestAnimationFrame(() => trigger.current?.focus());
     }} />}
     {mfa && <MFASettings onClose={() => { setMfa(false); requestAnimationFrame(() => trigger.current?.focus()); }} />}
-    {administration && <Administration userId={user.id} onClose={() => {
-      setAdministration(false); requestAnimationFrame(() => trigger.current?.focus());
-    }} />}
-    {updates && <Updates status={updateStatus} error={updateError} checking={checkingUpdates} cooldown={cooldown}
-      onCheck={() => checkUpdates(true)} onClose={() => {
-      setUpdates(false); requestAnimationFrame(() => trigger.current?.focus());
-    }} />}
     {operatorHelp && <Modal title={t("Betreiber einrichten")} onClose={() => setOperatorHelp(false)}>
       <p>{t("Für diese Instanz wurde noch kein aktiver Betreiber eingerichtet.")}</p>
       <p>{t("Deshalb sind Kontenverwaltung und Update-Hinweise noch nicht verfügbar. Die Person mit Serverzugriff muss einem bestehenden Konto die Betreiberrolle zuweisen. Danach ist eine neue Anmeldung nötig.")}</p>

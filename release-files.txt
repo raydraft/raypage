@@ -73,6 +73,7 @@ frontend/e2e/archive.spec.ts
 frontend/e2e/chats.spec.ts
 frontend/e2e/jobs.spec.ts
 frontend/e2e/scan.spec.ts
+frontend/e2e/settings.spec.ts
 frontend/e2e/showcase.spec.ts
 frontend/e2e/titles.spec.ts
 frontend/e2e/trash.spec.ts
@@ -90,6 +91,7 @@ frontend/src/document-viewer.tsx
 frontend/src/main.tsx
 frontend/src/models.ts
 frontend/src/scan-review.tsx
+frontend/src/settings.tsx
 frontend/src/styles.css
 frontend/src/ui.tsx
 frontend/src/upload-dialog.tsx

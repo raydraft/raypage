@@ -265,7 +265,9 @@ Der Reset-Link verschwindet nach dem Öffnen aus der Adresszeile. Nach einem Neu
 
 ### Konten sperren und Verwaltungsaktionen nachvollziehen
 
-Mit ausdrücklich vergebenen Betreiberrechten erscheint im Benutzermenü **Konten verwalten**. Wähle das gewünschte Konto, lies die Folgen der Änderung und bestätige mit deinem aktuellen Passwort und dem Bestätigungsfeld. Dein eigenes Konto und der letzte aktive Betreiber sind vor einer Sperre geschützt. Workspace-Besitz allein berechtigt nicht zur Kontoverwaltung.
+Mit ausdrücklich vergebenen Betreiberrechten erscheint im Benutzermenü **Einstellungen**. Die instanzweite Seite bietet **Konten verwalten**, **Verwaltungsprotokoll** und **Updates**, unabhängig vom ausgewählten Workspace. Der Header bleibt sichtbar; das **Raypage-Logo** oder **Zurück zum Archiv** führt zu Chat und Dokumentansicht zurück.
+
+Unter **Konten verwalten**: Wähle das gewünschte Konto, lies die Folgen der Änderung und bestätige mit deinem aktuellen Passwort und dem Bestätigungsfeld. Dein eigenes Konto und der letzte aktive Betreiber sind vor einer Sperre geschützt. Workspace-Besitz allein berechtigt nicht zur Kontoverwaltung.
 
 Eine Sperre meldet das Konto ab, entwertet Reset-Links und offene Einladungen, beendet zugehörige Aufträge und pausiert Eingangsordner. Dokumente und Mitgliedschaften bleiben erhalten. Nach dem Entsperren ist eine neue Anmeldung nötig; Aufträge und Eingangsordner starten nicht automatisch neu. Bereits übertragene Inhalte lassen sich nicht zurückholen.
 

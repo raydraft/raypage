@@ -151,6 +151,7 @@ frontend/src/locales/**
 !frontend/e2e/mfa.spec.ts
 !frontend/e2e/provider-mail.spec.ts
 !frontend/e2e/scan.spec.ts
+!frontend/e2e/settings.spec.ts
 !frontend/e2e/showcase.spec.ts
 !frontend/e2e/titles.spec.ts
 !frontend/e2e/trash.spec.ts
@@ -177,6 +178,7 @@ frontend/src/locales/**
 !frontend/src/mfa.tsx
 !frontend/src/models.ts
 !frontend/src/scan-review.tsx
+!frontend/src/settings.tsx
 !frontend/src/styles.css
 !frontend/src/ui.tsx
 !frontend/src/updates.tsx

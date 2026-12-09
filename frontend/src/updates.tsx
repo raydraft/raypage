@@ -1,5 +1,5 @@
 import { t } from "./i18n";
-import { Modal, Spinner } from "./ui";
+import { Spinner } from "./ui";
 
 export type UpdateStatus = {
   installed: string;
@@ -9,12 +9,12 @@ export type UpdateStatus = {
   retry_after?: number;
 };
 
-export function Updates({ status, error, checking, cooldown, onCheck, onClose }: {
+export function Updates({ status, error, checking, cooldown, onCheck }: {
   status: UpdateStatus | null; error: boolean; checking: boolean; cooldown: number;
-  onCheck: () => void; onClose: () => void;
+  onCheck: () => void;
 }) {
   const available = !error && status?.status === "available" && status.latest;
-  return <Modal title={t("Updates")} onClose={onClose}>
+  return <section className="settings-panel" aria-label={t("Updates")}><h2>{t("Updates")}</h2>
     {!status && !error && <Spinner />}
     {status && <p>{t("Installierte Version")}: <strong>{status.installed}</strong></p>}
     {(error || status?.status === "unavailable") && <p role="alert">{t("Der Update-Status konnte nicht geprüft werden. Deine Installation läuft unverändert weiter.")}</p>}
@@ -35,5 +35,5 @@ export function Updates({ status, error, checking, cooldown, onCheck, onClose }:
     <p>{t("Die Sicherung liegt standardmäßig unter .work/update-backups. Der Befehl nennt den genauen Pfad und legt einen Wiederherstellungsvermerk dazu ab. Update-Backups werden nicht automatisch gelöscht.")}</p>
     <p>{t("Während Backup und Update ist die App kurz nicht erreichbar. Bei einer fehlgeschlagenen Datenbankmigration kann die Rückkehr zur vorherigen Version eine Wiederherstellung benötigen.")}</p>
     {status?.checked_at && <small>{t("Zuletzt geprüft")}: {new Date(status.checked_at).toLocaleString()}</small>}
-  </Modal>;
+  </section>;
 }
