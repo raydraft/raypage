@@ -80,6 +80,7 @@ frontend/src/locales/**
 !backend/api/dependencies.py
 !backend/api/documents.py
 !backend/api/inboxes.py
+!backend/api/mfa.py
 !backend/api/public.py
 !backend/api/schemas.py
 !backend/api/workspaces.py
@@ -94,6 +95,7 @@ frontend/src/locales/**
 !backend/ingest.py
 !backend/mailer.py
 !backend/main.py
+!backend/mfa.py
 !backend/ocr_refresh.py
 !backend/rag.py
 !backend/scan_capture.py
@@ -146,6 +148,7 @@ frontend/src/locales/**
 !frontend/e2e/inbox.spec.ts
 !frontend/e2e/jobs.spec.ts
 !frontend/e2e/language.spec.ts
+!frontend/e2e/mfa.spec.ts
 !frontend/e2e/provider-mail.spec.ts
 !frontend/e2e/scan.spec.ts
 !frontend/e2e/showcase.spec.ts
@@ -171,6 +174,7 @@ frontend/src/locales/**
 !frontend/src/locales/en.json
 !frontend/src/locales/messages.en.json
 !frontend/src/main.tsx
+!frontend/src/mfa.tsx
 !frontend/src/models.ts
 !frontend/src/scan-review.tsx
 !frontend/src/styles.css
@@ -222,6 +226,7 @@ frontend/src/locales/**
 !tests/test_inference.py
 !tests/test_mail.py
 !tests/test_mail_transport.py
+!tests/test_mfa.py
 !tests/test_ocr_refresh.py
 !tests/test_postgres_recovery.py
 !tests/test_rag.py

@@ -203,3 +203,8 @@ docs/UPDATES.md
 scripts/benchmark_archive.py
 tests/test_mail_transport.py
 docs/CAPACITY.md
+backend/mfa.py
+backend/api/mfa.py
+frontend/src/mfa.tsx
+tests/test_mfa.py
+frontend/e2e/mfa.spec.ts

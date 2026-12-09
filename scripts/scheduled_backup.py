@@ -175,7 +175,7 @@ def verify_backup(path):
             for name, expected in checksums.items():
                 rel = PurePosixPath(name)
                 if (rel.is_absolute() or '..' in rel.parts or rel.as_posix() != name
-                        or '\\' in name or rel.parts[0] not in ('db', 'uploads', 'jobs')
+                        or '\\' in name or rel.parts[0] not in ('db', 'uploads', 'jobs', 'security')
                         or stat.S_ISLNK(archive.getinfo(name).external_attr >> 16)):
                     raise ValueError()
                 with archive.open(name) as handle:

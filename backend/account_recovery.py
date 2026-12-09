@@ -18,6 +18,7 @@ def replace_password(conn, user_id, password_hash):
     conn.execute('UPDATE users SET password_hash=? WHERE id=?', (password_hash, user_id))
     conn.execute('DELETE FROM sessions WHERE user_id=?', (user_id,))
     conn.execute('DELETE FROM password_resets WHERE user_id=?', (user_id,))
+    conn.execute('DELETE FROM user_mfa WHERE user_id=? AND enabled_at IS NULL', (user_id,))
 
 
 def deliver_reset(settings, lease, email, outbound_limiter):

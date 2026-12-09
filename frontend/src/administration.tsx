@@ -51,6 +51,8 @@ export function AuditLog({ workspaceId, revision = 0, showTitle = true }: { work
   const labels: Record<string, string> = {
     "account.disabled": t("Konto gesperrt"), "account.enabled": t("Konto entsperrt"),
     "operator.granted": t("Betreiberrechte erteilt"), "operator.revoked": t("Betreiberrechte entzogen"),
+    "mfa.enabled": t("MFA aktiviert"), "mfa.disabled": t("MFA deaktiviert"),
+    "mfa.recovery_codes_replaced": t("MFA-Wiederherstellungscodes erneuert"), "mfa.reset": t("MFA durch Serververwaltung zurückgesetzt"),
     "document.created": t("Dokument hinzugefügt"), "document.version_added": t("Dokumentversion hinzugefügt"),
     "document.metadata_changed": t("Dokumentangaben geändert"), "document.trashed": t("Dokument in den Papierkorb verschoben"),
     "document.restored": t("Dokument wiederhergestellt"), "document.purge_started": t("Endgültiges Löschen begonnen"),

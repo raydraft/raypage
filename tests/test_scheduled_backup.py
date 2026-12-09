@@ -23,7 +23,8 @@ def database_backend():
 
 def archive(path, corrupt=False):
     rows = b'1,"fictional multiline\nvalue"\n'
-    content = {'db/tables/users.csv': rows, 'uploads/example.pdf': b'%PDF fictional'}
+    content = {'db/tables/users.csv': rows, 'uploads/example.pdf': b'%PDF fictional',
+               'security/mfa.key': b'fictional-key-for-byte-verification'}
     metadata = {'format': 2, 'database': {'schema_version': 4, 'tables': {'users': {'rows': 1}}},
                 'sha256': {name: hashlib.sha256(value).hexdigest() for name, value in content.items()}}
     if corrupt:

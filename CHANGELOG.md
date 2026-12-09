@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.2
+
+- Optional per-account two-factor authentication using a TOTP authenticator app, with local QR generation and manual setup keys. Enrollment requires the current password and a valid authenticator code.
+- Sign-in requires both factors before issuing a session. Ten single-use recovery codes are shown once and can be replaced after password and second-factor confirmation. Disabling MFA requires the same confirmation; enabling or disabling it revokes other sessions.
+- Successful MFA activation, deactivation, recovery-code replacement and host resets appear in the operator administration log. After disabling MFA, the dialog confirms completion before closing.
+- Password resets preserve active MFA. Verified host recovery can explicitly remove MFA through the stopped-archive account-management command without changing the password. TOTP seeds are encrypted, recovery codes are hashed, and the archive key is included in backups. Update scheduled-backup and update helpers to this release before enabling MFA.
+- PostgreSQL upgrades from schema 5 to 6. Back up with the previous release before upgrading; rollback requires matching old code and its pre-upgrade backup. Supported older snapshots remain restorable into empty targets.
+
 ## 0.2.1
 
 - Workspace owners open a dedicated audit page through the account menu; the header workspace selector controls its scope. They can inspect document activity alongside invitation and member events, filter by action and local date range, and load older entries.

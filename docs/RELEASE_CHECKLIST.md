@@ -1,5 +1,12 @@
 # Raypage release verification
 
+## Version 0.2.2, 2026-12-09
+
+- 131 MFA, administration and backup tests passed, including TOTP replay rejection, single-use recovery codes, concurrent consumption, session revocation, rate limits, host recovery, audit rollback and operator-only visibility.
+- 56 offline browser tests passed; the paid-inference test was skipped. MFA setup, login, recovery, replacement and disabling work in German and English; its setup dialog was also checked at smartphone width.
+- Schema 5→6 migration and encrypted MFA backup/restore passed, including consumed recovery codes and missing or mismatched keys. The scheduled-backup helper also verified a schema-6 Docker archive with enabled MFA and restarted the service.
+- Frontend typecheck/build, Docker build, Compose smoke test, frozen lockfile and release-manifest checks passed. Python and frontend dependency audits reported no known vulnerabilities.
+
 ## Version 0.2.1, 2026-12-09
 
 - 555 backend tests passed, including workspace audit authorization, transactional rollback, filtering, pagination and deletion retries.
