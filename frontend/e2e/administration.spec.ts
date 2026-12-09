@@ -18,8 +18,6 @@ test('operator disables and enables an account with confirmation and translated 
   try {
     expect((await guest.request.post('/api/invites/accept', { data: { token: invitation.token, password } })).ok()).toBeTruthy();
     const guestPage = await guest.newPage();
-    await guestPage.goto('/');
-    await guestPage.getByRole('button', { name: 'Benutzermenü' }).click();
     await guestPage.goto('/#settings');
     await expect(guestPage.getByRole('status')).toContainText('nur für Betreiber');
     await guestPage.getByRole('button', { name: 'Benutzermenü' }).click();

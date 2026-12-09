@@ -2,7 +2,7 @@ import { createContext, useContext, useMemo } from "react";
 
 export type User = { id: string; email: string };
 export type WorkspaceInfo = {
-  id: string; name: string; role: "owner" | "member";
+  id: string; name: string; role: "owner" | "member" | "viewer";
   member_count: number; created_at: string;
 };
 export const WorkspaceContext = createContext<WorkspaceInfo | null>(null);

@@ -1,15 +1,17 @@
 import { useEffect, useRef, useState } from "react";
-import { ClipboardList, Download, Users } from "lucide-react";
-import { api, errorText } from "./api";
+import { ClipboardList, Download, Users, ShieldCheck } from "lucide-react";
+import { api, errorText, WorkspaceInfo } from "./api";
 import { Administration, AuditLog } from "./administration";
 import { systemText, t } from "./i18n";
 import { Updates, UpdateStatus } from "./updates";
 import { Spinner } from "./ui";
 
-type Section = "accounts" | "audit" | "updates";
+import { RolesSettings } from "./roles";
+
+type Section = "accounts" | "audit" | "updates" | "roles";
 function currentSection(): Section {
   const value = window.location.hash.split("/")[1];
-  return value === "audit" || value === "updates" ? value : "accounts";
+  return value === "roles" || value === "audit" || value === "updates" ? value : "accounts";
 }
 
 function UpdateSettings() {
@@ -38,7 +40,7 @@ function UpdateSettings() {
   return <Updates status={status} error={error} checking={checking} cooldown={cooldown} onCheck={() => check(true)} />;
 }
 
-export function SettingsPage({ userId, onClose }: { userId: string; onClose: () => void }) {
+export function SettingsPage({ userId, onClose, workspaces, onChanged }: { userId: string; onClose: () => void; workspaces: WorkspaceInfo[]; onChanged: () => Promise<void> }) {
   const [section, setSection] = useState<Section>(currentSection);
   const [allowed, setAllowed] = useState<boolean | null>(null);
   const [error, setError] = useState("");
@@ -60,6 +62,7 @@ export function SettingsPage({ userId, onClose }: { userId: string; onClose: () 
   }, []);
   const sections = [
     { id: "accounts" as const, label: t("Konten verwalten"), icon: Users },
+    { id: "roles" as const, label: t("Rollen und Rechte"), icon: ShieldCheck },
     { id: "audit" as const, label: t("Verwaltungsprotokoll"), icon: ClipboardList },
     { id: "updates" as const, label: t("Updates"), icon: Download },
   ];
@@ -81,6 +84,7 @@ export function SettingsPage({ userId, onClose }: { userId: string; onClose: () 
         </nav>
         <div className="settings-content">
           {section === "accounts" ? <Administration userId={userId} />
+            : section === "roles" ? <RolesSettings userId={userId} workspaces={workspaces} onChanged={onChanged} />
             : section === "audit" ? <section className="settings-panel" aria-label={t("Verwaltungsprotokoll")}>
               <h2>{t("Verwaltungsprotokoll")}</h2><AuditLog showTitle={false} />
             </section> : <UpdateSettings />}

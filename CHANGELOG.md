@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.3
+
+- Operator settings are available through the user menu, bringing account management, administration logs, updates and role management together. The header stays visible; the Raypage logo returns to the archive.
+- Workspaces support Owner, Editor and Reader roles. Existing members remain editors. Readers can view/download documents and use private chats; document changes require editor or owner access. Invitations can grant editor or reader access.
+- Owners change other members’ roles with password confirmation. Role changes appear in the workspace audit log. Revoking write access cancels running/queued uploads; demoting an owner pauses their inbox folders and revokes their pending invitations.
+- Operators can grant or revoke operator access for other accounts with password confirmation. Changes invalidate the affected account’s sessions and reset links, without granting workspace access.
+- PostgreSQL upgrades from schema 6 to 7, preserving memberships and pending invitations. Older supported backups remain restorable into empty targets. The host updater creates the pre-upgrade backup; rollback requires the previous release and that matching backup.
+
 ## 0.2.2
 
 - Optional per-account two-factor authentication using a TOTP authenticator app, with local QR generation and manual setup keys. Enrollment requires the current password and a valid authenticator code.

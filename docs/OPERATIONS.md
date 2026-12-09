@@ -103,7 +103,7 @@ Use **Passwort vergessen? / Forgot password?** on the sign-in page for email rec
 
 ## Account administration
 
-Operators open **Einstellungen / Settings → Konten verwalten / Manage accounts** through the account menu to disable or enable accounts. Changes require the operator's current password and explicit confirmation. Operators cannot disable themselves or the last active operator. This role grants account administration and access to the administration log; document and conversation access still follows workspace membership and authorship.
+Operators open **Einstellungen / Settings → Konten verwalten / Manage accounts** through the account menu to disable or enable accounts and grant or revoke operator access. Changes require the operator's current password and explicit confirmation. Operators cannot disable themselves or change their own operator role. The last active operator remains protected. This role grants account administration and access to the administration log; document and conversation access still follows workspace membership and authorship.
 
 An upgraded instance with no active operator shows **Betreiber fehlt / No operator** to signed-in users. The update command prints the corresponding host commands. This notice does not grant access to accounts, update metadata or documents. Assign the role explicitly, then sign in again to see account administration and updates.
 
@@ -197,3 +197,11 @@ The authenticated `/api/demo` and `/api/versions/{id}/scan-commit` endpoints rem
 At most four HTTP file transfers are parsed concurrently, bounding multipart temporary-file usage on the supplied 256 MiB tmpfs. Extra transfers receive HTTP 429 and can be retried. The archive job queue is a separate limit. Health returns HTTP 503 while the background worker is unavailable or recovering.
 
 If the operating system refuses removal of a staging upload, processing continues and cleanup retries at the next worker start. Until permissions or storage errors are resolved, that copy can remain even after its document is purged and can be included in backups. Investigate cleanup warnings and apply the backup retention policy after resolving the cause.
+
+## Workspace roles
+
+Schema 7 adds the `viewer` role and role-bearing invitations. Existing `member` memberships and pending invitations keep editor access. Owners retain membership administration, inbox management, audit access and permanent deletion; readers can view/download documents and use private chats. Workspace permissions are independent of operator status and are checked again before writes and response publication.
+
+Owners change other members’ roles with password confirmation through workspace management. Operators also have **Settings → Roles and permissions**, scoped to workspaces they own. Role changes record the previous and new role transactionally. Downgrading to reader cancels queued/running uploads. Demoting an owner pauses their inbox bindings and revokes their pending invitations in that workspace; promotion does not restart them.
+
+Schema 1–6 PostgreSQL snapshots and legacy SQLite backups remain restorable into empty targets. New backups preserve reader memberships, invitation roles and role-change events. Rollback requires the previous release and its matching pre-upgrade backup; the host updater creates that backup automatically as part of its normal update procedure.

@@ -96,20 +96,21 @@ function progress(job: UploadJob) {
   if (["reading", "ocr"].includes(job.stage) && job.total_pages) return Math.floor(100 * job.page / job.total_pages);
   return null;
 }
-function label(job: UploadJob) {
+function label(job: UploadJob, readOnly = false) {
   if (job.status === "waiting") return t("Wartet auf Übertragung");
   if (job.status === "uploading") return progress(job) === 100 ? t("Upload vollständig · wird übernommen …") : t("Hochladen · {0} %", { 0: progress(job) ?? 0 });
   if (job.status === "queued") return t("In der Warteschlange");
   if (job.status === "failed") return t("Verarbeitung fehlgeschlagen");
-  if (job.status === "done") return job.split_complete ? t("Aufgeteilt und erfasst") : job.available ? job.needs_review ? t("Bereit zum Prüfen") : t("Abgeschlossen") : t("Abgeschlossen · Dokument nicht mehr im Archiv");
+  if (job.status === "done") return job.split_complete ? t("Aufgeteilt und erfasst") : job.available ? job.needs_review && !readOnly ? t("Bereit zum Prüfen") : t("Abgeschlossen") : t("Abgeschlossen · Dokument nicht mehr im Archiv");
   if (job.stage === "ocr") return t("Texterkennung (OCR) · Seite {0} von {1}", { 0: Math.min(job.page + 1, job.total_pages), 1: job.total_pages });
   if (job.stage === "reading") return job.total_pages ? t("Text einlesen · {0} von {1} Seiten", { 0: job.page, 1: job.total_pages }) : t("Dokument wird geprüft …");
   if (job.stage === "saving") return t("Dokument speichern …");
   return t("Suchindex erstellen …");
 }
 
-export function JobPanel({ jobs, error, transferring, onMinimize, onOpen, onDismiss }: {
+export function JobPanel({ readOnly = false, jobs, error, transferring, onMinimize, onOpen, onDismiss }: {
   jobs: UploadJob[]; error: string; transferring: boolean; onMinimize: () => void;
+  readOnly?: boolean;
   onOpen: (job: UploadJob) => Promise<void>; onDismiss: (id: string) => Promise<void>;
 }) {
   const [actionError, setActionError] = useState("");
@@ -126,11 +127,11 @@ export function JobPanel({ jobs, error, transferring, onMinimize, onOpen, onDism
         <div className="job-heading">
           {active ? <LoaderCircle size={18} className="spin" /> : job.status === "failed" ? <AlertCircle size={18} /> : <Check size={18} />}
           <strong title={job.filename}>{job.filename}</strong>
-          {!active && !job.needs_review && <button className="icon-button" aria-label={t("{0}: Auftrag ausblenden", { 0: job.filename })}
+          {!active && (readOnly || !job.needs_review) && <button className="icon-button" aria-label={t("{0}: Auftrag ausblenden", { 0: job.filename })}
             onClick={() => void onDismiss(job.id).catch(e => setActionError(errorText(e)))}><X size={16} /></button>}
         </div>
         <small>{job.kind === "ocr" ? t("Texterkennung erneuern") : job.origin === "inbox" ? t("Aus Eingangsordner") : t("Manuell hochgeladen")}</small>
-        <div className="job-status" role="status">{label(job)}</div>
+        <div className="job-status" role="status">{label(job, readOnly)}</div>
         {active && <progress aria-label={t("Fortschritt {0}", { 0: job.filename })} max={100} {...(percent === null ? {} : { value: percent })} />}
         {job.status === "uploading" && <small>{((job.loaded || 0) / 1048576).toFixed(1)} / {((job.total || 0) / 1048576).toFixed(1)} {t("MB übertragen")}</small>}
         {job.error && <p className="job-error" role="alert">{systemText(job.error)}</p>}
@@ -138,7 +139,7 @@ export function JobPanel({ jobs, error, transferring, onMinimize, onOpen, onDism
         {job.status === "done" && job.available && <button className="secondary" disabled={!!opening}
           onClick={async () => { setOpening(job.id); setActionError("");
             try { await onOpen(job); } catch (e) { setActionError(errorText(e)); } finally { setOpening(undefined); }
-          }}><File size={16} />{job.needs_review ? t("Prüfen & erfassen") : t("Dokument öffnen")}</button>}
+          }}><File size={16} />{job.needs_review && !readOnly ? t("Prüfen & erfassen") : t("Dokument öffnen")}</button>}
       </li>;
     })}</ul>
     <div className="modal-actions"><button className="secondary" onClick={onMinimize}><Minus size={17} />{t("Minimieren")}</button></div>

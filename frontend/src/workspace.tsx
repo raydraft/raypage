@@ -1,3 +1,4 @@
+import { canEdit } from "./roles";
 import { WorkspaceAuditPage } from "./administration";
 import { AccountMenu } from "./account-menu";
 import { systemText, t } from "./i18n";
@@ -24,6 +25,7 @@ export function Workspace({ user, onLogout, workspaceControls, auditOpen, onAudi
 }) {
   const { api } = useWorkspaceApi();
   const workspace = useContext(WorkspaceContext)!;
+  const writable = canEdit(workspace.role);
   const inbox = useInboxStatus(workspace.role === "owner" ? workspace.id : undefined);
   const inboxError = inbox.error || inbox.state?.binding?.error;
   const [docs, setDocs] = useState<Doc[]>([]),
@@ -54,6 +56,9 @@ export function Workspace({ user, onLogout, workspaceControls, auditOpen, onAudi
   const secondaryPage = auditOpen || settingsOpen;
   const wasAuditOpen = useRef(secondaryPage);
   const pendingUploads = useRef(new Set<string>());
+  useEffect(() => {
+    if (!writable) { pendingUploads.current.clear(); setScanQueue([]); setScanBusy(false); setModal(value => value === "upload" ? null : value); }
+  }, [writable]);
   const [viewerRevision, setViewerRevision] = useState(0);
   const openingJob = useRef(false);
   const refreshDocs = async () => setDocs(await api<Doc[]>("/documents"));
@@ -63,7 +68,7 @@ export function Workspace({ user, onLogout, workspaceControls, auditOpen, onAudi
       setViewerRevision(value => value + 1);
     }
   });
-  const awaitingReview = uploads.jobs.filter(job => job.status === "done" && job.needs_review).length;
+  const awaitingReview = writable ? uploads.jobs.filter(job => job.status === "done" && job.needs_review).length : 0;
   const failedJobs = uploads.jobs.filter(job => job.status === "failed").length;
   const openJob = async (job: UploadJob) => {
     const current = await api<Doc[]>("/documents");
@@ -73,7 +78,7 @@ export function Workspace({ user, onLogout, workspaceControls, auditOpen, onAudi
     pendingUploads.current.delete(job.id);
     onAuditChange(false);
     setModal(null);
-    if (job.needs_review) setScanQueue([document]);
+    if (writable && job.needs_review) setScanQueue([document]);
     else {
       await uploads.dismiss(job.id);
       setSelection({ documentId: document.id, versionId: job.result_version_id || document.latest_version.id, page: 1 });
@@ -85,7 +90,7 @@ export function Workspace({ user, onLogout, workspaceControls, auditOpen, onAudi
       .forEach(job => pendingUploads.current.delete(job.id));
     // Continue only the current upload flow. Minimized jobs never interrupt chat;
     // after a reload they remain available through the persistent Jobs panel.
-    if (modal !== "jobs" || scanQueue.length || openingJob.current) return;
+    if (!writable || modal !== "jobs" || scanQueue.length || openingJob.current) return;
     const next = uploads.jobs.find(j => pendingUploads.current.has(j.id) && j.status === "done" && j.available && j.needs_review);
     if (!next) return;
     openingJob.current = true;
@@ -134,6 +139,7 @@ export function Workspace({ user, onLogout, workspaceControls, auditOpen, onAudi
     setMobilePane("document");
   };
   const upload = (documentId?: string) => {
+    if (!writable) return;
     setUploadDoc(documentId);
     setModal("upload");
   };
@@ -303,10 +309,10 @@ export function Workspace({ user, onLogout, workspaceControls, auditOpen, onAudi
             {!!failedJobs && <span className="count-badge">{failedJobs} {t("fehlgeschlagen")}</span>}
             {!!inboxError && <span className="count-badge">{t("Ordnerfehler")}</span>}
           </button>
-          <button className="primary compact" aria-label={t("Hochladen")} onClick={() => { onAuditChange(false); upload(); }}>
+          {writable && <button className="primary compact" aria-label={t("Hochladen")} onClick={() => { onAuditChange(false); upload(); }}>
             <Plus size={18} />
             <span>{t("Hochladen")}</span>
-          </button>
+          </button>}
           <AccountMenu user={user} onLogout={onLogout} onAudit={workspace.role === "owner" ? () => {
             onAuditChange(true);
             requestAnimationFrame(() => document.getElementById("workspace-audit-title")?.focus());
@@ -543,7 +549,7 @@ export function Workspace({ user, onLogout, workspaceControls, auditOpen, onAudi
           <span className="footer-separator">/</span><ReleaseLinks />
         </span>
       </footer>}
-      {modal === "upload" && (
+      {writable && modal === "upload" && (
         <UploadDialog
           docs={docs}
           initialDocument={uploadDoc}
@@ -557,7 +563,7 @@ export function Workspace({ user, onLogout, workspaceControls, auditOpen, onAudi
       {modal === "jobs" && <Modal title={t("Eingang und Aufträge")} subtitle={t("Deine Uploads, Scannerimporte und Texterkennung in diesem Workspace.")}
         onClose={() => setModal(null)}>
         {workspace.role === "owner" && <InboxSummary state={inbox.state} error={inbox.error} onSettings={() => setModal("inbox")} />}
-        <JobPanel jobs={uploads.jobs} error={uploads.error || healthError} transferring={uploads.transferring}
+        <JobPanel readOnly={!writable} jobs={uploads.jobs} error={uploads.error || healthError} transferring={uploads.transferring}
           onMinimize={() => setModal(null)} onOpen={openJob} onDismiss={async id => {
             await uploads.dismiss(id); pendingUploads.current.delete(id);
           }} />
@@ -566,7 +572,7 @@ export function Workspace({ user, onLogout, workspaceControls, auditOpen, onAudi
         <InboxSettings workspaceId={workspace.id} />
         <button className="secondary" onClick={() => setModal("jobs")}>{t("Zurück zum Eingang")}</button>
       </Modal>}
-      {!!scanQueue.length && <Modal title={t("Dokumente erfassen")} subtitle={scanQueue[0].title}
+      {writable && !!scanQueue.length && <Modal title={t("Dokumente erfassen")} subtitle={scanQueue[0].title}
         onClose={() => {
           if (!scanBusy) { setScanQueue(old => old.slice(1)); void refreshCapture().catch(e => setError(errorText(e))); }
         }} wide>

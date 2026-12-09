@@ -68,7 +68,19 @@ test('workspace switches preserve instance-wide account confirmation and cold li
     loads++;
     return route.fulfill({ json: { items: [{ id: 'fictional-target', email: 'target@example.test', disabled_at: null, is_operator: false }], next_cursor: null } });
   });
+  let release!: () => void;
+  let reached!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const fetched = new Promise<void>(resolve => { reached = resolve; });
+  await page.route('**/api/workspaces', async route => {
+    const response = await route.fetch(); reached(); await gate;
+    await route.fulfill({ response });
+  });
   await page.goto('/#settings');
+  await fetched;
+  try { await expect(page.locator('.settings-page')).toHaveCount(0); expect(loads).toBe(0); }
+  finally { release(); }
+
   const accounts = page.getByRole('region', { name: 'Konten verwalten' });
   await accounts.getByRole('button', { name: 'target@example.test sperren' }).click();
   await accounts.getByLabel('Aktuelles Passwort').fill('fictional-confirmation-password');

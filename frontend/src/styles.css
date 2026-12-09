@@ -2460,3 +2460,12 @@ input:focus, textarea:focus, select:focus {
 .brand { color: inherit; text-decoration: none; border-radius: 6px; }
 .brand:hover { text-decoration: none; }
 .brand:focus-visible { outline: 2px solid #2455da; outline-offset: 5px; }
+
+.account-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.role-table-wrap { overflow-x: auto; margin: 20px 0 28px; }
+.role-table { width: 100%; border-collapse: collapse; font-size: .875rem; }
+.role-table th, .role-table td { padding: 10px 12px; border-bottom: 1px solid var(--line); text-align: center; }
+.role-table th:first-child { text-align: left; font-weight: 500; }
+.role-workspace-picker { display: grid; gap: 6px; max-width: 420px; margin-bottom: 16px; }
+.role-workspace-picker select, .account-security-form select, .workspace-form select { min-height: 40px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 6px; background: white; font: inherit; color: inherit; }
+@media (max-width: 760px) { .account-actions { justify-content: flex-start; } .settings-panel .member-list li { flex-wrap: wrap; } }

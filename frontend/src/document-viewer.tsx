@@ -1,12 +1,14 @@
 import { systemText, t } from "./i18n";
-import React, { useEffect, useState } from "react";
+import React, { useContext, useEffect, useState } from "react";
 
 import { Check, ChevronDown, ChevronLeft, ChevronRight, File, FileSearch, FolderOpen, History, Plus, Search, Upload, X, ExternalLink, PanelRight } from "lucide-react";
 
-import { api, errorText, useWorkspaceApi } from "./api";
+import { api, errorText, useWorkspaceApi, WorkspaceContext } from "./api";
 
 import { Version, Doc, Selection, Page, dateLabel } from "./models";
 import { Spinner } from "./ui";
+
+import { canEdit } from "./roles";
 
 export function Viewer({
   selection,
@@ -25,6 +27,7 @@ export function Viewer({
   onLibrary: () => void;
   onRefresh: () => Promise<void>;
 }) {
+  const writable = canEdit(useContext(WorkspaceContext)!.role);
   const { api, fileUrl } = useWorkspaceApi();
   const [page, setPage] = useState<Page | null>(null),
     [versions, setVersions] = useState<Version[]>([]),
@@ -73,7 +76,7 @@ export function Viewer({
   }, [selection?.versionId, selection?.page, document?.latest_version.index_status, revision, api]);
   const citation = selection?.citation;
   const reindex = async () => {
-    if (!selection) return;
+    if (!selection || !writable) return;
     setRetryBusy(true);
     setRetryNotice("");
     try {
@@ -113,12 +116,12 @@ export function Viewer({
           <p> {t("Öffne eine Quelle aus dem Chat, um die Textstelle im Original zu prüfen.")} </p>
           <button className="secondary" onClick={onLibrary}>
             <FolderOpen size={17} /> {t("Dokumente ansehen")} </button>
-          <button className="text-button" onClick={() => onUpload()}>
+          {writable && <button className="text-button" onClick={() => onUpload()}>
             <Plus size={15} />
             {docs.length
               ? t("Weiteres Dokument hochladen")
               : t("Erstes Dokument hochladen")}
-          </button>
+          </button>}
         </div>
       ) : (
         <>
@@ -162,11 +165,11 @@ export function Viewer({
             <div className="version-history">
               <div className="history-heading">
                 <strong>{t("Dokumentverlauf")}</strong>
-                <button
+                {writable && <button
                   className="text-button"
                   onClick={() => onUpload(selection.documentId)}
                 >
-                  <Plus size={14} /> {t("Neue Version")} </button>
+                  <Plus size={14} /> {t("Neue Version")} </button>}
               </div>
               {versions.map((v, i) => (
                 <button
@@ -202,12 +205,12 @@ export function Viewer({
                 !["ready", "indexed"].includes(version.index_status) && (
                   <div className="reindex-notice">
                     <span> {t("Dieses Dokument ist bisher nur per Stichwort durchsuchbar.")} </span>
-                    <button
+                    {writable && <button
                       className="text-button"
                       onClick={reindex}
                       disabled={retryBusy}
                     >
-                      {retryBusy ? <Spinner /> : <Search size={14} />}{t("Suche erneut aufbauen")} </button>
+                      {retryBusy ? <Spinner /> : <Search size={14} />}{t("Suche erneut aufbauen")} </button>}
                   </div>
                 )}
               {retryNotice && (
