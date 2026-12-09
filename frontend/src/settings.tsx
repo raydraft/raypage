@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ClipboardList, Download, Users, ShieldCheck, Gauge } from "lucide-react";
-import { api, errorText, WorkspaceInfo } from "./api";
+import { api, errorText } from "./api";
 import { Administration, AuditLog } from "./administration";
 import { systemText, t } from "./i18n";
 import { Updates, UpdateStatus } from "./updates";
@@ -41,7 +41,7 @@ function UpdateSettings() {
   return <Updates status={status} error={error} checking={checking} cooldown={cooldown} onCheck={() => check(true)} />;
 }
 
-export function SettingsPage({ userId, onClose, workspaces, onChanged }: { userId: string; onClose: () => void; workspaces: WorkspaceInfo[]; onChanged: () => Promise<void> }) {
+export function SettingsPage({ userId, onClose, onChanged }: { userId: string; onClose: () => void; onChanged: () => Promise<void> }) {
   const [section, setSection] = useState<Section>(currentSection);
   const [allowed, setAllowed] = useState<boolean | null>(null);
   const [error, setError] = useState("");
@@ -86,7 +86,7 @@ export function SettingsPage({ userId, onClose, workspaces, onChanged }: { userI
         </nav>
         <div className="settings-content">
           {section === "accounts" ? <Administration userId={userId} />
-            : section === "roles" ? <RolesSettings userId={userId} workspaces={workspaces} onChanged={onChanged} />
+            : section === "roles" ? <RolesSettings userId={userId} onChanged={onChanged} />
             : section === "budgets" ? <TokenBudgetSettings onChanged={onChanged} />
             : section === "audit" ? <section className="settings-panel" aria-label={t("Verwaltungsprotokoll")}>
               <h2>{t("Verwaltungsprotokoll")}</h2><AuditLog showTitle={false} />

@@ -10,13 +10,13 @@ from pydantic import BaseModel, Field, StrictBool, StrictInt
 
 from ..access import operator
 from .. import token_budget
-from ..administration import AdministrationError, change_account, set_operator
+from ..administration import AdministrationError, change_account, change_member_role, set_operator
 from ..security import verify_password, new_id, now_iso
 from ..access import active_account
 from ..storage.schema import DOCUMENT_ACTIONS, ADMIN_ACTIONS, ROLE_ACTIONS, BUDGET_ACTIONS
 from ..upload_jobs import try_cleanup_finished_jobs
 from .dependencies import EMAIL_RE, NO_STORE, get_conn, get_user, require_owner, valid_id, nf
-from .schemas import TokenBudgetIn
+from .schemas import MemberRoleIn, TokenBudgetIn
 
 
 class AdminWorkspaceIn(BaseModel):
@@ -160,6 +160,56 @@ def register_routes(app):
             conn.rollback()
             raise
         return JSONResponse({**token_budget.status(conn, workspace_id, details=True, history=True), 'changed': changed}, headers=NO_STORE)
+
+    @app.get('/api/admin/workspace-roles')
+    def role_workspaces(user=Depends(require_operator), conn=Depends(get_conn)):
+        rows = [dict(r) for r in conn.execute(
+            "SELECT w.id,w.name,ARRAY(SELECT u.email FROM workspace_members m JOIN users u ON u.id=m.user_id "
+            "WHERE m.workspace_id=w.id AND m.role='owner' ORDER BY u.email) AS owner_emails "
+            "FROM workspaces w ORDER BY w.name,w.id")]
+        return JSONResponse(rows, headers=NO_STORE)
+
+    def role_workspace(conn, workspace_id):
+        valid_id(workspace_id)
+        if not conn.execute('SELECT 1 FROM workspaces WHERE id=?', (workspace_id,)).fetchone():
+            raise nf()
+
+    @app.get('/api/admin/workspaces/{workspace_id}/members')
+    def role_members(workspace_id: str, user=Depends(require_operator), conn=Depends(get_conn)):
+        role_workspace(conn, workspace_id)
+        rows = [dict(r) for r in conn.execute(
+            "SELECT u.id,u.email,m.role,m.created_at FROM workspace_members m JOIN users u ON u.id=m.user_id "
+            "WHERE m.workspace_id=? ORDER BY (m.role='owner') DESC,m.created_at,m.rowid", (workspace_id,))]
+        return JSONResponse(rows, headers=NO_STORE)
+
+    @app.put('/api/admin/workspaces/{workspace_id}/members/{member_id}/role')
+    def role_change(workspace_id: str, member_id: str, body: MemberRoleIn,
+                    user=Depends(require_operator), conn=Depends(get_conn)):
+        role_workspace(conn, workspace_id)
+        valid_id(member_id)
+        if not body.confirmed:
+            raise HTTPException(422, 'Bitte bestätige die Rollenänderung.')
+        if not credentials.consume(conn.request_grant.session_hash):
+            raise HTTPException(429, 'Zu viele Versuche. Bitte später erneut versuchen.')
+        password_hash = conn.execute('SELECT password_hash FROM users WHERE id=?', (user['id'],)).fetchone()[0]
+        if not verify_password(password_hash, body.current_password):
+            raise HTTPException(403, 'Das aktuelle Passwort ist falsch.')
+        credentials.reset(conn.request_grant.session_hash)
+        conn.begin_write()
+        try:
+            if conn.execute('SELECT password_hash FROM users WHERE id=?', (user['id'],)).fetchone()[0] != password_hash:
+                raise HTTPException(401, 'Bitte anmelden.')
+            changed = change_member_role(conn, workspace_id, member_id, body.role, user['id'], operator_authority=True)
+            conn.commit()
+        except AdministrationError as exc:
+            conn.rollback()
+            raise HTTPException(409, str(exc)) from None
+        except BaseException:
+            conn.rollback()
+            raise
+        app.state.upload_worker.wake.set()
+        try_cleanup_finished_jobs(conn, app.state.settings.data_dir)
+        return JSONResponse({'ok': True, 'changed': changed, 'role': body.role}, headers=NO_STORE)
 
     @app.get('/api/admin/updates')
     def updates(user=Depends(require_operator)):

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.5
+
+- Operators can manage existing members’ roles across all workspaces under Settings → Roles and permissions, with password confirmation and audit entries. The selection identifies owners and stays independent of the header. Document and chat access still requires workspace membership; self-role changes and removal of the last owner remain blocked.
+
+- PostgreSQL remains on schema 9; upgrading from 0.2.4 requires no new configuration or data migration.
+
 ## 0.2.4
 
 - Workspace creation is restricted to operators. Newly invited accounts receive only their invited workspace. Operators can provision workspaces for existing accounts and set their monthly budget directly at creation (blank means unlimited); existing workspaces and limits are preserved.

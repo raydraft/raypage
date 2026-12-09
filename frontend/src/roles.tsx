@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { api, errorText, WorkspaceInfo } from "./api";
+import { api, errorText } from "./api";
 import { systemText, t } from "./i18n";
 import { Spinner } from "./ui";
 
@@ -8,8 +8,8 @@ export const roleLabel = (role: string) => role === "owner" ? t("Eigentümer") :
 export const canEdit = (role: string) => role === "owner" || role === "member";
 export type RoleMember = { id: string; email: string; role: WorkspaceRole };
 
-export function RoleChange({ workspaceId, member, onClose, onChanged }: {
-  workspaceId: string; member: RoleMember; onClose: () => void; onChanged: () => Promise<void>;
+export function RoleChange({ workspaceId, member, onClose, onChanged, operator = false }: {
+  workspaceId: string; member: RoleMember; operator?: boolean; onClose: () => void; onChanged: () => Promise<void>;
 }) {
   const [role, setRole] = useState<WorkspaceRole>(member.role);
   const [password, setPassword] = useState("");
@@ -23,7 +23,7 @@ export function RoleChange({ workspaceId, member, onClose, onChanged }: {
     if (pending.current || !password || role === member.role) return;
     pending.current = true; setBusy(true); setError("");
     try {
-      await api(`/workspaces/${workspaceId}/members/${member.id}/role`, { method: "PUT",
+      await api(`${operator ? "/admin" : ""}/workspaces/${workspaceId}/members/${member.id}/role`, { method: "PUT",
         body: JSON.stringify({ role, confirmed: true, current_password: password }) });
       setPassword(""); await onChanged(); onClose();
     } catch (e) { setError(errorText(e)); }
@@ -44,15 +44,17 @@ export function RoleChange({ workspaceId, member, onClose, onChanged }: {
   </form>;
 }
 
-function WorkspaceRoles({ workspace, userId, onChanged }: { workspace: WorkspaceInfo; userId: string; onChanged: () => Promise<void> }) {
+type RoleWorkspace = { id: string; name: string; owner_emails: string[] };
+
+function WorkspaceRoles({ workspace, userId, onChanged }: { workspace: RoleWorkspace; userId: string; onChanged: () => Promise<void> }) {
   const [members, setMembers] = useState<RoleMember[]>([]);
   const [selected, setSelected] = useState<RoleMember | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
-  const refresh = async () => setMembers(await api<RoleMember[]>(`/workspaces/${workspace.id}/members`));
+  const refresh = async () => setMembers(await api<RoleMember[]>(`/admin/workspaces/${workspace.id}/members`));
   useEffect(() => {
     const controller = new AbortController();
-    api<RoleMember[]>(`/workspaces/${workspace.id}/members`, { signal: controller.signal }).then(value => {
+    api<RoleMember[]>(`/admin/workspaces/${workspace.id}/members`, { signal: controller.signal }).then(value => {
       if (!controller.signal.aborted) setMembers(value);
     }).catch(e => { if (!controller.signal.aborted) setError(errorText(e)); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
@@ -65,15 +67,33 @@ function WorkspaceRoles({ workspace, userId, onChanged }: { workspace: Workspace
       <button className="secondary" disabled={member.id === userId || !!selected}
         aria-label={t("Rolle für {0} ändern", { 0: member.email })} onClick={() => setSelected(member)}>{t("Rolle ändern")}</button>
     </li>)}</ul>
-    {selected && <RoleChange key={selected.id} workspaceId={workspace.id} member={selected} onClose={() => setSelected(null)}
+    {selected && <RoleChange operator key={selected.id} workspaceId={workspace.id} member={selected} onClose={() => setSelected(null)}
       onChanged={async () => { await refresh(); await onChanged(); }} />}
   </>;
 }
 
-export function RolesSettings({ userId, workspaces, onChanged }: { userId: string; workspaces: WorkspaceInfo[]; onChanged: () => Promise<void> }) {
-  const owned = workspaces.filter(workspace => workspace.role === "owner");
+export function RolesSettings({ userId, onChanged }: { userId: string; onChanged: () => Promise<void> }) {
+  const [workspaces, setWorkspaces] = useState<RoleWorkspace[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [retry, setRetry] = useState(0);
   const [selected, setSelected] = useState("");
-  const workspace = owned.find(value => value.id === selected) || owned[0];
+  const refresh = async () => {
+    setWorkspaces(await api<RoleWorkspace[]>("/admin/workspace-roles"));
+    await onChanged();
+  };
+  useEffect(() => {
+    const controller = new AbortController();
+    setLoading(true); setError("");
+    api<RoleWorkspace[]>("/admin/workspace-roles", { signal: controller.signal }).then(value => {
+      if (!controller.signal.aborted) {
+        setWorkspaces(value); setSelected(current => current || value[0]?.id || "");
+      }
+    }).catch(e => { if (!controller.signal.aborted) setError(errorText(e)); })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, [retry]);
+  const workspace = workspaces.find(value => value.id === selected);
   return <section className="settings-panel" aria-label={t("Rollen und Rechte")}>
     <h2>{t("Rollen und Rechte")}</h2>
     <p>{t("Betreiberrechte gelten für die Instanz. Workspace-Rollen gelten nur im jeweiligen Workspace.")}</p>
@@ -85,10 +105,13 @@ export function RolesSettings({ userId, workspaces, onChanged }: { userId: strin
         <th scope="row">{t(label)}</th>{values.map((value, index) => <td key={index}>{value ? t("Ja") : "—"}</td>)}</tr>)}
     </tbody></table></div>
     <h3>{t("Workspace-Rollen verwalten")}</h3>
-    <p>{t("Hier erscheinen nur Workspaces, in denen du Eigentümer bist.")}</p>
-    {workspace ? <><label className="role-workspace-picker">{t("Workspace für Rollenverwaltung")}
-      <select value={workspace.id} onChange={event => setSelected(event.target.value)}>{owned.map(value => <option value={value.id} key={value.id}>{value.name}</option>)}</select></label>
-      <WorkspaceRoles key={workspace.id} workspace={workspace} userId={userId} onChanged={onChanged} /></>
-      : <p>{t("Du bist in keinem Workspace Eigentümer.")}</p>}
+    {loading ? <p role="status"><Spinner /> {t("Wird geladen …")}</p>
+      : error ? <div role="alert" className="error-box">{systemText(error)} <button className="secondary" onClick={() => setRetry(value => value + 1)}>{t("Erneut versuchen")}</button></div>
+      : workspaces.length ? <><label className="role-workspace-picker">{t("Workspace für Rollenverwaltung")}
+      <select value={selected} onChange={event => setSelected(event.target.value)}>
+        {!workspace && <option value={selected} disabled>{t("Der ausgewählte Workspace ist nicht mehr verfügbar.")}</option>}{workspaces.map(value => <option value={value.id} key={value.id}>{value.name}{value.owner_emails.length ? ` · ${value.owner_emails.join(", ")}` : ""}</option>)}</select></label>
+      {workspace ? <WorkspaceRoles key={workspace.id} workspace={workspace} userId={userId} onChanged={refresh} />
+        : <p role="status">{t("Der ausgewählte Workspace ist nicht mehr verfügbar.")}</p>}</>
+      : <p>{t("Keine Workspaces vorhanden.")}</p>}
   </section>;
 }

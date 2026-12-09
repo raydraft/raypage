@@ -98,13 +98,17 @@ def set_operator(conn, target_id, enabled, actor_id=None):
     return True
 
 
-def change_member_role(conn, workspace_id, target_id, role, actor_id):
+def change_member_role(conn, workspace_id, target_id, role, actor_id, *, operator_authority=False):
     from .permissions import ROLE_PERMISSIONS, permits
     if not conn.in_transaction:
         raise RuntimeError('Role changes require a transaction')
-    actor = conn.execute('SELECT role FROM workspace_members WHERE workspace_id=? AND user_id=?', (workspace_id, actor_id)).fetchone()
-    if not active_account(conn, actor_id) or actor is None or actor['role'] != 'owner':
-        raise AdministrationError('Nur der Besitzer des Workspaces darf das.')
+    if operator_authority:
+        if not operator(conn, actor_id):
+            raise AdministrationError('Nur Betreiber dürfen das.')
+    else:
+        actor = conn.execute('SELECT role FROM workspace_members WHERE workspace_id=? AND user_id=?', (workspace_id, actor_id)).fetchone()
+        if not active_account(conn, actor_id) or actor is None or actor['role'] != 'owner':
+            raise AdministrationError('Nur der Besitzer des Workspaces darf das.')
     if role not in ROLE_PERMISSIONS:
         raise AdministrationError('Ungültige Workspace-Rolle.')
     row = conn.execute('SELECT role FROM workspace_members WHERE workspace_id=? AND user_id=?', (workspace_id, target_id)).fetchone()
@@ -118,6 +122,10 @@ def change_member_role(conn, workspace_id, target_id, role, actor_id):
         return False
     if target_id == actor_id:
         raise AdministrationError('Du kannst deine eigene Workspace-Rolle nicht ändern.')
+    if row['role'] == 'owner' and role != 'owner' and conn.execute(
+            "SELECT COUNT(*) FROM workspace_members WHERE workspace_id=? AND role='owner'",
+            (workspace_id,)).fetchone()[0] <= 1:
+        raise AdministrationError('Der letzte Eigentümer muss erhalten bleiben.')
     if target_active and row['role'] == 'owner' and role != 'owner' and conn.execute(
             "SELECT COUNT(*) FROM workspace_members m WHERE m.workspace_id=? AND m.role='owner' "
             'AND NOT EXISTS (SELECT 1 FROM account_controls a WHERE a.user_id=m.user_id AND a.disabled_at IS NOT NULL)',
