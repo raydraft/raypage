@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.9
+
+- New installations start with one command: `./raypage setup` asks for the API token and for the intended access (this computer, local network or your HTTPS reverse proxy), writes `.token` and `.env` with a generated database password, starts the published release image instead of building on the host and prints the address to open. It checks that the chosen port is free and that the container can read the token.
+- Setup keeps existing `.token` and `.env` files and adds only missing values, so a prepared provider configuration such as the Ollama example can be completed with the same command. `--access`, `--port` and `--origin` answer the questions in advance; `--build` builds the checked-out source.
+- `./raypage doctor` reports when the AI service is not configured.
+- PostgreSQL remains on schema 9; upgrading from 0.2.8 requires no new configuration or data migration.
+
 ## 0.2.8
 
 - New host command `./raypage` for Docker Compose installations. `./raypage adopt` records once how the running installation was started (Compose files, env file, project name); afterwards `./raypage update` installs the newest ready release with the usual mandatory verified backup and no further options. `status`, `doctor`, `logs`, `backup enable|run|status|disable`, `operator grant|revoke`, `accounts` and `reset-password` replace the multi-step host procedures. The existing `scripts/update.py` and `scripts/scheduled_backup.py` commands keep working.
