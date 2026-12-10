@@ -256,12 +256,24 @@ def probe_backup_access(docker, info, destination):
         raise BackupError(f'This account cannot read backups written to {destination}.' + hint)
 
 
+def health_status(docker, container):
+    try:
+        value = json.loads(docker.call('exec', container, 'python', '-c', 'import urllib.request; print(urllib.request.urlopen('
+                                       '"http://127.0.0.1:8000/api/health", timeout=5).read().decode())'))
+        return value if isinstance(value, dict) else None
+    except (BackupError, ValueError):
+        return None
+
+
 def confirm(question, assume_yes):
     if assume_yes:
         return True
     if not sys.stdin.isatty():
         raise BackupError('Confirmation needs an interactive terminal; pass --yes to proceed without a prompt.')
-    return input(question + ' [y/N] ').strip().lower() in ('y', 'yes', 'j', 'ja')
+    try:
+        return input(question + ' [y/N] ').strip().lower() in ('y', 'yes', 'j', 'ja')
+    except EOFError:
+        return False
 
 
 def run_update(installation, *, version=None, assume_yes=False, timeout=3600, start_timeout=900,
@@ -495,13 +507,21 @@ def doctor(installation, *, out=print):
     else:
         report('ok', 'Browser address: ' + (origin or 'http://localhost on this host only'))
 
+    health = health_status(docker, info['Id'])
+    if health is None:
+        report('warn', 'AI service configuration could not be checked')
+    elif health.get('configured'):
+        report('ok', f'AI service is configured ({health.get("provider")}); test it with: {COMMAND} doctor --provider')
+    else:
+        report('warn', f'The AI service is not configured; chat and suggestions will not work. Add a token with: {COMMAND} token')
+
     operator = update.operator_setup_required(compose, info['Id'])
     if operator:
         report('warn', f'No active operator is configured. Run: {COMMAND} operator grant YOUR_EMAIL')
     elif operator is None:
         report('warn', 'Operator setup could not be checked')
     else:
-        report('ok', 'An operator account is configured')
+        report('ok', 'Operator setup needs no action')
 
     directories = [('Update backups', installation.update_backups)]
     if installation.scheduled:
@@ -546,6 +566,11 @@ def main(argv=None):
     parser.add_argument('--project-dir', type=Path, default=Path(__file__).resolve().parents[1],
                         help='Installation directory (default: where this command is installed)')
     commands = parser.add_subparsers(dest='command', required=True, metavar='COMMAND')
+    item = commands.add_parser('setup', help='Configure and start a new installation in this directory')
+    item.add_argument('--access', choices=['local', 'lan', 'proxy'], help='Who may reach Raypage (default: ask)')
+    item.add_argument('--port', type=int, help='Port on this host (default 8000)')
+    item.add_argument('--origin', help='Browser address for lan or proxy access, such as http://192.168.1.100:8000')
+    item.add_argument('--build', action='store_true', help='Build from this source instead of using the published image')
     item = commands.add_parser('adopt', help='Register the running installation so later commands need no options')
     item.add_argument('--project', help='Compose project name, when several installations share this directory')
     commands.add_parser('status', help='Show version, health, update and backup state')
@@ -570,21 +595,45 @@ def main(argv=None):
     item.add_argument('email', nargs='?')
     item = commands.add_parser('reset-password', help='Set a new password for an account; briefly stops Raypage')
     item.add_argument('email')
+    commands.add_parser('token', help='Set or replace the AI service token; briefly restarts Raypage')
     item = commands.add_parser('logs', help='Show application logs')
     item.add_argument('--follow', '-f', action='store_true')
     item.add_argument('--tail', type=int, default=100)
     args = parser.parse_args(argv)
+    sys.stdout.reconfigure(line_buffering=True)  # Keep our lines in order with Docker's output.
     if sys.version_info < (3, 11):
         parser.exit(1, 'Python 3.11 or later is required.\n')
     project = args.project_dir.resolve()
     docker = Docker()
     try:
+        if not shutil.which('docker'):
+            raise BackupError('Docker is not installed on this host. Install Docker with the Compose plugin first.')
+        try:
+            docker.call('info', '--format', '{{.ServerVersion}}')
+        except BackupError:
+            raise BackupError('Docker is not running, or this account may not use it. Start Docker'
+                              + (' (or run this command with sudo)' if sys.platform.startswith('linux') and os.geteuid() != 0 else '')
+                              + ' and try again.') from None
         if args.command == 'adopt':
             settings = adopt(project, docker, args.project)
             print(f'Registered Compose project {settings["project_name"]} in {project}.')
             print('Compose files: ' + ', '.join(settings['compose_files']))
             print(f'Env file: {settings["env_file"]}')
             print(f'Next: {COMMAND} doctor')
+            return 0
+        if args.command == 'setup':
+            from scripts.raypage_setup import setup
+            address = setup(project, docker, access=args.access, port=args.port, origin=args.origin, build=args.build)
+            installation = Installation(project, docker, load_settings(project))
+            if sys.stdin.isatty() and confirm('Set up a daily verified backup now?', False):
+                try:
+                    enable_backups(installation)
+                except BackupError as exc:
+                    print(exc)
+            print(f'Raypage is running. Open {address} and create the first account now:')
+            print('the first account becomes the operator, so do this before giving anyone else access.')
+            backup = 'backup status' if installation.scheduled else 'backup enable'
+            print(f'Later: {COMMAND} status, {COMMAND} update, {COMMAND} token, {COMMAND} {backup}')
             return 0
         installation = Installation(project, docker, load_settings(project))
         compose = installation.compose
@@ -620,6 +669,9 @@ def main(argv=None):
             result = scheduled_backup.status(scheduled['destination'])
             print(json.dumps(result, indent=2))
             return 1 if result['overdue'] or not result['latest_available'] or result.get('phase') != 'complete' else 0
+        if args.command == 'token':
+            from scripts.raypage_setup import set_token
+            return 0 if set_token(installation) else 1
         if args.command == 'logs':
             return subprocess.run(['docker', *compose.args, 'logs', '--tail', str(args.tail),
                                    *(['--follow'] if args.follow else []), 'raypage'], cwd=project).returncode
@@ -632,7 +684,13 @@ def main(argv=None):
             return offline_command(installation, script, interactive=args.action == 'reset-mfa')
         return offline_command(installation, ['scripts/reset_password.py', '--email', args.email], interactive=True)
     except KeyboardInterrupt:
-        parser.exit(130, 'Interrupted.\n')
+        parser.exit(130, '\nInterrupted.' + (f' Run {COMMAND} setup again to continue.' if args.command == 'setup' else '') + '\n')
+    except BrokenPipeError:
+        # The reader of our output, such as `head`, has finished.
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        return 1
+    except EOFError:
+        parser.exit(1, '\nInput ended before all questions were answered.\n')
     except (BackupError, ReleaseError) as exc:
         parser.exit(1, str(exc) + '\n')
     except (OSError, ValueError, KeyError, TypeError, IndexError):

@@ -212,6 +212,7 @@ frontend/src/locales/**
 !scripts/manage_accounts.py
 !scripts/migrate_database.py
 !scripts/raypage.py
+!scripts/raypage_setup.py
 !scripts/release_info.py
 !scripts/release_manifest.py
 !scripts/release_metadata.py

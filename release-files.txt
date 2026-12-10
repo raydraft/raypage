@@ -223,3 +223,4 @@ frontend/e2e/lan-http.spec.ts
 raypage
 scripts/raypage.py
 tests/test_host_cli.py
+scripts/raypage_setup.py
