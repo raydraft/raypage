@@ -56,19 +56,19 @@ class Answers:
         self.ask = ask or (input if interactive else None)
         self.secret = secret or (getpass.getpass if interactive else None)
 
-    def get(self, key, question, default, check, option):
+    def get(self, key, question, default, check, option, help):
         if key in self.options or not self.ask:
             value = str(self.options.get(key, default or ''))
             if not value:
                 raise BackupError(f'Run setup in a terminal or pass {option}.')
             if not check(value):
-                raise BackupError(f'{value} cannot be used here (invalid or already in use); pass another {option}.')
+                raise BackupError(f'{value} cannot be used for {option}. {help}')
             return value
         while True:
             value = self.ask(f'{question}{f" [{default}]" if default else ""}: ').strip() or (default or '')
             if check(value):
                 return value
-            print('That value cannot be used; please try again.')
+            print(help)
 
 
 def network_settings(answers, out):
@@ -77,18 +77,22 @@ def network_settings(answers, out):
         out('  local  only this computer')
         out('  lan    other devices on your trusted network')
         out('  proxy  through your own HTTPS reverse proxy on this host')
-    access = answers.get('access', 'Access (local, lan or proxy)', 'local', lambda value: value in ACCESS, '--access')
+    access = answers.get('access', 'Access (local, lan or proxy)', 'local', lambda value: value in ACCESS, '--access',
+                         'Type local, lan or proxy.')
     port = int(answers.get('port', 'Port on this host', '8000',
-                           lambda value: value.isdigit() and 0 < int(value) < 65536 and port_free(int(value)), '--port'))
+                           lambda value: value.isdigit() and 0 < int(value) < 65536 and port_free(int(value)), '--port',
+                           'Choose a port number between 1 and 65535 that no other program on this host uses.'))
     if access == 'local':
         return {'PORT': str(port)} if port != 8000 else {}
     if access == 'lan':
         address = detect_address()
         origin = answers.get('origin', 'Address other devices type into the browser',
-                             f'http://{address}:{port}' if address else None, lambda value: valid_origin(value), '--origin')
+                             f'http://{address}:{port}' if address else None, lambda value: valid_origin(value), '--origin',
+                             'Type the full address starting with http:// or https://, without a path, and not 0.0.0.0.')
         return {'RAYPAGE_BIND_ADDRESS': '0.0.0.0', 'PORT': str(port), 'APP_ORIGIN': origin.rstrip('/')}
     origin = answers.get('origin', 'Public HTTPS address, for example https://archive.example.org', None,
-                         lambda value: valid_origin(value, ('https',)), '--origin')
+                         lambda value: valid_origin(value, ('https',)), '--origin',
+                         'Type the full address starting with https://, without a path.')
     return {'PORT': str(port), 'APP_ORIGIN': origin.rstrip('/'), 'COOKIE_SECURE': 'true'}
 
 
@@ -111,10 +115,12 @@ def token_readable(docker, container):
 
 
 def read_token(secret, hint='input hidden'):
-    value = secret(f'API token ({hint}): ').strip()
-    if any(character.isspace() for character in value):
-        raise BackupError('The token must be a single line without spaces; nothing was changed.')
-    return value
+    for _ in range(3):
+        value = secret(f'API token ({hint}): ').strip()
+        if not any(character.isspace() for character in value):
+            return value
+        print('A token is a single line without spaces; please try again.')
+    raise BackupError('No valid token was entered; the token was not changed.')
 
 
 def write_token(path, value):
@@ -182,14 +188,19 @@ def setup(project, docker, *, access=None, port=None, origin=None, build=False, 
           fetch=fetch_release, run=subprocess.run, out=print):
     """Returns the browser address of the started installation."""
     docker.require_local()
-    docker.call('compose', 'version', '--short')
+    try:
+        docker.call('compose', 'version', '--short')
+    except BackupError:
+        raise BackupError('Docker Compose is missing. Install the Docker Compose plugin and run setup again.') from None
     compose_file, example, env_file, token = (project / name for name in ('compose.yaml', '.env.example', '.env', '.token'))
     if not compose_file.is_file() or not example.is_file():
         raise BackupError(f'{project} does not contain the Raypage host files (compose.yaml, .env.example).')
-    if project_containers(project, docker):
-        raise BackupError('Raypage is already installed in this directory. See: ./raypage status'
-                          if (project / '.raypage/deployment.json').exists()
-                          else 'This directory already has a Raypage installation. Register it with: ./raypage adopt')
+    resuming = bool(project_containers(project, docker))
+    if resuming and (project / '.raypage/deployment.json').exists():
+        raise BackupError('Raypage is already installed in this directory. See: ./raypage status')
+    if resuming:
+        # An earlier run was interrupted or its first start failed: keep its answers and finish the start.
+        out('Continuing the setup that was started earlier in this directory.')
     answers = Answers({'access': access, 'port': port, 'origin': origin}, ask, secret)
 
     created_token = not token.exists()
@@ -224,6 +235,12 @@ def setup(project, docker, *, access=None, port=None, origin=None, build=False, 
             token_missing, created_token = False, True
     database = config['services'].get('postgres')
     if database and not database.get('environment', {}).get('POSTGRES_PASSWORD'):
+        volume = config.get('volumes', {}).get('postgres', {}).get('name')
+        if volume and docker.call('volume', 'ls', '-q', '--filter', f'name=^{volume}$'):
+            # A new password would not open the database that already exists.
+            raise BackupError(f'A database from an earlier installation exists (Docker volume {volume}), but .env has no '
+                              'POSTGRES_PASSWORD. Put the earlier .env back and run setup again. Only if that data is '
+                              'no longer needed, remove it deliberately with: docker compose down -v')
         password = secrets.token_hex(32)
         if text.count('\nPOSTGRES_PASSWORD=\n') == 1 or text.startswith('POSTGRES_PASSWORD=\n'):
             text = text.replace('POSTGRES_PASSWORD=\n', f'POSTGRES_PASSWORD={password}\n', 1)
@@ -232,10 +249,13 @@ def setup(project, docker, *, access=None, port=None, origin=None, build=False, 
     ports = service.get('ports') or [{}]
     untouched = (not service.get('environment', {}).get('APP_ORIGIN') and str(ports[0].get('published')) == '8000'
                  and ports[0].get('host_ip') == '127.0.0.1')
-    if fresh or untouched:
+    if not resuming and (fresh or untouched):
         additions.update(network_settings(answers, out))
-    elif not port_free(int(ports[0].get('published', 8000))):
-        raise BackupError(f'Port {ports[0]["published"]} from .env is already in use on this host.')
+    else:
+        published = ports[0].get('published', 8000)
+        if not resuming and not port_free(int(published)):
+            raise BackupError(f'Port {published} from .env is already in use on this host. Change PORT in .env and run setup again.')
+        out('Keeping the network settings from .env: ' + (settings.get('APP_ORIGIN') or f'http://localhost:{published}'))
     if not build and not service.get('image'):
         try:
             release = fetch()
@@ -259,7 +279,7 @@ def setup(project, docker, *, access=None, port=None, origin=None, build=False, 
     result = run(['docker', *compose.args, 'up', '-d', '--build' if source else '--no-build', '--wait'], cwd=project)
     if result.returncode != 0:
         raise BackupError('Raypage did not start; nothing was deleted. Inspect it with: docker compose logs --tail=100. '
-                          'After fixing the cause, start it with: docker compose up -d --wait, then run: ./raypage adopt')
+                          'After fixing the cause, run ./raypage setup again; it continues where it stopped.')
     info = compose.container()
     if not token_readable(docker, info['Id']) and not (created_token and make_token_readable(docker, info, token, out)):
         out('Attention: the container cannot read .token. Make it readable for the image user '

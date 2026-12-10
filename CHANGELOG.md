@@ -5,6 +5,7 @@
 - New installations start with one command: `./raypage setup` asks for the API token and for the intended access (this computer, local network or your HTTPS reverse proxy), writes `.token` and `.env` with a generated database password, starts the published release image instead of building on the host and prints the address to open. It checks that the chosen port is free and that the container can read the token.
 - Setup keeps existing `.token` and `.env` files and adds only missing values, so a prepared provider configuration such as the Ollama example can be completed with the same command. `--access`, `--port` and `--origin` answer the questions in advance; `--build` builds the checked-out source.
 - The API token is optional during setup and only requested when the configured provider needs one. `./raypage token` sets or replaces it later with hidden input, restarts Raypage and reports whether the AI service is configured. `./raypage doctor` reports a missing AI configuration.
+- Setup is safe to repeat: wrong answers are asked again with an explanation, an interrupted or failed first start is continued by running the command again, and an existing database is never paired with a newly generated password. Missing Docker, a stopped Docker service and an outdated Python are reported in plain words.
 - PostgreSQL remains on schema 9; upgrading from 0.2.8 requires no new configuration or data migration.
 
 ## 0.2.8

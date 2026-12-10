@@ -301,7 +301,10 @@ class SetupDocker:
                 'raypage': {'image': values.get('RAYPAGE_IMAGE', ''), 'environment': {'APP_ORIGIN': values.get('APP_ORIGIN', '')},
                             'ports': [{'published': values.get('PORT', '8000'),
                                        'host_ip': values.get('RAYPAGE_BIND_ADDRESS', '127.0.0.1')}]},
-                'postgres': {'environment': {'POSTGRES_PASSWORD': values.get('POSTGRES_PASSWORD', '')}}}})
+                'postgres': {'environment': {'POSTGRES_PASSWORD': values.get('POSTGRES_PASSWORD', '')}}},
+                'volumes': {'postgres': {'name': 'fresh_postgres'}}})
+        if args[0] == 'volume':
+            return 'fresh_postgres' if getattr(self, 'old_volume', False) else ''
         if args[0] == 'compose' and 'ps' in args or args[0] == 'ps':
             return 'one' if self.started else ''
         if args[0] == 'exec' and not self.token_readable:
@@ -375,7 +378,7 @@ def test_setup_stops_before_starting_when_answers_are_missing_or_unusable(tmp_pa
     with pytest.raises(scheduled_backup.BackupError, match='could not be downloaded'):
         module.setup(tmp_path.resolve(), docker, access='local', port=8002, fetch=lambda: None, run=never, out=lambda line: None)
     assert 'RAYPAGE_IMAGE' not in docker.values() and not docker.started
-    with pytest.raises(scheduled_backup.BackupError, match='single line'):
+    with pytest.raises(scheduled_backup.BackupError, match='No valid token'):
         module.setup(tmp_path.resolve(), docker, access='local', port=8003, secret=lambda prompt: 'two words',
                      ask=lambda prompt: '', run=never, out=lambda line: None)
     assert module.valid_origin('http://192.168.1.50:8002') and not module.valid_origin('http://0.0.0.0:8002')
@@ -441,3 +444,31 @@ def test_token_command_replaces_the_token_and_recreates_the_app(tmp_path, monkey
     target.docker.reserved = True
     with pytest.raises(scheduled_backup.BackupError, match='backup or update'):
         raypage_setup.set_token(target, secret=lambda prompt: pytest.fail('must not ask'))
+
+
+def test_setup_continues_after_an_interrupted_or_failed_start(tmp_path, monkeypatch):
+    module, docker, run = fresh_directory(tmp_path, monkeypatch)
+    release = lambda: {'version': '0.2.0', 'image': RELEASE['image']}
+    def failing(arguments, cwd):
+        docker.started = True  # Containers were created, but the start did not complete.
+        return types.SimpleNamespace(returncode=1)
+    with pytest.raises(scheduled_backup.BackupError, match='continues where it stopped'):
+        module.setup(tmp_path.resolve(), docker, access='lan', port=8002, fetch=release, run=failing, out=lambda line: None)
+    before = (tmp_path / '.env').read_text()
+    lines = []
+    # The own container now holds the port; nothing is asked or generated again.
+    monkeypatch.setattr(module, 'port_free', lambda port: False)
+    address = module.setup(tmp_path.resolve(), docker, run=run, out=lines.append,
+                           ask=lambda prompt: pytest.fail('answers are kept'), secret=lambda prompt: '',
+                           fetch=lambda: pytest.fail('the image is already chosen'))
+    assert address == 'http://192.168.1.50:8002' and (tmp_path / '.env').read_text() == before
+    assert any('Continuing the setup' in line for line in lines) and raypage.load_settings(tmp_path)
+
+
+def test_setup_refuses_a_new_database_password_for_an_existing_database(tmp_path, monkeypatch):
+    module, docker, run = fresh_directory(tmp_path, monkeypatch)
+    docker.old_volume = True
+    with pytest.raises(scheduled_backup.BackupError, match='earlier installation'):
+        module.setup(tmp_path.resolve(), docker, access='local', port=8002, run=lambda *a, **k: pytest.fail('must not start'),
+                     fetch=lambda: {'version': '0.2.0', 'image': RELEASE['image']}, out=lambda line: None)
+    assert 'POSTGRES_PASSWORD' not in docker.values() or not docker.values()['POSTGRES_PASSWORD']

@@ -606,6 +606,14 @@ def main(argv=None):
     project = args.project_dir.resolve()
     docker = Docker()
     try:
+        if not shutil.which('docker'):
+            raise BackupError('Docker is not installed on this host. Install Docker with the Compose plugin first.')
+        try:
+            docker.call('info', '--format', '{{.ServerVersion}}')
+        except BackupError:
+            raise BackupError('Docker is not running, or this account may not use it. Start Docker'
+                              + (' (or run this command with sudo)' if sys.platform.startswith('linux') and os.geteuid() != 0 else '')
+                              + ' and try again.') from None
         if args.command == 'adopt':
             settings = adopt(project, docker, args.project)
             print(f'Registered Compose project {settings["project_name"]} in {project}.')
@@ -675,7 +683,11 @@ def main(argv=None):
             return offline_command(installation, script, interactive=args.action == 'reset-mfa')
         return offline_command(installation, ['scripts/reset_password.py', '--email', args.email], interactive=True)
     except KeyboardInterrupt:
-        parser.exit(130, 'Interrupted.\n')
+        parser.exit(130, '\nInterrupted.' + (f' Run {COMMAND} setup again to continue.' if args.command == 'setup' else '') + '\n')
+    except BrokenPipeError:
+        # The reader of our output, such as `head`, has finished.
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        return 1
     except EOFError:
         parser.exit(1, '\nInput ended before all questions were answered.\n')
     except (BackupError, ReleaseError) as exc:
