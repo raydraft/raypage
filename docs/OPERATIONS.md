@@ -31,7 +31,7 @@ Copy `.env.example` to `.env` for Compose or `start.sh`. Direct `uvicorn` does n
 | `RAYPAGE_DEV` | Native development only; enables port 5173 origins when set to `true` |
 | `COOKIE_SECURE` | `false` for local HTTP; set `true` for HTTPS |
 
-After replacing `.token`, recreate the container (`docker compose up -d --force-recreate`) so the mounted file is refreshed. Protect the token file and parent directory; account for container UID 10001 when setting read permissions. Never paste the token into an issue or build argument.
+`./raypage token` replaces the token and recreates the container in one step. After replacing `.token` by hand, recreate the container (`docker compose up -d --force-recreate`) so the mounted file is refreshed. Protect the token file and parent directory; account for container UID 10001 when setting read permissions. Never paste the token into an issue or build argument.
 
 ## Host command
 
@@ -47,6 +47,7 @@ After replacing `.token`, recreate the container (`docker compose up -d --force-
 | `./raypage operator grant EMAIL` | Assign the operator role; `revoke` removes it |
 | `./raypage accounts list` | Also `disable`, `enable` and `reset-mfa` with an email address |
 | `./raypage reset-password EMAIL` | [Account recovery without SMTP](#account-recovery-without-smtp) |
+| `./raypage token` | Set or replace the AI service token. Asks for it with hidden input, keeps the file's owner and permissions, recreates the app container and reports whether the AI service is configured |
 | `./raypage logs` | Application logs; `--follow` keeps them open |
 
 Account commands stop Raypage briefly, run the maintenance script against the stopped archive and start it again, including after a failure. They are refused while a backup or update is running. The procedures below show the equivalent individual Docker commands.

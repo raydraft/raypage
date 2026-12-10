@@ -256,12 +256,24 @@ def probe_backup_access(docker, info, destination):
         raise BackupError(f'This account cannot read backups written to {destination}.' + hint)
 
 
+def health_status(docker, container):
+    try:
+        value = json.loads(docker.call('exec', container, 'python', '-c', 'import urllib.request; print(urllib.request.urlopen('
+                                       '"http://127.0.0.1:8000/api/health", timeout=5).read().decode())'))
+        return value if isinstance(value, dict) else None
+    except (BackupError, ValueError):
+        return None
+
+
 def confirm(question, assume_yes):
     if assume_yes:
         return True
     if not sys.stdin.isatty():
         raise BackupError('Confirmation needs an interactive terminal; pass --yes to proceed without a prompt.')
-    return input(question + ' [y/N] ').strip().lower() in ('y', 'yes', 'j', 'ja')
+    try:
+        return input(question + ' [y/N] ').strip().lower() in ('y', 'yes', 'j', 'ja')
+    except EOFError:
+        return False
 
 
 def run_update(installation, *, version=None, assume_yes=False, timeout=3600, start_timeout=900,
@@ -495,15 +507,13 @@ def doctor(installation, *, out=print):
     else:
         report('ok', 'Browser address: ' + (origin or 'http://localhost on this host only'))
 
-    try:
-        health = json.loads(docker.call('exec', info['Id'], 'python', '-c', 'import urllib.request; print(urllib.request.urlopen('
-                                        '"http://127.0.0.1:8000/api/health", timeout=5).read().decode())'))
-        if health.get('configured'):
-            report('ok', f'AI service is configured ({health.get("provider")}); test it with: {COMMAND} doctor --provider')
-        else:
-            report('warn', 'The AI service is not configured (token, endpoint or models); chat and suggestions will not work')
-    except (BackupError, ValueError, AttributeError):
+    health = health_status(docker, info['Id'])
+    if health is None:
         report('warn', 'AI service configuration could not be checked')
+    elif health.get('configured'):
+        report('ok', f'AI service is configured ({health.get("provider")}); test it with: {COMMAND} doctor --provider')
+    else:
+        report('warn', f'The AI service is not configured; chat and suggestions will not work. Add a token with: {COMMAND} token')
 
     operator = update.operator_setup_required(compose, info['Id'])
     if operator:
@@ -585,6 +595,7 @@ def main(argv=None):
     item.add_argument('email', nargs='?')
     item = commands.add_parser('reset-password', help='Set a new password for an account; briefly stops Raypage')
     item.add_argument('email')
+    commands.add_parser('token', help='Set or replace the AI service token; briefly restarts Raypage')
     item = commands.add_parser('logs', help='Show application logs')
     item.add_argument('--follow', '-f', action='store_true')
     item.add_argument('--tail', type=int, default=100)
@@ -613,7 +624,7 @@ def main(argv=None):
                     print(exc)
             print(f'Raypage is running. Open {address} and create the first account now:')
             print('the first account becomes the operator, so do this before giving anyone else access.')
-            print(f'Later: {COMMAND} status, {COMMAND} update, {COMMAND} backup enable')
+            print(f'Later: {COMMAND} status, {COMMAND} update, {COMMAND} token, {COMMAND} backup enable')
             return 0
         installation = Installation(project, docker, load_settings(project))
         compose = installation.compose
@@ -649,6 +660,9 @@ def main(argv=None):
             result = scheduled_backup.status(scheduled['destination'])
             print(json.dumps(result, indent=2))
             return 1 if result['overdue'] or not result['latest_available'] or result.get('phase') != 'complete' else 0
+        if args.command == 'token':
+            from scripts.raypage_setup import set_token
+            return 0 if set_token(installation) else 1
         if args.command == 'logs':
             return subprocess.run(['docker', *compose.args, 'logs', '--tail', str(args.tail),
                                    *(['--follow'] if args.follow else []), 'raypage'], cwd=project).returncode
@@ -662,6 +676,8 @@ def main(argv=None):
         return offline_command(installation, ['scripts/reset_password.py', '--email', args.email], interactive=True)
     except KeyboardInterrupt:
         parser.exit(130, 'Interrupted.\n')
+    except EOFError:
+        parser.exit(1, '\nInput ended before all questions were answered.\n')
     except (BackupError, ReleaseError) as exc:
         parser.exit(1, str(exc) + '\n')
     except (OSError, ValueError, KeyError, TypeError, IndexError):

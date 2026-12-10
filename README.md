@@ -34,7 +34,7 @@ You need Docker with Compose and a chat model plus an embedding model. Use [Hetz
    cd raypage
    ```
 
-2. Run the setup assistant and answer its questions (API token, and whether Raypage should be reachable from this computer only, your local network or through your HTTPS reverse proxy):
+2. Run the setup assistant and answer its questions (API token, which you can skip and add later with `./raypage token`, and whether Raypage should be reachable from this computer only, your local network or through your HTTPS reverse proxy):
 
    ```sh
    ./raypage setup

@@ -110,6 +110,74 @@ def token_readable(docker, container):
         return False
 
 
+def read_token(secret, hint='input hidden'):
+    value = secret(f'API token ({hint}): ').strip()
+    if any(character.isspace() for character in value):
+        raise BackupError('The token must be a single line without spaces; nothing was changed.')
+    return value
+
+
+def write_token(path, value):
+    text = '# Written by raypage. Never commit this file.\n' + (value + '\n' if value else '')
+    if path.exists():
+        update.write_environment(path, text)  # Atomic; keeps owner and permissions.
+        return
+    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(descriptor, 'w') as handle:
+        handle.write(text)
+
+
+def make_token_readable(docker, info, token, out):
+    """Only for a token file this command created: private to the image user as root, otherwise world-readable."""
+    from scripts.raypage import image_user
+    if os.geteuid() == 0:
+        os.chown(token, *image_user(docker, info))
+    else:
+        os.chmod(token, 0o644)
+        out(f'Note: {token.name} is now readable by other local accounts so the container can read it. '
+            'Run this command with sudo on a shared host to keep it private.')
+    docker.call('restart', info['Id'], timeout=120)
+    docker.healthy(info['Id'], timeout=300)
+    return token_readable(docker, info['Id'])
+
+
+def set_token(installation, *, secret=None, out=print):
+    """Replace the provider token of a registered installation and recreate the app container."""
+    from scripts.raypage import health_status, maintenance_running
+    from scripts.scheduled_backup import protect_restart
+    compose, docker = installation.compose, installation.docker
+    docker.require_local()
+    secret = secret or (getpass.getpass if sys.stdin.isatty() else None)
+    if not secret:
+        raise BackupError('Entering a token needs an interactive terminal; it is never accepted as an argument.')
+    source = compose.config().get('secrets', {}).get('inference_token', {}).get('file')
+    if not source:
+        raise BackupError('This installation mounts no token file; set the key in its env file instead.')
+    token = Path(source)
+    if token.is_symlink():
+        raise BackupError('The token file must not be a symlink.')
+    info = compose.container()
+    if maintenance_running(installation, info):
+        raise BackupError('A backup or update is using this installation; try again when it has finished.')
+    value = read_token(secret)
+    if not value:
+        raise BackupError('No token entered; nothing was changed.')
+    created = not token.exists()
+    write_token(token, value)
+    out('Restarting Raypage with the new token.')
+    with protect_restart():
+        compose.call('up', '-d', '--no-deps', '--no-build', '--pull', 'never', '--force-recreate', 'raypage', timeout=180)
+        info = compose.container()
+        docker.healthy(info['Id'], timeout=300)
+    if not token_readable(docker, info['Id']) and not (created and make_token_readable(docker, info, token, out)):
+        raise BackupError(f'Raypage is running, but the container cannot read {token}. Make it readable for the image '
+                          'user (see docs/OPERATIONS.md#configuration), then run: ./raypage token')
+    configured = (health_status(docker, info['Id']) or {}).get('configured')
+    out('The AI service is configured. Test it with: ./raypage doctor --provider' if configured
+        else 'The token is installed, but the AI service is still not fully configured; check endpoint and models in the env file.')
+    return bool(configured)
+
+
 def setup(project, docker, *, access=None, port=None, origin=None, build=False, ask=None, secret=None,
           fetch=fetch_release, run=subprocess.run, out=print):
     """Returns the browser address of the started installation."""
@@ -124,19 +192,12 @@ def setup(project, docker, *, access=None, port=None, origin=None, build=False, 
                           else 'This directory already has a Raypage installation. Register it with: ./raypage adopt')
     answers = Answers({'access': access, 'port': port, 'origin': origin}, ask, secret)
 
-    created_token = False
-    if not token.exists():
-        if not answers.secret:
-            raise BackupError('Create .token with your API token first (see .token.example), or run setup in a terminal.')
-        out('Raypage needs an API token for the AI service (default: Hetzner Inference API).')
-        value = answers.secret('API token (input hidden; leave empty for a local model): ').strip()
-        if any(character.isspace() for character in value):
-            raise BackupError('The token must be a single line without spaces; nothing was started.')
-        descriptor = os.open(token, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        with os.fdopen(descriptor, 'w') as handle:
-            handle.write('# Written by raypage setup. Never commit this file.\n' + (value + '\n' if value else ''))
-        created_token = True
-    else:
+    created_token = not token.exists()
+    if created_token:
+        write_token(token, '')  # Compose needs the file; the key is asked for once the provider is known.
+    # A file with comments only, such as a copy of the example or the rest of an interrupted setup, holds no key yet.
+    empty_token = not any(line.strip() and not line.startswith('#') for line in token.read_text().splitlines())
+    if not empty_token:
         out('Keeping the existing .token.')
 
     fresh = not env_file.exists()
@@ -151,6 +212,16 @@ def setup(project, docker, *, access=None, port=None, origin=None, build=False, 
     service = config['services']['raypage']
     text = env_file.read_text()
     additions = {}
+    settings = service.get('environment', {})
+    needs_key = ((settings.get('AI_PROVIDER') or 'hetzner') == 'hetzner' or bool(settings.get('AI_API_KEY_FILE'))) \
+        and not settings.get('AI_API_KEY')
+    token_missing = empty_token and needs_key
+    if token_missing and answers.secret:
+        out('The AI service needs an API token (default: Hetzner Inference API). Without it, chat and suggestions stay off.')
+        value = read_token(answers.secret, 'input hidden; press Enter to skip and add it later with ./raypage token')
+        if value:
+            write_token(token, value)
+            token_missing, created_token = False, True
     database = config['services'].get('postgres')
     if database and not database.get('environment', {}).get('POSTGRES_PASSWORD'):
         password = secrets.token_hex(32)
@@ -190,22 +261,11 @@ def setup(project, docker, *, access=None, port=None, origin=None, build=False, 
         raise BackupError('Raypage did not start; nothing was deleted. Inspect it with: docker compose logs --tail=100. '
                           'After fixing the cause, start it with: docker compose up -d --wait, then run: ./raypage adopt')
     info = compose.container()
-    if not token_readable(docker, info['Id']):
-        fixed = False
-        if created_token:
-            from scripts.raypage import image_user
-            if os.geteuid() == 0:
-                os.chown(token, *image_user(docker, info))
-            else:
-                os.chmod(token, 0o644)
-                out('Note: .token is now readable by other local accounts so the container can read it. '
-                    'Run setup with sudo on a shared host to keep it private.')
-            docker.call('restart', info['Id'], timeout=120)
-            docker.healthy(info['Id'], timeout=300)
-            fixed = token_readable(docker, info['Id'])
-        if not fixed:
-            out('Attention: the container cannot read .token. Make it readable for the image user '
-                '(see docs/OPERATIONS.md#configuration), then run: docker compose up -d --force-recreate')
+    if not token_readable(docker, info['Id']) and not (created_token and make_token_readable(docker, info, token, out)):
+        out('Attention: the container cannot read .token. Make it readable for the image user '
+            '(see docs/OPERATIONS.md#configuration), then run: docker compose up -d --force-recreate')
+    if token_missing:
+        out('No API token is set yet. Add it at any time with: ./raypage token')
 
     from scripts.raypage import adopt
     adopt(project, docker, config['name'])
