@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- CI checks version alignment across backend, package metadata, lockfiles, Docker labels and the changelog before running builds. Pull requests may retain the existing version; release publication additionally checks the exact tag at this early stage.
+
 ## 0.2.7
 
 - Workspace management is more compact: invitations, workspace creation and detailed help expand on demand. Chat usage and budgets are easier to scan; incoming folders show a clear status, a separate last-check time and grouped actions.
