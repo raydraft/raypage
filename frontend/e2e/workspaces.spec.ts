@@ -19,6 +19,7 @@ test("workspace creation, shared documents, invitations, isolation and removal",
   await page.setViewportSize({ width: 1440, height: 1000 });
   const personal = await switcher.inputValue();
   await page.getByRole("button", { name: "Workspaces verwalten" }).click();
+  await page.locator("summary").filter({ hasText: "Neuen Workspace anlegen" }).click();
   await page.getByLabel("Workspace-Name").fill("Team Buchhaltung");
   await page.getByRole("button", { name: "Workspace anlegen", exact: true }).click();
   await expect(switcher).toContainText("Team Buchhaltung");
@@ -46,6 +47,7 @@ test("workspace creation, shared documents, invitations, isolation and removal",
   await expect(page.locator(".scope-pill")).toContainText("1 Dokument");
 
   await page.getByRole("button", { name: "Workspaces verwalten" }).click();
+  await page.locator("summary").filter({ hasText: "Mitglied einladen" }).click();
   await page.getByLabel("E-Mail des neuen Mitglieds").fill("member@example.test");
   await page.getByRole("button", { name: "Einladungslink erstellen" }).click();
   const linkField = page.getByRole("textbox", { name: "Einladungslink", exact: true });

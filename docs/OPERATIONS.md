@@ -4,7 +4,7 @@
 
 Docker Compose on a local/private host is the recommended setup. The container runs as UID/GID 10001, with a root filesystem that cannot be modified and writable `/app/data` and `/tmp`. Native development uses Python 3.14.10, Node.js 26.14.0 LTS, npm 12.2.3 and uv 0.13.13 on Linux/macOS (Windows: Docker or WSL2).
 
-The first visitor can create the initial account. Complete setup on localhost before providing network access. The Compose file intentionally publishes `127.0.0.1:8000`, not all interfaces. Shared remote access requires an independently configured HTTPS reverse proxy and network controls; the repository does not supply or enable a public deployment.
+The first visitor can create the initial account. Complete setup on localhost before providing network access. Compose publishes `127.0.0.1:8000` by default; the bind address and port can be changed through `.env`. Internet access requires an independently configured HTTPS reverse proxy and network controls; the repository does not supply or enable a public deployment.
 
 ## Configuration
 
@@ -22,15 +22,34 @@ Copy `.env.example` to `.env` for Compose or `start.sh`. Direct `uvicorn` does n
 | `HETZNER_CHAT_MODEL` | `zai-org/GLM-5.3-Flash`; must be available to your account |
 | `HETZNER_EMBEDDING_MODEL` | `BAAI/bge-m3`; changing it requires reindexing all searchable documents |
 | `PORT` | Host port, default 8000 |
+| `RAYPAGE_BIND_ADDRESS` | Compose host bind address, default `127.0.0.1`; `0.0.0.0` listens on all IPv4 interfaces |
 | `DATA_DIR` | Native data directory; Docker fixes it to `/app/data` |
 | `POSTGRES_PASSWORD` | Required private password for the bundled PostgreSQL application role |
 | `DATABASE_URL` | Required PostgreSQL URL for native/external deployments; Compose constructs it for the bundled server |
-| `APP_ORIGIN` | Explicit external origin for a separately configured proxy; otherwise local hosts only |
+| `APP_ORIGIN` | Full browser origin for LAN or proxy access, including scheme and non-default port; otherwise local hosts only |
 | `TRUSTED_PROXIES` | Empty by default; only explicit proxy IPs/CIDRs may forward client addresses. Invalid values and `/0` networks prevent startup |
 | `RAYPAGE_DEV` | Native development only; enables port 5173 origins when set to `true` |
 | `COOKIE_SECURE` | `false` for local HTTP; set `true` for HTTPS |
 
 After replacing `.token`, recreate the container (`docker compose up -d --force-recreate`) so the mounted file is refreshed. Protect the token file and parent directory; account for container UID 10001 when setting read permissions. Never paste the token into an issue or build argument.
+
+## Network access
+
+For a trusted LAN, configure the bind address, an unused host port and the browser origin together in `.env`. For example:
+
+```dotenv
+RAYPAGE_BIND_ADDRESS=0.0.0.0
+PORT=8002
+APP_ORIGIN=http://192.168.1.100:8002
+```
+
+Replace the example IP with the server's actual LAN address. `0.0.0.0` is a listening address, not a browser address. To listen on one interface only, use that interface's IP as `RAYPAGE_BIND_ADDRESS`. Keep `COOKIE_SECURE=false` for HTTP. Apply with `docker compose up -d` using the same project and Compose files, then open the configured `APP_ORIGIN` from another LAN device. PostgreSQL still has no published host port.
+
+If the page reports “Ungültiger Host”, check that `APP_ORIGIN` matches the address used in the browser. If the connection cannot be established, check the bind address, port and host firewall. Docker port publishing follows Docker's networking rules; setting `APP_ORIGIN` does not restrict which clients may connect. HTTP is unencrypted; use HTTPS for access over untrusted networks.
+
+With an HTTPS reverse proxy, set `APP_ORIGIN` to the public HTTPS origin and `COOKIE_SECURE=true`. Configure the backend binding so only the intended proxy/network can reach it, and trust only the actual proxy addresses when using `TRUSTED_PROXIES`.
+
+For existing installations, this option requires the updated Compose file on the host. Updating only the application image does not change host-side port mappings.
 
 ## Upgrade
 
