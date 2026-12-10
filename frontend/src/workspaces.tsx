@@ -54,9 +54,10 @@ function WorkspaceDialog({ userId, canCreate, workspace, onClose, onCreated, onC
     finally { setBusy(false); }
   };
   return <dialog ref={ref} className="modal workspace-dialog"
+    aria-labelledby="workspace-dialog-title"
     onCancel={e => { e.preventDefault(); if (!busy) onClose(); }}>
     <div className="modal-header">
-      <div><h2>{t("Workspaces verwalten")}</h2><p>{t("Getrennte Archive, gemeinsam genutzte Dokumente.")}</p></div>
+      <div><h2 id="workspace-dialog-title">{t("Workspaces verwalten")}</h2><p>{t("Getrennte Archive, gemeinsam genutzte Dokumente.")}</p></div>
       <button className="icon-button" aria-label={t("Schließen")} disabled={busy} onClick={onClose}><X size={20} /></button>
     </div>
     {workspace && <section className="workspace-section">
@@ -82,6 +83,8 @@ function WorkspaceDialog({ userId, canCreate, workspace, onClose, onCreated, onC
         })}>{t("Mitglied entfernen")}</button>
       </div>}
       {workspace.role === "owner" && <>
+        <details className="workspace-details workspace-invite">
+        <summary>{t("Mitglied einladen")}</summary>
         <form className="workspace-form" onSubmit={e => { e.preventDefault(); run(async () => {
           setLink(""); setCopied(false); setDelivery("");
           const invite = await api<Invite & { token: string; url?: string; email_delivery: string; email_error?: string }>(base + "/invites", { method: "POST", body: JSON.stringify({ email, role: inviteRole, send_email: sendEmail && emailAvailable }) });
@@ -105,6 +108,7 @@ function WorkspaceDialog({ userId, canCreate, workspace, onClose, onCreated, onC
             catch { setError("Bitte den Link im Feld markieren und kopieren."); }
           }}>{copied ? <Check size={16} /> : <Copy size={16} />}{copied ? t("Kopiert") : t("Link kopieren")}</button>
         </div>}
+        </details>
         {invites.length > 0 && <div className="pending-invites"><h4>{t("Offene Einladungen")}</h4>
           <ul className="member-list">{invites.map(i => <li key={i.id}>
             <div><strong>{i.email}</strong><small>{roleLabel(i.role)} · {t("Gültig bis")} {new Date(i.expires_at).toLocaleDateString(locale())}</small></div>
@@ -117,8 +121,8 @@ function WorkspaceDialog({ userId, canCreate, workspace, onClose, onCreated, onC
     </section>}
     {workspace && <WorkspaceTokenBudget key={`budget:${workspace.id}`} workspaceId={workspace.id} />}
     {workspace?.role === "owner" && <InboxSettings key={workspace.id} workspaceId={workspace.id} />}
-    {canCreate && <section className="workspace-section">
-      <h3>{t("Neuen Workspace anlegen")}</h3>
+    {canCreate && <details className="workspace-section workspace-details workspace-create" open={!workspace || undefined}>
+      <summary>{t("Neuen Workspace anlegen")}</summary>
       <form className="workspace-form" onSubmit={e => { e.preventDefault(); run(async () => {
         const created = await api<WorkspaceInfo>("/workspaces", { method: "POST", body: JSON.stringify({ name }) });
         onCreated(created);
@@ -127,7 +131,7 @@ function WorkspaceDialog({ userId, canCreate, workspace, onClose, onCreated, onC
           disabled={busy} placeholder={t("Zum Beispiel: Familie oder Buchhaltung")} /></label>
         <button className="primary" disabled={busy || !name.trim()}><Plus size={16} />{t("Workspace anlegen")}</button>
       </form>
-    </section>}
+    </details>}
     {error && <div className="error-box" role="alert">{systemText(error)}</div>}
   </dialog>;
 }

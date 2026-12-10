@@ -1,16 +1,16 @@
 import { test, expect } from "@playwright/test";
 
-test("owner assigns, pauses and disconnects an approved incoming folder", async ({ page }) => {
+test("owner assigns, pauses and disconnects an approved incoming folder", async ({ page }, testInfo) => {
   const auth = await (await page.request.get("/api/auth/status")).json();
   await page.request.post(`/api/auth/${auth.setup_required ? "setup" : "login"}`, {
     data: { email: "owner@example.test", password: "workspace-test-password" },
   });
   const workspace = await (await page.request.post("/api/workspaces", { data: { name: "Fiktiver Eingang" } })).json();
-  let binding: { source_id: string; enabled: boolean; authorized: boolean } | null = null;
+  let binding: { source_id: string; enabled: boolean; authorized: boolean; last_checked: string } | null = null;
   const calls: string[] = [];
   await page.route(`**/api/workspaces/${workspace.id}/inbox`, async route => {
     const method = route.request().method(); calls.push(method);
-    if (method === "PUT") binding = { ...route.request().postDataJSON(), authorized: true };
+    if (method === "PUT") binding = { ...route.request().postDataJSON(), authorized: true, last_checked: "2026-12-10T16:15:46Z" };
     if (method === "DELETE") {
       binding = null; return route.fulfill({ status: 204 });
     }
@@ -22,11 +22,22 @@ test("owner assigns, pauses and disconnects an approved incoming folder", async 
   await expect(page.locator(".inbox-settings")).toContainText("Büroscanner");
   await expect(page.getByLabel("Freigegebener Eingangsordner")).toHaveCount(0);
   await page.getByRole("button", { name: "Ordner zuordnen und aktivieren" }).click();
-  await expect(page.locator(".inbox-settings").getByRole("status")).toContainText("Übernahme aktiviert");
+  await expect(page.locator(".inbox-settings").getByRole("status")).toContainText("Aktiv");
+  const dialog = page.getByRole("dialog", { name: "Workspaces verwalten" });
+  await expect(dialog.getByLabel("Workspace-Name")).not.toBeVisible();
+  await expect(dialog.getByLabel("E-Mail des neuen Mitglieds")).not.toBeVisible();
+  await expect(dialog.locator(".budget-summary strong")).toHaveCount(2);
+  await dialog.screenshot({ path: testInfo.outputPath("workspace-desktop.png") });
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBeTruthy();
+  await dialog.screenshot({ path: testInfo.outputPath("workspace-mobile.png") });
+  await dialog.locator("summary").filter({ hasText: "Hinweise zum Import" }).click();
+  await expect(dialog.getByText("Pausieren und Aufheben stoppen", { exact: false })).toBeVisible();
+  await dialog.locator("summary").filter({ hasText: "Hinweise zum Import" }).click();
   await page.getByRole("button", { name: "Übernahme pausieren" }).click();
-  await expect(page.locator(".inbox-settings").getByRole("status")).toContainText("Übernahme pausiert");
+  await expect(page.locator(".inbox-settings").getByRole("status")).toContainText("Pausiert");
   await page.getByRole("button", { name: "Übernahme fortsetzen" }).click();
-  await expect(page.locator(".inbox-settings").getByRole("status")).toContainText("Übernahme aktiviert");
+  await expect(page.locator(".inbox-settings").getByRole("status")).toContainText("Aktiv");
   await page.getByRole("button", { name: "Zuordnung aufheben" }).click();
   await expect(page.getByRole("button", { name: "Zuordnung aufheben" })).toHaveCount(0);
   await expect(page.locator(".inbox-settings")).toContainText("Die Dateien im Ordner bleiben unverändert");

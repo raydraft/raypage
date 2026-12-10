@@ -107,6 +107,7 @@ test('invitation actions appear in the audit page and filters ignore an older re
   const email = `audit-${Date.now()}@example.test`;
   await page.getByRole('button', { name: 'Workspaces verwalten' }).click();
   await expect(dialog.locator('.audit-log')).toHaveCount(0);
+  await dialog.locator('summary').filter({ hasText: 'Mitglied einladen' }).click();
   await dialog.getByLabel('E-Mail des neuen Mitglieds').fill(email);
   await dialog.getByRole('button', { name: 'Einladungslink erstellen' }).click();
   await expect(dialog.locator('.pending-invites')).toContainText(email);

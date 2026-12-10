@@ -19,6 +19,7 @@ test('reader invitations, role management and workspace isolation through the UI
   await page.getByLabel('Workspace wechseln').selectOption(shared.id);
   await page.getByRole('button', { name: 'Workspaces verwalten' }).click();
   const dialog = page.locator('.workspace-dialog');
+  await dialog.locator('summary').filter({ hasText: 'Mitglied einladen' }).click();
   await dialog.getByLabel('E-Mail des neuen Mitglieds').fill(email);
   await dialog.getByLabel('Rolle für die Einladung').selectOption('viewer');
   await dialog.getByRole('button', { name: 'Einladungslink erstellen' }).click();

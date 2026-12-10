@@ -36,6 +36,7 @@ test("invitation mail is opt-in and delivery failure keeps the copyable link", a
   await page.goto("/");
   await page.getByRole("combobox", { name: "Workspace wechseln" }).selectOption(workspace.id);
   await page.getByRole("button", { name: "Workspaces verwalten" }).click();
+  await page.locator("summary").filter({ hasText: "Mitglied einladen" }).click();
   const checkbox = page.getByRole("checkbox", { name: "Einladung per E-Mail senden" });
   await expect(checkbox).not.toBeChecked();
   await page.getByLabel("E-Mail des neuen Mitglieds").fill("fictional@example.test");

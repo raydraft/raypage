@@ -648,5 +648,13 @@
   "Konten werden geladen …": "Loading accounts …",
   "Keine aktiven Konten verfügbar.": "No active accounts available.",
   "Monatliches Chat-Budget (Tokens)": "Monthly chat budget (tokens)",
-  "Unlimitiert": "Unlimited"
+  "Unlimitiert": "Unlimited",
+  "Mitglied einladen": "Invite a member",
+  "Was wird gezählt?": "What is counted?",
+  "Gelöschte und ungespeicherte Chats zählen mit. Monatswechsel: Europe/Berlin.": "Deleted and unsaved chats are included. Months follow Europe/Berlin time.",
+  "PDF, JPEG und PNG automatisch übernehmen. Originale bleiben unverändert.": "Automatically import PDFs, JPEGs and PNGs. Originals stay unchanged.",
+  "Pausiert": "Paused",
+  "Scans prüfst du unter Eingang und Aufträge.": "Review scans under Incoming files and jobs.",
+  "Hinweise zum Import": "About importing",
+  "Pausieren und Aufheben stoppen neue Übernahmen. Bereits gestartete Aufträge laufen weiter.": "Pausing or disconnecting stops new imports. Jobs already started continue."
 }

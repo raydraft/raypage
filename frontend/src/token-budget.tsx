@@ -83,7 +83,7 @@ export function WorkspaceTokenBudget({ workspaceId, manage = false }: { workspac
   const disabled = busy || !!error;
   return <section className="workspace-section token-budget-settings" aria-labelledby={titleId}>
     <h3 id={titleId}>{t("Chat-Nutzung und Budget")}</h3>
-    <p className="workspace-help">{t("Gemeinsamer Verbrauch aller Mitglieder. Chat-Tokens umfassen Eingabe und Ausgabe; Titelvorschläge und Suchvektoren sind nicht enthalten.")}</p>
+    {manage && <p className="workspace-help">{t("Gemeinsamer Verbrauch aller Mitglieder. Chat-Tokens umfassen Eingabe und Ausgabe; Titelvorschläge und Suchvektoren sind nicht enthalten.")}</p>}
     {error && <div className="error-box" role="alert">{systemText(error)} <button className="secondary" onClick={() => void refresh()}>{t("Erneut versuchen")}</button></div>}
     {!status && !error && <p role="status"><Spinner /> {t("Wird geladen …")}</p>}
     {status && <>
@@ -91,7 +91,12 @@ export function WorkspaceTokenBudget({ workspaceId, manage = false }: { workspac
         <div><small>{t("Monatliches Budget")}</small><strong>{status.monthly_limit === null ? t("Unbegrenzt") : number(status.monthly_limit!)}</strong></div></div>
       {!!status.unreported_requests && <p className="budget-notice budget-warning">{t("Für {0} Anfragen fehlen vollständige Verbrauchsdaten. Die erfassten Tokens sind daher nur ein Teil des tatsächlichen Verbrauchs.", { 0: status.unreported_requests })}</p>}
       {manage && !!status.unreported_requests && <p className="workspace-help">{t("Ein gesetztes Budget sperrt bei unvollständigem Monatsverbrauch weitere Anfragen, auch wenn die Daten vor dem Setzen des Limits fehlen. Eine Erhöhung hebt diese Sperre nicht auf; entferne das Limit oder warte auf den nächsten Monat.")}</p>}
-      <p className="workspace-help">{t("Die Zählung beginnt mit diesem Update. Gelöschte und ungespeicherte Chats zählen mit. Monatswechsel: Europe/Berlin.")}</p>
+      {manage ? <p className="workspace-help">{t("Gelöschte und ungespeicherte Chats zählen mit. Monatswechsel: Europe/Berlin.")}</p>
+        : <details className="workspace-details budget-explanation"><summary>{t("Was wird gezählt?")}</summary>
+          <p className="workspace-help">{t("Gemeinsamer Verbrauch aller Mitglieder. Chat-Tokens umfassen Eingabe und Ausgabe; Titelvorschläge und Suchvektoren sind nicht enthalten.")}</p>
+          <p className="workspace-help">{t("Gelöschte und ungespeicherte Chats zählen mit. Monatswechsel: Europe/Berlin.")}</p>
+          <p className="workspace-help">{t("Das Budget wird vom Betreiber festgelegt.")}</p>
+        </details>}
       {canManage && <form className="budget-form" aria-label={t("Chat-Budget einstellen")} onSubmit={async event => {
         event.preventDefault(); if (saving.current || error) return;
         const value = limited ? Number(limit) : null;
@@ -118,7 +123,6 @@ export function WorkspaceTokenBudget({ workspaceId, manage = false }: { workspac
         <ul>{status.history.map(row => <li key={row.period}><span>{monthLabel(row.period)}</span><strong>{number(row.total_tokens)} {t("Tokens")}{row.unreported_requests > 0 && ` · ${t("unvollständig")}`}</strong></li>)}</ul>
       </details>}
     </>}
-    {!manage && <p className="workspace-help">{t("Das Budget wird vom Betreiber festgelegt.")}</p>}
   </section>;
 }
 

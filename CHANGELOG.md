@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Workspace management is more compact: invitations, workspace creation and detailed help expand on demand. Chat usage and budgets are easier to scan; incoming folders show a clear status, a separate last-check time and grouped actions.
+
 ## 0.2.6
 
 - Chat, manual uploads and OCR refresh now work when Raypage is opened over HTTP on a LAN address. Client request IDs use a secure random fallback when the browser does not provide `crypto.randomUUID`.
