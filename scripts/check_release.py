@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import argparse
+import ast
 import json
 from pathlib import Path
 import re
@@ -12,8 +13,43 @@ import tomllib
 
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from backend import __version__
+from scripts.release_info import VERSION
 from scripts.release_manifest import dockerignore_text, release_files
+
+
+def check_versions(root: Path, tag: str | None = None):
+    """Check source metadata without requiring a version bump or installed dependencies."""
+    py = tomllib.loads((root / "pyproject.toml").read_text())
+    version = py["project"]["version"]
+    if not isinstance(version, str) or not VERSION.fullmatch(version):
+        raise ValueError("Invalid project version in pyproject.toml")
+
+    def aligned(name, value):
+        if value != version:
+            raise ValueError(f"Version mismatch in {name}: expected {version}, found {value!r}")
+
+    backend = ast.parse((root / "backend/__init__.py").read_text())
+    declarations = [ast.literal_eval(node.value) for node in backend.body
+                    if isinstance(node, ast.Assign) and any(
+                        isinstance(target, ast.Name) and target.id == "__version__" for target in node.targets)]
+    aligned("backend/__init__.py", declarations[0] if len(declarations) == 1 else None)
+    aligned("frontend/package.json", json.loads((root / "frontend/package.json").read_text()).get("version"))
+    npm_lock = json.loads((root / "frontend/package-lock.json").read_text())
+    aligned("frontend/package-lock.json (version)", npm_lock.get("version"))
+    aligned("frontend/package-lock.json (packages[''])", npm_lock.get("packages", {}).get("", {}).get("version"))
+    uv_lock = tomllib.loads((root / "uv.lock").read_text())
+    project = [package for package in uv_lock.get("package", [])
+               if package.get("name") == py["project"]["name"] and package.get("source") == {"virtual": "."}]
+    aligned("uv.lock (project package)", project[0].get("version") if len(project) == 1 else None)
+    docker = "\n".join(line for line in (root / "Dockerfile").read_text().splitlines()
+                       if not line.lstrip().startswith("#"))
+    labels = re.findall(r'org\.opencontainers\.image\.version="([^"]+)"', docker)
+    aligned("Dockerfile (image version label)", labels[0] if len(labels) == 1 else None)
+    releases = re.findall(r"^## (\d+\.\d+\.\d+)\s*$", (root / "CHANGELOG.md").read_text(), re.MULTILINE)
+    aligned("CHANGELOG.md (first versioned entry)", releases[0] if releases else None)
+    if tag is not None and tag != f"v{version}":
+        raise ValueError(f"Release tag mismatch: expected v{version}, found {tag!r}")
+    return version
 
 
 def check_runtimes(root: Path, py: dict, js: dict):
@@ -58,7 +94,8 @@ def check_runtimes(root: Path, py: dict, js: dict):
         contains("CONTRIBUTING.md", value)
 
 
-def check(root: Path, build_context: bool = False):
+def check(root: Path, build_context: bool = False, tag: str | None = None):
+    version = check_versions(root, tag)
     names = release_files(root)
     if (root / ".dockerignore").read_text() != dockerignore_text(root):
         raise ValueError("Build context rules differ from release-files.txt; regenerate .dockerignore as documented")
@@ -75,10 +112,7 @@ def check(root: Path, build_context: bool = False):
         raise ValueError("Release manifest is missing required project files")
     py = tomllib.loads((root / "pyproject.toml").read_text())
     js = json.loads((root / "frontend/package.json").read_text())
-    lock = json.loads((root / "frontend/package-lock.json").read_text())
     check_runtimes(root, py, js)
-    if not (__version__ == py["project"]["version"] == js["version"] == lock["version"]):
-        raise ValueError("Version mismatch")
     if py["project"]["license"] != "AGPL-3.0-only" or js["license"] != "AGPL-3.0-only":
         raise ValueError("License metadata mismatch")
     model = (root / "assets/ocr/latin_PP-OCRv5_rec_mobile.onnx").read_bytes()
@@ -106,14 +140,21 @@ def check(root: Path, build_context: bool = False):
         extra = set(filter(None, tracked)) - set(names)
         if extra:
             raise ValueError("Tracked files outside release manifest: " + ", ".join(sorted(extra)))
-    print(f"Release {__version__}: {len(names)} reviewed files; versions, paths, links and OCR checksum OK")
+    print(f"Release {version}: {len(names)} reviewed files; versions, paths, links and OCR checksum OK")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--build-context", action="store_true")
+    parser.add_argument("--versions-only", action="store_true", help="Check only version alignment, without build assets or dependencies")
+    parser.add_argument("--tag", help="Also require this exact release tag, including its v prefix")
     args = parser.parse_args()
     try:
-        check(Path(__file__).resolve().parents[1], build_context=args.build_context)
+        root = Path(__file__).resolve().parents[1]
+        if args.versions_only:
+            version = check_versions(root, args.tag)
+            print(f"Version alignment OK: {version}" + (f"; release tag {args.tag}" if args.tag is not None else ""))
+        else:
+            check(root, build_context=args.build_context, tag=args.tag)
     except (ValueError, OSError) as exc:
         sys.exit(str(exc))
