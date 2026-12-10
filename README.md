@@ -50,7 +50,17 @@ Choose **Deutsch** or **English** on the sign-in screen or through the user icon
 
 To stop: `docker compose down`. To start again: `docker compose up -d`. The `archive` volume holds documents and pending uploads; the `postgres` volume holds the database. **Do not use `down -v` unless you intend to delete both.**
 
-Use `.env` to override the port, model names, or API endpoint. Available models depend on your provider account; configure an enabled model if the defaults are unavailable. A missing or rejected token does not erase documents, but AI answers require a working API connection.
+Use `.env` to override the bind address, port, model names, or API endpoint. For access from another device on a trusted LAN, set these three values, replacing the example IP with your server's address:
+
+```dotenv
+RAYPAGE_BIND_ADDRESS=0.0.0.0
+PORT=8002
+APP_ORIGIN=http://192.168.1.100:8002
+```
+
+Apply changes with `docker compose up -d`, then open `APP_ORIGIN` in your browser. No Compose YAML edit is needed. `0.0.0.0` listens on all IPv4 interfaces; use your server's LAN IP as `RAYPAGE_BIND_ADDRESS` to limit the binding to that interface. `APP_ORIGIN` tells Raypage which browser address to accept; it does not configure DNS, firewall access or HTTPS. See [network access](docs/OPERATIONS.md#network-access) for details.
+
+Available models depend on your provider account; configure an enabled model if the defaults are unavailable. A missing or rejected token does not erase documents, but AI answers require a working API connection.
 
 **Upgrading from 0.1.0:** PostgreSQL is now required. Follow the [explicit SQLite migration](docs/DATABASE.md#migrate-an-existing-sqlite-archive) before starting the new application against an existing archive.
 

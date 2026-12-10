@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Workspace management is more compact: invitations, workspace creation and detailed help expand on demand. Chat usage and budgets are easier to scan; incoming folders show a clear status, a separate last-check time and grouped actions.
+- Docker Compose accepts `RAYPAGE_BIND_ADDRESS` alongside `PORT`; the default remains localhost. The configuration template documents LAN access with a matching `APP_ORIGIN`, without editing Compose YAML. Existing installations need the updated host-side Compose file to use this option.
 
 ## 0.2.6
 

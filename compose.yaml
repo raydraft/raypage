@@ -3,7 +3,7 @@ services:
     build: .
     image: ${RAYPAGE_IMAGE:-}
     ports:
-      - "127.0.0.1:${PORT:-8000}:8000"
+      - "${RAYPAGE_BIND_ADDRESS:-127.0.0.1}:${PORT:-8000}:8000"
     environment:
       DATA_DIR: /app/data
       DATABASE_URL: ${DATABASE_URL:-postgresql://raypage:${POSTGRES_PASSWORD:-}@postgres:5432/raypage}
