@@ -187,8 +187,8 @@ def setup(project, docker, *, access=None, port=None, origin=None, build=False, 
     source = build or not service.get('image')
     result = run(['docker', *compose.args, 'up', '-d', '--build' if source else '--no-build', '--wait'], cwd=project)
     if result.returncode != 0:
-        raise BackupError('Raypage did not start. Inspect it with: docker compose logs --tail=100 (nothing was deleted; '
-                          'run ./raypage setup again after fixing the cause).')
+        raise BackupError('Raypage did not start; nothing was deleted. Inspect it with: docker compose logs --tail=100. '
+                          'After fixing the cause, start it with: docker compose up -d --wait, then run: ./raypage adopt')
     info = compose.container()
     if not token_readable(docker, info['Id']):
         fixed = False
