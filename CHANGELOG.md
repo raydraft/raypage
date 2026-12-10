@@ -7,6 +7,7 @@
 - The Updates page shows `./raypage update`. Existing checkouts need the updated host files once to use it.
 - The updater no longer refuses installations on Docker Desktop for macOS whose incoming folder is reported below `/host_mnt`.
 - The chat input no longer shows a horizontal scrollbar; long questions scroll vertically.
+- CI checks version alignment across backend, package metadata, lockfiles, Docker labels and the changelog before running builds. Pull requests may retain the existing version; release publication additionally checks the exact tag at this early stage.
 - PostgreSQL remains on schema 9; upgrading from 0.2.7 requires no new configuration or data migration.
 
 ## 0.2.7

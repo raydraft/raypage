@@ -4,6 +4,12 @@ on:
     branches: [main]
   workflow_dispatch:
   workflow_call:
+    inputs:
+      release_tag:
+        description: Optional release tag to match against source versions
+        required: false
+        type: string
+        default: ""
 permissions:
   contents: read
 concurrency:
@@ -13,7 +19,30 @@ env:
   HETZNER_INFERENCE_TOKEN: local-ci-placeholder
   HETZNER_BASE_URL: http://127.0.0.1:9
 jobs:
+  versions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.13"
+          python-version: "3.14.10"
+          enable-cache: false
+      - name: Check version alignment
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          if [[ -n "$RELEASE_TAG" ]]; then
+            uv run --no-project python scripts/check_release.py --versions-only --tag "$RELEASE_TAG"
+          else
+            uv run --no-project python scripts/check_release.py --versions-only
+          fi
+
   backend:
+    needs: versions
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
@@ -45,6 +74,7 @@ jobs:
       - run: uv run --frozen pytest -q
 
   frontend:
+    needs: versions
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
@@ -90,6 +120,7 @@ jobs:
         working-directory: frontend
 
   docker:
+    needs: versions
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -152,19 +183,20 @@ jobs:
   verify:
     # Keep the existing required check. Failed, cancelled or skipped jobs must
     # never turn into a successful (or silently skipped) merge gate.
-    needs: [backend, frontend, docker]
+    needs: [versions, backend, frontend, docker]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
       - name: Require all checks to succeed
         env:
+          VERSIONS_RESULT: ${{ needs.versions.result }}
           BACKEND_RESULT: ${{ needs.backend.result }}
           FRONTEND_RESULT: ${{ needs.frontend.result }}
           DOCKER_RESULT: ${{ needs.docker.result }}
         run: |
-          printf 'Backend: %s\nFrontend: %s\nDocker: %s\n' "$BACKEND_RESULT" "$FRONTEND_RESULT" "$DOCKER_RESULT"
-          if [[ "$BACKEND_RESULT" != success || "$FRONTEND_RESULT" != success || "$DOCKER_RESULT" != success ]]; then
-            echo 'All three CI jobs must succeed.'
+          printf 'Versions: %s\nBackend: %s\nFrontend: %s\nDocker: %s\n' "$VERSIONS_RESULT" "$BACKEND_RESULT" "$FRONTEND_RESULT" "$DOCKER_RESULT"
+          if [[ "$VERSIONS_RESULT" != success || "$BACKEND_RESULT" != success || "$FRONTEND_RESULT" != success || "$DOCKER_RESULT" != success ]]; then
+            echo 'All four CI jobs must succeed.'
             exit 1
           fi
