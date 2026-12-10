@@ -11,6 +11,8 @@ jobs:
   verify:
     if: ${{ !github.event.release.prerelease }}
     uses: ./.github/workflows/ci.yml
+    with:
+      release_tag: ${{ github.event.release.tag_name }}
 
   publish:
     needs: verify
