@@ -4,7 +4,7 @@
 
 Scan your paperwork, ask questions when you need it, and check the answer against the original page.
 
-Raypage is a document archive you host yourself with local OCR, shared workspaces, document versions, and a chat that links its answers to highlighted sources. Version **0.2.6** is prepared for personal archives and small, trusted teams, with optional workspace chat-token budgets, workspace roles, operator settings, optional two-factor authentication, account administration, workspace audit logs, verified backups and explicit release updates. The interface supports German and English, with German as the default. Changing the interface language does not translate documents or chat answers. The current model prompts and printed separator sheet remain in German.
+Raypage is a document archive you host yourself with local OCR, shared workspaces, document versions, and a chat that links its answers to highlighted sources. Version **0.2.8** is prepared for personal archives and small, trusted teams, with optional workspace chat-token budgets, workspace roles, operator settings, optional two-factor authentication, account administration, workspace audit logs, verified backups and explicit release updates. The interface supports German and English, with German as the default. Changing the interface language does not translate documents or chat answers. The current model prompts and printed separator sheet remain in German.
 
 The [capacity report](docs/CAPACITY.md) describes the measured workload and deployment limits. See the [release criteria](docs/RELEASING.md#release-milestones) and [verification record](docs/RELEASE_CHECKLIST.md); a version in the source tree is not itself a published release.
 
@@ -47,6 +47,8 @@ You need Docker with Compose and a chat model plus an embedding model. Use [Hetz
 The first account is created through the browser; there is no default password. Complete setup before making the instance accessible to anyone else. Later accounts require a workspace invitation. The default configuration binds only to localhost.
 
 Choose **Deutsch** or **English** on the sign-in screen or through the user icon at the top right. The choice is remembered in this browser when local storage is available. Clicking the user icon opens the account menu; signing out requires confirmation.
+
+Routine host tasks such as updates, scheduled backups and operator assignment use the [`./raypage` host command](docs/OPERATIONS.md#host-command).
 
 To stop: `docker compose down`. To start again: `docker compose up -d`. The `archive` volume holds documents and pending uploads; the `postgres` volume holds the database. **Do not use `down -v` unless you intend to delete both.**
 

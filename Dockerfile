@@ -42,7 +42,7 @@ RUN apt-get update \
 WORKDIR /app
 LABEL org.opencontainers.image.title="Raypage" \
     org.opencontainers.image.source="https://github.com/raydraft/raypage" \
-    org.opencontainers.image.version="0.2.7" \
+    org.opencontainers.image.version="0.2.8" \
     org.opencontainers.image.licenses="AGPL-3.0-only" \
     org.opencontainers.image.description="Out of mind, within reach. A document archive with verifiable sources that runs on your own server."
 ENV PATH="/app/.venv/bin:$PATH" \

@@ -197,6 +197,7 @@ frontend/src/locales/**
 !frontend/tsconfig.json
 !frontend/vite.config.ts
 !pyproject.toml
+!raypage
 !release-files.txt
 !scripts/__init__.py
 !scripts/backup.py
@@ -210,6 +211,7 @@ frontend/src/locales/**
 !scripts/init_postgres.sql
 !scripts/manage_accounts.py
 !scripts/migrate_database.py
+!scripts/raypage.py
 !scripts/release_info.py
 !scripts/release_manifest.py
 !scripts/release_metadata.py
@@ -232,6 +234,7 @@ frontend/src/locales/**
 !tests/test_conversation_delete.py
 !tests/test_database.py
 !tests/test_documents.py
+!tests/test_host_cli.py
 !tests/test_inbox.py
 !tests/test_inference.py
 !tests/test_mail.py

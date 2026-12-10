@@ -57,9 +57,12 @@ def environment_with_image(original, image):
 
 
 class Compose:
-    def __init__(self, project, env_file, files, docker):
+    def __init__(self, project, env_file, files, docker, name=None):
         self.project, self.env_file, self.docker = project, env_file, docker
         self.args = ['compose', '--project-directory', str(project), '--env-file', str(env_file)]
+        if name:
+            # A registered installation keeps its project name even when the directory is renamed.
+            self.args += ['--project-name', name]
         for path in files:
             self.args += ['-f', str(path)]
 
@@ -123,8 +126,11 @@ def validate_running_configuration(info, config):
         if not source:
             raise BackupError('External secrets require a manual upgrade.')
         expected_mounts[target] = ('bind', source, False)
-    actual_mounts = {m['Destination']: (m['Type'], m.get('Name') or m['Source'], m['RW']) for m in info['Mounts']
-                     if m['Type'] != 'tmpfs'}
+    # Docker Desktop for macOS reports shared host directories below /host_mnt.
+    desktop = '/host_mnt' if sys.platform == 'darwin' else None
+    actual_mounts = {m['Destination']: (m['Type'], m.get('Name') or (
+                         m['Source'].removeprefix(desktop) if desktop and m['Source'].startswith(desktop + '/') else m['Source']),
+                         m['RW']) for m in info['Mounts'] if m['Type'] != 'tmpfs'}
     if expected_mounts != actual_mounts:
         raise BackupError('Compose mounts differ from the running app; refusing to change archive or secret locations.')
     ports = {(str(p['target']), p.get('protocol', 'tcp'), p.get('host_ip', ''), str(p['published']))
@@ -138,7 +144,7 @@ def validate_running_configuration(info, config):
         raise BackupError('Compose networks differ from the running app.')
 
 
-def operator_setup_notice(compose, container):
+def operator_setup_required(compose, container):
     """Only a boolean leaves the container; never pick an account or grant rights."""
     code = ('import json; from backend.config import load_settings; from backend.db import connect; '
             'c=connect(load_settings().database_url); '
@@ -150,9 +156,15 @@ def operator_setup_notice(compose, container):
         value = json.loads(compose.docker.call('exec', container, 'python', '-c', code))['operator_setup_required']
         if type(value) is not bool:
             raise ValueError()
+        return value
     except (BackupError, ValueError, KeyError, TypeError):
-        print('Operator setup could not be checked. See docs/OPERATIONS.md#account-administration.', flush=True)
         return None
+
+
+def operator_setup_notice(compose, container):
+    value = operator_setup_required(compose, container)
+    if value is None:
+        print('Operator setup could not be checked. See docs/OPERATIONS.md#account-administration.', flush=True)
     if value:
         prefix = ['docker', *compose.args]
         print('No active operator is configured. Account administration and update notices remain hidden until an operator is assigned. Once the app is healthy and any update or recovery has finished, replace YOUR_EMAIL and run:', flush=True)

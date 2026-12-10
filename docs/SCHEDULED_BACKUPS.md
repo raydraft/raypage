@@ -2,6 +2,18 @@
 
 `scripts/scheduled_backup.py` is a host tool for the single-container Docker Compose deployment. It needs Python 3.11 or later and access to the **local** Docker daemon. Native servers, remote Docker contexts and application replicas are not supported by this runner. The app does not receive the Docker socket or backup credentials. Account operator rights do not grant host backup control.
 
+## Set up with one command
+
+For a registered installation (`./raypage adopt`), this creates the destination for the image user, checks that a backup can be written there and read back, and installs a daily schedule with the installation's actual paths and container name:
+
+```sh
+sudo ./raypage backup enable
+sudo ./raypage backup run
+sudo ./raypage backup status
+```
+
+On Linux with systemd this installs `raypage-backup.service` and `.timer`; the destination is private to the image user, so these commands need root. On macOS, run them without `sudo`; it installs a launchd agent for your account. Elsewhere it prints a matching cron line. Options: `--destination DIR` (default `.work/scheduled-backups` in the installation directory; prefer a separate disk), `--keep 7` and `--time 03:00`. `./raypage backup disable` stops future runs and keeps existing backups. The remaining sections describe the runner and the manual setup.
+
 ## First run and status
 
 Find the application container with `docker compose ps`. Use its stable name, not a container ID, in the schedule. Create a dedicated destination outside the archive. On Linux, the image user (normally UID 10001) must be able to write there; the host scheduler must be able to read and remove its files. The systemd example runs as root. For that example, prepare only the specific destination:

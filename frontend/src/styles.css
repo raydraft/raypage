@@ -698,6 +698,8 @@ textarea::placeholder {
   padding: 15px 15px 5px;
   resize: none;
   width: 100%;
+  overflow-x: hidden;
+  overflow-y: auto;
   font-size: 0.875rem;
   line-height: 1.5;
   color: #444444;

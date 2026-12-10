@@ -220,3 +220,6 @@ frontend/e2e/mfa.spec.ts
 frontend/e2e/token-budget.spec.ts
 frontend/src/ids.ts
 frontend/e2e/lan-http.spec.ts
+raypage
+scripts/raypage.py
+tests/test_host_cli.py
