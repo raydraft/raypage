@@ -632,7 +632,8 @@ def main(argv=None):
                     print(exc)
             print(f'Raypage is running. Open {address} and create the first account now:')
             print('the first account becomes the operator, so do this before giving anyone else access.')
-            print(f'Later: {COMMAND} status, {COMMAND} update, {COMMAND} token, {COMMAND} backup enable')
+            backup = 'backup status' if installation.scheduled else 'backup enable'
+            print(f'Later: {COMMAND} status, {COMMAND} update, {COMMAND} token, {COMMAND} {backup}')
             return 0
         installation = Installation(project, docker, load_settings(project))
         compose = installation.compose
