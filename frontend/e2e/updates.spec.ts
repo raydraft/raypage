@@ -19,7 +19,7 @@ test("release notice explains the mandatory backup and host update command in bo
   await page.getByRole("button", { name: /^Einstellungen/ }).click();
   await page.getByRole("navigation", { name: "Einstellungsbereiche" }).getByRole("button", { name: "Updates", exact: true }).click();
   const dialog = page.getByRole("region", { name: "Updates", exact: true });
-  await expect(dialog).toContainText("python3 scripts/update.py --version 0.2.0");
+  await expect(dialog).toContainText("./raypage update");
   await expect(dialog).toContainText("Ohne erfolgreiches Backup wird das Update nicht installiert.");
   await expect(dialog).toContainText(".work/update-backups");
   await expect(dialog.getByRole("link", { name: "Update-Anleitung" })).toHaveAttribute("href", /\/v0.2.0\/docs\/UPDATES.md$/);

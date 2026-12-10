@@ -33,6 +33,23 @@ Copy `.env.example` to `.env` for Compose or `start.sh`. Direct `uvicorn` does n
 
 After replacing `.token`, recreate the container (`docker compose up -d --force-recreate`) so the mounted file is refreshed. Protect the token file and parent directory; account for container UID 10001 when setting read permissions. Never paste the token into an issue or build argument.
 
+## Host command
+
+`./raypage` in the installation directory wraps the routine host tasks for the Docker Compose deployment. It needs Python 3.11+ and the local Docker CLI and can be started from any directory. Run `./raypage adopt` once for an installation that is already running; later commands use the recorded Compose files, env file and project name.
+
+| Command | Purpose |
+| --- | --- |
+| `./raypage status` | Version, health, available update, last scheduled backup |
+| `./raypage doctor` | Checks Docker, health, Compose configuration, browser address, operator setup and backup directories. `--provider` also tests the AI services with fictional text and may incur charges |
+| `./raypage update` | [Update with a mandatory backup](UPDATES.md#update-with-one-command) |
+| `./raypage backup enable` | [Daily verified backup](SCHEDULED_BACKUPS.md); also `run`, `status`, `disable` |
+| `./raypage operator grant EMAIL` | Assign the operator role; `revoke` removes it |
+| `./raypage accounts list` | Also `disable`, `enable` and `reset-mfa` with an email address |
+| `./raypage reset-password EMAIL` | [Account recovery without SMTP](#account-recovery-without-smtp) |
+| `./raypage logs` | Application logs; `--follow` keeps them open |
+
+Account commands stop Raypage briefly, run the maintenance script against the stopped archive and start it again, including after a failure. They are refused while a backup or update is running. The procedures below show the equivalent individual Docker commands.
+
 ## Network access
 
 For a trusted LAN, configure the bind address, an unused host port and the browser origin together in `.env`. For example:

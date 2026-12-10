@@ -29,7 +29,7 @@ export function Updates({ status, error, checking, cooldown, onCheck }: {
       <p><a href={available.url} target="_blank" rel="noopener noreferrer">{t("Änderungen ansehen")}</a>
         {" · "}<a href={available.instructions_url} target="_blank" rel="noopener noreferrer">{t("Update-Anleitung")}</a></p>
       <p>{t("Führe diesen Befehl im Installationsverzeichnis auf dem Server aus:")}</p>
-      <pre className="update-command"><code>python3 scripts/update.py --version {available.version}</code></pre>
+      <pre className="update-command"><code>./raypage update</code></pre>
     </>}
     <p>{t("Der Update-Befehl erstellt vor jeder Aktualisierung automatisch ein geprüftes Backup. Ohne erfolgreiches Backup wird das Update nicht installiert.")}</p>
     <p>{t("Die Sicherung liegt standardmäßig unter .work/update-backups. Der Befehl nennt den genauen Pfad und legt einen Wiederherstellungsvermerk dazu ab. Update-Backups werden nicht automatisch gelöscht.")}</p>

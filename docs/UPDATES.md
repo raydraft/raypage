@@ -2,7 +2,28 @@
 
 Operators open **Settings → Updates** through their account menu. When a newer stable release has finished publication, the Settings menu entry shows **Update available**; the Updates page provides release notes and the host command. The web app cannot replace containers. It checks public GitHub release metadata when an operator signs in, caching successful checks for six hours and errors for fifteen minutes. Offline/network failures are displayed as unknown, never as “up to date”. Set `RAYPAGE_UPDATE_CHECKS=false` in the deployment environment to disable these checks. Requests contain no account, document, host name or installed-version data; GitHub sees the requesting server's IP address.
 
+## Update with one command
+
+Register the running installation once. This reads how the Raypage container was started (Compose files, env file and project name) and writes `.raypage/deployment.json` in the installation directory; it changes nothing in Docker:
+
+```sh
+./raypage adopt
+./raypage doctor
+```
+
+From then on, install the newest ready release with:
+
+```sh
+./raypage update
+```
+
+The command shows the installed and the new version, asks for confirmation, checks that the backup directory can be used by the image user and by your account, and then runs the procedure described below with the registered files. Use `--version 0.2.1` for a specific release and `--yes` to skip the prompt. Update backups are stored in `.work/update-backups` inside the installation directory. On Linux the command usually needs `sudo`, because backups are written by the image user and verified by the host account. `./raypage` can be started from any directory; it manages the installation it is located in.
+
+An existing checkout needs the current host files (`raypage`, `scripts/` and the Compose files) once before `./raypage` is available. The updater replaces the application image only.
+
 ## Install a selected version
+
+The following describes the underlying updater, which `./raypage update` calls. It remains available directly.
 
 Operators can choose **Jetzt prüfen / Check now** to bypass the cached result. Manual checks share a sixty-second server cooldown across sessions; the dialog shows progress, the result, check time and remaining cooldown. Disabled checks stay disabled, including manual requests.
 
