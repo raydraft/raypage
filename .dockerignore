@@ -149,6 +149,7 @@ frontend/src/locales/**
 !frontend/e2e/chats.spec.ts
 !frontend/e2e/inbox.spec.ts
 !frontend/e2e/jobs.spec.ts
+!frontend/e2e/lan-http.spec.ts
 !frontend/e2e/language.spec.ts
 !frontend/e2e/mfa.spec.ts
 !frontend/e2e/provider-mail.spec.ts
@@ -175,6 +176,7 @@ frontend/src/locales/**
 !frontend/src/document-library.tsx
 !frontend/src/document-viewer.tsx
 !frontend/src/i18n.ts
+!frontend/src/ids.ts
 !frontend/src/inbox-settings.tsx
 !frontend/src/locales/en.json
 !frontend/src/locales/messages.en.json

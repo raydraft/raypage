@@ -3,7 +3,7 @@ import React, { useRef, useState } from "react";
 
 import { File, History, LockKeyhole, Printer, Upload, ExternalLink } from "lucide-react";
 
-import { api } from "./api";
+import { api, errorText } from "./api";
 
 import { UploadOptions } from "./upload-jobs";
 
@@ -40,7 +40,8 @@ export function UploadDialog({
       setError("Bitte wähle Dateien mit Inhalt und maximal 25 MB je Datei.");
       return;
     }
-    onStart(files, { title, documentId, note });
+    try { onStart(files, { title, documentId, note }); }
+    catch (e) { setError(errorText(e)); }
   };
   return (
     <Modal

@@ -2,6 +2,7 @@ import { systemText, t } from "./i18n";
 import { useEffect, useRef, useState } from "react";
 import { AlertCircle, Check, File, LoaderCircle, Minus, X } from "lucide-react";
 import { errorText, useWorkspaceApi } from "./api";
+import { randomId } from "./ids";
 
 export type UploadJob = {
   id: string; filename: string; status: "queued" | "running" | "done" | "failed" | "uploading" | "waiting";
@@ -53,7 +54,7 @@ export function useUploadJobs(onCompleted: (jobs: UploadJob[]) => Promise<void>)
     return () => window.removeEventListener("beforeunload", warn);
   }, [transferring]);
   const start = (files: File[], options: UploadOptions) => {
-    const entries = files.map(file => ({ file, id: crypto.randomUUID() }));
+    const entries = files.map(file => ({ file, id: randomId() }));
     setLocal(old => [...old, ...entries.map(({ file, id }) => ({ id, filename: file.name,
       status: "waiting" as const, stage: "waiting", page: 0, total_pages: 0, loaded: 0, total: file.size }))]);
     void (async () => {

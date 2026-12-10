@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.6
+
+- Chat, manual uploads and OCR refresh now work when Raypage is opened over HTTP on a LAN address. Client request IDs use a secure random fallback when the browser does not provide `crypto.randomUUID`.
+- A local error while preparing a chat message restores the question and releases the chat controls instead of leaving them disabled. Upload preparation errors are shown in the upload dialog.
+- PostgreSQL remains on schema 9; upgrading from 0.2.5 requires no new configuration or data migration.
+
 ## 0.2.5
 
 - Operators can manage existing members’ roles across all workspaces under Settings → Roles and permissions, with password confirmation and audit entries. The selection identifies owners and stays independent of the header. Document and chat access still requires workspace membership; self-role changes and removal of the last owner remain blocked.
