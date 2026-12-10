@@ -35,10 +35,11 @@ After replacing `.token`, recreate the container (`docker compose up -d --force-
 
 ## Host command
 
-`./raypage` in the installation directory wraps the routine host tasks for the Docker Compose deployment. It needs Python 3.11+ and the local Docker CLI and can be started from any directory. Run `./raypage adopt` once for an installation that is already running; later commands use the recorded Compose files, env file and project name.
+`./raypage` in the installation directory wraps the routine host tasks for the Docker Compose deployment. It needs Python 3.11+ and the local Docker CLI and can be started from any directory. A new installation is registered by `./raypage setup`. Run `./raypage adopt` once for an installation that was started by hand; later commands use the recorded Compose files, env file and project name.
 
 | Command | Purpose |
 | --- | --- |
+| `./raypage setup` | First start of a new installation: token, database password, network access, published image. `--access`, `--port` and `--origin` answer its questions in advance; `--build` builds the local source |
 | `./raypage status` | Version, health, available update, last scheduled backup |
 | `./raypage doctor` | Checks Docker, health, Compose configuration, browser address, operator setup and backup directories. `--provider` also tests the AI services with fictional text and may incur charges |
 | `./raypage update` | [Update with a mandatory backup](UPDATES.md#update-with-one-command) |

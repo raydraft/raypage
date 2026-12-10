@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 import plistlib
 import shutil
@@ -274,3 +275,119 @@ def test_running_configuration_accepts_docker_desktop_host_paths(monkeypatch):
     monkeypatch.setattr(sys, 'platform', 'linux')
     with pytest.raises(scheduled_backup.BackupError, match='mounts differ'):
         update.validate_running_configuration(docker.info, config)
+
+
+class SetupDocker:
+    """A Compose project that exists once `up` has been run."""
+    def __init__(self, project, token_readable=True):
+        self.project, self.token_readable, self.started, self.calls = project, token_readable, False, []
+
+    def require_local(self):
+        pass
+
+    def values(self):
+        result = {}
+        for line in (self.project / '.env').read_text().splitlines():
+            if line and not line.startswith('#') and '=' in line:
+                key, value = line.split('=', 1)
+                result[key] = value
+        return result
+
+    def call(self, *args, **kwargs):
+        self.calls.append(args)
+        if args[0] == 'compose' and 'config' in args:
+            values = self.values()
+            return json.dumps({'name': 'fresh', 'services': {
+                'raypage': {'image': values.get('RAYPAGE_IMAGE', ''), 'environment': {'APP_ORIGIN': values.get('APP_ORIGIN', '')},
+                            'ports': [{'published': values.get('PORT', '8000'),
+                                       'host_ip': values.get('RAYPAGE_BIND_ADDRESS', '127.0.0.1')}]},
+                'postgres': {'environment': {'POSTGRES_PASSWORD': values.get('POSTGRES_PASSWORD', '')}}}})
+        if args[0] == 'compose' and 'ps' in args or args[0] == 'ps':
+            return 'one' if self.started else ''
+        if args[0] == 'exec' and not self.token_readable:
+            raise scheduled_backup.BackupError('unreadable')
+        if args[0] == 'restart':
+            self.token_readable = True
+        return '5.5.1'
+
+    def inspect(self, identifier):
+        return {'Id': 'one', 'Image': 'sha256:image', 'Config': {'User': 'raypage', 'Labels': {
+            'com.docker.compose.project': 'fresh', 'com.docker.compose.project.working_dir': str(self.project),
+            'com.docker.compose.project.config_files': str(self.project / 'compose.yaml'),
+            'com.docker.compose.project.environment_file': str(self.project / '.env')}}}
+
+    def healthy(self, container, **kwargs):
+        pass
+
+
+def fresh_directory(tmp_path, monkeypatch):
+    from scripts import raypage_setup
+    (tmp_path / 'compose.yaml').write_text('')
+    (tmp_path / '.env.example').write_text('# Example\nPOSTGRES_PASSWORD=\nAI_PROVIDER=hetzner\n')
+    monkeypatch.setattr(raypage_setup, 'port_free', lambda port: port != 8000)
+    monkeypatch.setattr(raypage_setup, 'detect_address', lambda: '192.168.1.50')
+    monkeypatch.setattr(sys, 'stdin', types.SimpleNamespace(isatty=lambda: False))
+    docker = SetupDocker(tmp_path.resolve())
+    def run(arguments, cwd):
+        docker.started = True
+        docker.up = arguments
+        return types.SimpleNamespace(returncode=0)
+    return raypage_setup, docker, run
+
+
+def test_setup_asks_once_and_starts_the_published_image(tmp_path, monkeypatch):
+    module, docker, run = fresh_directory(tmp_path, monkeypatch)
+    replies = iter(['lan', '8000', '8002', ''])
+    address = module.setup(tmp_path.resolve(), docker, ask=lambda prompt: next(replies), secret=lambda prompt: ' fictional-token ',
+                           fetch=lambda: {'version': '0.2.0', 'image': RELEASE['image']}, run=run, out=lambda line: None)
+    assert address == 'http://192.168.1.50:8002'
+    values = docker.values()
+    assert len(values.pop('POSTGRES_PASSWORD')) == 64
+    assert values == {'AI_PROVIDER': 'hetzner', 'RAYPAGE_BIND_ADDRESS': '0.0.0.0', 'PORT': '8002',
+                      'APP_ORIGIN': 'http://192.168.1.50:8002', 'RAYPAGE_IMAGE': RELEASE['image']}
+    assert (tmp_path / '.token').read_text().splitlines()[-1] == 'fictional-token'
+    assert all((tmp_path / name).stat().st_mode & 0o777 == 0o600 for name in ('.env', '.token'))
+    assert docker.up[-4:] == ['up', '-d', '--no-build', '--wait']
+    assert raypage.load_settings(tmp_path)['project_name'] == 'fresh'
+    with pytest.raises(scheduled_backup.BackupError, match='already installed'):
+        module.setup(tmp_path.resolve(), docker, run=run, out=lambda line: None)
+
+
+def test_setup_keeps_existing_configuration_and_only_adds_missing_values(tmp_path, monkeypatch):
+    module, docker, run = fresh_directory(tmp_path, monkeypatch)
+    (tmp_path / '.token').write_text('existing\n')
+    (tmp_path / '.env').write_text('POSTGRES_PASSWORD=chosen\nPORT=8005\nAPP_ORIGIN=https://archive.example.org\nSECRET="a\nb"')
+    address = module.setup(tmp_path.resolve(), docker, build=True, run=run, out=lambda line: None,
+                           fetch=lambda: pytest.fail('a source build needs no release'))
+    assert address == 'https://archive.example.org' and docker.up[-3:] == ['-d', '--build', '--wait']
+    assert (tmp_path / '.env').read_text() == 'POSTGRES_PASSWORD=chosen\nPORT=8005\nAPP_ORIGIN=https://archive.example.org\nSECRET="a\nb"'
+    assert (tmp_path / '.token').read_text() == 'existing\n'
+
+
+def test_setup_stops_before_starting_when_answers_are_missing_or_unusable(tmp_path, monkeypatch):
+    module, docker, run = fresh_directory(tmp_path, monkeypatch)
+    never = lambda *args, **kwargs: pytest.fail('nothing may be started')
+    with pytest.raises(scheduled_backup.BackupError, match='Create .token'):
+        module.setup(tmp_path.resolve(), docker, run=never, out=lambda line: None)
+    (tmp_path / '.token').write_text('existing\n')
+    with pytest.raises(scheduled_backup.BackupError, match='--port'):  # Port 8000 is taken in this fixture.
+        module.setup(tmp_path.resolve(), docker, run=never, out=lambda line: None)
+    with pytest.raises(scheduled_backup.BackupError, match='--origin'):
+        module.setup(tmp_path.resolve(), docker, access='proxy', port=8002, origin='http://archive.example.org',
+                     run=never, out=lambda line: None)
+    with pytest.raises(scheduled_backup.BackupError, match='could not be downloaded'):
+        module.setup(tmp_path.resolve(), docker, access='local', port=8002, fetch=lambda: None, run=never, out=lambda line: None)
+    assert 'RAYPAGE_IMAGE' not in docker.values() and not docker.started
+    assert module.valid_origin('http://192.168.1.50:8002') and not module.valid_origin('http://0.0.0.0:8002')
+    assert not module.valid_origin('https://archive.example.org/path')
+
+
+def test_setup_makes_a_new_token_readable_for_the_container(tmp_path, monkeypatch):
+    module, docker, run = fresh_directory(tmp_path, monkeypatch)
+    docker.token_readable = False
+    monkeypatch.setattr(os, 'geteuid', lambda: 1000)
+    lines = []
+    module.setup(tmp_path.resolve(), docker, access='local', port=8002, secret=lambda prompt: 'fictional-token',
+                 fetch=lambda: {'version': '0.2.0', 'image': RELEASE['image']}, run=run, out=lines.append)
+    assert (tmp_path / '.token').stat().st_mode & 0o777 == 0o644 and any('readable by other local accounts' in line for line in lines)
+    assert ('restart', 'one') in [call[:2] for call in docker.calls]

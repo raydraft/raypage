@@ -9,7 +9,7 @@ cp .token.example .token
 cp .env.example .env
 ```
 
-Put your API key on a new line in `.token`. Set a generated `POSTGRES_PASSWORD` in `.env` as described in the [quick start](../README.md#quick-start), then run `docker compose up --build -d` and open http://localhost:8000. Existing SQLite installations require the [database migration](DATABASE.md#migrate-an-existing-sqlite-archive). `.token`, `.env` and private archives are excluded from Git, Docker build inputs and source releases. On Linux, ensure the mounted key is readable by container UID 10001 without making it publicly readable.
+`./raypage setup` performs these steps and asks for the key. By hand: put your API key on a new line in `.token`. Set a generated `POSTGRES_PASSWORD` in `.env` as described in the [quick start](../README.md#quick-start), then run `docker compose up --build -d` and open http://localhost:8000. Existing SQLite installations require the [database migration](DATABASE.md#migrate-an-existing-sqlite-archive). `.token`, `.env` and private archives are excluded from Git, Docker build inputs and source releases. On Linux, ensure the mounted key is readable by container UID 10001 without making it publicly readable.
 
 ## Ollama on your machine
 

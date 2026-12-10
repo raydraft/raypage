@@ -4,7 +4,7 @@
 
 Scan your paperwork, ask questions when you need it, and check the answer against the original page.
 
-Raypage is a document archive you host yourself with local OCR, shared workspaces, document versions, and a chat that links its answers to highlighted sources. Version **0.2.8** is prepared for personal archives and small, trusted teams, with optional workspace chat-token budgets, workspace roles, operator settings, optional two-factor authentication, account administration, workspace audit logs, verified backups and explicit release updates. The interface supports German and English, with German as the default. Changing the interface language does not translate documents or chat answers. The current model prompts and printed separator sheet remain in German.
+Raypage is a document archive you host yourself with local OCR, shared workspaces, document versions, and a chat that links its answers to highlighted sources. Version **0.2.9** is prepared for personal archives and small, trusted teams, with optional workspace chat-token budgets, workspace roles, operator settings, optional two-factor authentication, account administration, workspace audit logs, verified backups and explicit release updates. The interface supports German and English, with German as the default. Changing the interface language does not translate documents or chat answers. The current model prompts and printed separator sheet remain in German.
 
 The [capacity report](docs/CAPACITY.md) describes the measured workload and deployment limits. See the [release criteria](docs/RELEASING.md#release-milestones) and [verification record](docs/RELEASE_CHECKLIST.md); a version in the source tree is not itself a published release.
 
@@ -34,15 +34,16 @@ You need Docker with Compose and a chat model plus an embedding model. Use [Hetz
    cd raypage
    ```
 
-2. Copy `.token.example` to `.token` and add your API token on a new line. Do not commit it. The container runs as UID 10001, so the mounted file must be readable by that user.
-3. Copy `.env.example` to `.env`. Generate a password with `python3 -c 'import secrets; print(secrets.token_hex(32))'` and put it after `POSTGRES_PASSWORD=` in `.env`. Keep this file private.
-4. Start Raypage and PostgreSQL:
+2. Run the setup assistant and answer its questions (API token, and whether Raypage should be reachable from this computer only, your local network or through your HTTPS reverse proxy):
 
    ```sh
-   docker compose up --build -d
+   ./raypage setup
    ```
 
-5. Open **http://localhost:8000**, create the first account, and upload a document.
+   It needs Python 3.11 or later on the host. The assistant writes `.token` and `.env` with a generated database password, downloads the published image, starts Raypage with PostgreSQL and prints the address to open. Existing `.token` and `.env` files are kept; only missing values are added. Keep both files private and do not commit them.
+3. Open the printed address, create the first account, and upload a document.
+
+To configure everything by hand instead, copy `.token.example` to `.token` and `.env.example` to `.env`, set a generated `POSTGRES_PASSWORD`, and run `docker compose up --build -d`; the container runs as UID 10001 and must be able to read `.token`. Developers can build the checked-out source with `./raypage setup --build`.
 
 The first account is created through the browser; there is no default password. Complete setup before making the instance accessible to anyone else. Later accounts require a workspace invitation. The default configuration binds only to localhost.
 
@@ -52,7 +53,7 @@ Routine host tasks such as updates, scheduled backups and operator assignment us
 
 To stop: `docker compose down`. To start again: `docker compose up -d`. The `archive` volume holds documents and pending uploads; the `postgres` volume holds the database. **Do not use `down -v` unless you intend to delete both.**
 
-Use `.env` to override the bind address, port, model names, or API endpoint. For access from another device on a trusted LAN, set these three values, replacing the example IP with your server's address:
+Use `.env` to override the bind address, port, model names, or API endpoint. The setup assistant writes the network values for you; to change them later for access from another device on a trusted LAN, set these three values, replacing the example IP with your server's address:
 
 ```dotenv
 RAYPAGE_BIND_ADDRESS=0.0.0.0

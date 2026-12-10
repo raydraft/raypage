@@ -495,13 +495,23 @@ def doctor(installation, *, out=print):
     else:
         report('ok', 'Browser address: ' + (origin or 'http://localhost on this host only'))
 
+    try:
+        health = json.loads(docker.call('exec', info['Id'], 'python', '-c', 'import urllib.request; print(urllib.request.urlopen('
+                                        '"http://127.0.0.1:8000/api/health", timeout=5).read().decode())'))
+        if health.get('configured'):
+            report('ok', f'AI service is configured ({health.get("provider")}); test it with: {COMMAND} doctor --provider')
+        else:
+            report('warn', 'The AI service is not configured (token, endpoint or models); chat and suggestions will not work')
+    except (BackupError, ValueError, AttributeError):
+        report('warn', 'AI service configuration could not be checked')
+
     operator = update.operator_setup_required(compose, info['Id'])
     if operator:
         report('warn', f'No active operator is configured. Run: {COMMAND} operator grant YOUR_EMAIL')
     elif operator is None:
         report('warn', 'Operator setup could not be checked')
     else:
-        report('ok', 'An operator account is configured')
+        report('ok', 'Operator setup needs no action')
 
     directories = [('Update backups', installation.update_backups)]
     if installation.scheduled:
@@ -546,6 +556,11 @@ def main(argv=None):
     parser.add_argument('--project-dir', type=Path, default=Path(__file__).resolve().parents[1],
                         help='Installation directory (default: where this command is installed)')
     commands = parser.add_subparsers(dest='command', required=True, metavar='COMMAND')
+    item = commands.add_parser('setup', help='Configure and start a new installation in this directory')
+    item.add_argument('--access', choices=['local', 'lan', 'proxy'], help='Who may reach Raypage (default: ask)')
+    item.add_argument('--port', type=int, help='Port on this host (default 8000)')
+    item.add_argument('--origin', help='Browser address for lan or proxy access, such as http://192.168.1.100:8000')
+    item.add_argument('--build', action='store_true', help='Build from this source instead of using the published image')
     item = commands.add_parser('adopt', help='Register the running installation so later commands need no options')
     item.add_argument('--project', help='Compose project name, when several installations share this directory')
     commands.add_parser('status', help='Show version, health, update and backup state')
@@ -574,6 +589,7 @@ def main(argv=None):
     item.add_argument('--follow', '-f', action='store_true')
     item.add_argument('--tail', type=int, default=100)
     args = parser.parse_args(argv)
+    sys.stdout.reconfigure(line_buffering=True)  # Keep our lines in order with Docker's output.
     if sys.version_info < (3, 11):
         parser.exit(1, 'Python 3.11 or later is required.\n')
     project = args.project_dir.resolve()
@@ -585,6 +601,19 @@ def main(argv=None):
             print('Compose files: ' + ', '.join(settings['compose_files']))
             print(f'Env file: {settings["env_file"]}')
             print(f'Next: {COMMAND} doctor')
+            return 0
+        if args.command == 'setup':
+            from scripts.raypage_setup import setup
+            address = setup(project, docker, access=args.access, port=args.port, origin=args.origin, build=args.build)
+            installation = Installation(project, docker, load_settings(project))
+            if sys.stdin.isatty() and confirm('Set up a daily verified backup now?', False):
+                try:
+                    enable_backups(installation)
+                except BackupError as exc:
+                    print(exc)
+            print(f'Raypage is running. Open {address} and create the first account now:')
+            print('the first account becomes the operator, so do this before giving anyone else access.')
+            print(f'Later: {COMMAND} status, {COMMAND} update, {COMMAND} backup enable')
             return 0
         installation = Installation(project, docker, load_settings(project))
         compose = installation.compose
