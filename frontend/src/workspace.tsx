@@ -3,6 +3,7 @@ import { canEdit } from "./roles";
 import { WorkspaceAuditPage } from "./administration";
 import { AccountMenu } from "./account-menu";
 import { systemText, t } from "./i18n";
+import { randomId } from "./ids";
 import React, { useContext, useEffect, useRef, useState } from "react";
 
 import { ArrowUp, Check, ChevronRight, CircleHelp, File, Files, FolderOpen, Layers3, LoaderCircle, LockKeyhole, MessageSquare, Plus, ShieldCheck, Upload, X, AlertCircle, Trash2, ListTodo } from "lucide-react";
@@ -153,14 +154,11 @@ export function Workspace({ user, onLogout, workspaceControls, auditOpen, onAudi
     setChatUsage(undefined);
     setError("");
     setWarnings([]);
-    const temporary = {
-      id: crypto.randomUUID(),
-      role: "user",
-      content: value,
-      citations: [],
-    };
-    setMessages((prev) => [...prev, temporary]);
+    let temporaryId: string | undefined;
     try {
+      temporaryId = randomId();
+      const temporary = { id: temporaryId, role: "user", content: value, citations: [] };
+      setMessages((prev) => [...prev, temporary]);
       const result = await api<{
         conversation_id: string | null;
         answer: string;
@@ -213,7 +211,7 @@ export function Workspace({ user, onLogout, workspaceControls, auditOpen, onAudi
       }
     } catch (e) {
       setError(errorText(e));
-      setMessages((prev) => prev.filter((m) => m.id !== temporary.id));
+      setMessages((prev) => prev.filter((m) => m.id !== temporaryId));
       setQuestion(value);
     } finally {
       void tokenBudget.refresh();
@@ -618,7 +616,7 @@ export function Workspace({ user, onLogout, workspaceControls, auditOpen, onAudi
           onResume={d => { onAuditChange(false); setModal(null); setScanQueue([d]); }}
           onChanged={documentChanged}
           onOCR={async versionId => {
-            await api(`/versions/${versionId}/ocr`, { method: "POST", body: JSON.stringify({ request_id: crypto.randomUUID() }) });
+            await api(`/versions/${versionId}/ocr`, { method: "POST", body: JSON.stringify({ request_id: randomId() }) });
             await uploads.refresh();
             setModal("jobs");
           }}

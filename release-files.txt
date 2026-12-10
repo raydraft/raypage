@@ -218,3 +218,5 @@ frontend/src/mfa.tsx
 tests/test_mfa.py
 frontend/e2e/mfa.spec.ts
 frontend/e2e/token-budget.spec.ts
+frontend/src/ids.ts
+frontend/e2e/lan-http.spec.ts
