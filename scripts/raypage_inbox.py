@@ -83,6 +83,9 @@ def read_registry(root):
         if not isinstance(value, dict):
             raise ValueError()
         return value
+    except PermissionError:
+        from scripts.raypage import COMMAND
+        raise BackupError(f'The list of incoming folders is private to root. Run: sudo {COMMAND} inbox list') from None
     except (OSError, ValueError):
         raise BackupError(f'{path} cannot be read; fix or restore it before changing incoming folders.') from None
 

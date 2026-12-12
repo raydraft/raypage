@@ -92,6 +92,14 @@ Dokumente im Papierkorb werden nicht mehr für neue Antworten verwendet; Dateien
 
 Falls sich einzelne Dateien nicht entfernen lassen, bleibt das Dokument als **Löschung unvollständig** im Papierkorb sichtbar. Über **Löschen fortsetzen** kann der Vorgang wiederholt werden. Eine Wiederherstellung ist nach Beginn des endgültigen Löschens nicht mehr möglich.
 
+## Dokumente in einen anderen Workspace verschieben
+
+Als Eigentümer eines Workspace kannst du Dokumente in einen anderen Workspace verschieben, in dem du Eigentümer oder Bearbeiter bist, zum Beispiel Lohnunterlagen aus dem gemeinsamen Archiv in einen eigenen Workspace. Unter **Dokumente → Archiv** startet **Verschieben** die Auswahl mehrerer Dokumente; das Ordner-Symbol an einem Dokument wählt genau dieses vor. Mit der Suche und **Alle Treffer auswählen** lassen sich viele Dokumente auf einmal markieren. Der Ziel-Workspace ist nie vorausgewählt; erst mit Ziel und mindestens einem Dokument wird **Verschieben** aktiv.
+
+Ein Dokument wandert immer mit allen Versionen, seinen Angaben und seiner Texterkennung. Im bisherigen Workspace verschwindet es aus dem Archiv und aus der KI-Suche, auch für laufende Antworten. Ältere Chatantworten dort bleiben lesbar; Zitat und Markierung der verschobenen Quelle werden entfernt, und die Quelle lässt sich nicht mehr öffnen. Im Ziel-Workspace steht das Dokument sofort allen Mitgliedern zur Verfügung.
+
+Nicht verschoben und in der Zusammenfassung genannt werden Dokumente, deren Datei im Ziel-Workspace schon Byte für Byte vorhanden ist, Dokumente im Papierkorb sowie Dokumente, die gerade verarbeitet oder erfasst werden. Stammt ein Dokument aus einem Eingangsordner, bleibt die Quelldatei unverändert und wird nicht erneut in den bisherigen Workspace übernommen. Zurückverschieben kann nur, wer Eigentümer des Ziel-Workspace ist. Beide Workspace-Audit-Logs verzeichnen den Vorgang mit Konto und Zeit, ohne den jeweils anderen Workspace zu nennen.
+
 ## Stapelscans aufteilen und Leerseiten prüfen
 
 In der App unter **Hochladen → Trennblatt öffnen & drucken** öffnet sich die A4-Vorlage in einem neuen Tab. Dort über die PDF-Druckfunktion einseitig ausdrucken.
@@ -315,7 +323,7 @@ Workspaces haben drei feste Rollen:
 | --- | --- |
 | Leser | Dokumente und Versionen ansehen, Originale herunterladen und eigene Chats nutzen. |
 | Bearbeiter | Zusätzlich Dokumente hochladen, erfassen, erneut erkennen, in den Papierkorb verschieben und wiederherstellen. |
-| Eigentümer | Zusätzlich Mitglieder, Einladungen und Eingangsordner verwalten, das Workspace-Protokoll lesen und Dokumente endgültig löschen. |
+| Eigentümer | Zusätzlich Mitglieder, Einladungen und Eingangsordner verwalten, das Workspace-Protokoll lesen, Dokumente endgültig löschen und Dokumente in einen anderen Workspace verschieben, in dem sie Eigentümer oder Bearbeiter sind. |
 
 Bisherige Mitglieder bleiben Bearbeiter. Neue Einladungen bieten die Auswahl **Bearbeiter** oder **Leser**. Eigentümer ändern Mitgliedsrollen über **Workspaces verwalten → Rolle ändern** mit aktuellem Passwort und Bestätigung; die eigene Rolle lässt sich dort nicht ändern. Einladungen eines herabgestuften Eigentümers werden widerrufen und seine Eingangsordner pausiert. Bei einer Änderung zu Leser werden laufende und wartende Uploads beendet.
 

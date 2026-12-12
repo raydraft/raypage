@@ -156,5 +156,7 @@
   "Das Dokument ist gespeichert; die Stichwortsuche bleibt verfügbar.": "The document is saved; keyword search remains available.",
   "Die Speicherbestätigung fehlt. Bitte prüfe den Eingang und versuche es erneut.": "The save acknowledgement is missing. Check Incoming and try again.",
   "Die Datenbankverbindung wurde unterbrochen. Bitte starte Raypage neu.": "The database connection was interrupted. Restart Raypage.",
-  "Die Eingabe enthält ungültige Steuerzeichen.": "The input contains invalid control characters."
+  "Die Eingabe enthält ungültige Steuerzeichen.": "The input contains invalid control characters.",
+  "Ziel-Workspace nicht gefunden.": "Target workspace not found.",
+  "Deine Rolle im Ziel-Workspace erlaubt das Ablegen von Dokumenten nicht.": "Your role in the target workspace does not allow adding documents."
 }

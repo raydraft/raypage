@@ -2071,6 +2071,10 @@ textarea::placeholder {
 button:focus-visible, a:focus-visible, [tabindex]:focus-visible {
   outline-color: #7098ff;
 }
+/* Headings and messages receive focus for keyboard and screen reader users, without a visible frame. */
+[tabindex="-1"]:focus-visible {
+  outline: none;
+}
 input:focus, textarea:focus, select:focus {
   border-color: var(--accent);
   box-shadow: 0 0 0 3px #2459df14;
@@ -2306,6 +2310,16 @@ input:focus, textarea:focus, select:focus {
 .confirmation-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 16px; }
 .danger-button { min-height: 43px; padding: 10px 17px; border-radius: 6px; border: 1px solid #a43530; background: #a43530; color: white; font-size: 14px; font-weight: 600; }
 .danger-button:hover:not(:disabled) { background: #872923; }
+.move-panel { padding: 18px; border: 1px solid #cfd9ea; border-radius: 6px; margin-bottom: 16px; background: #f6f9ff; }
+.move-panel h3 { margin: 0 0 10px; font-size: 16px; }
+.move-panel p { font-size: 13px; line-height: 1.6; margin: 8px 0; }
+.move-controls { display: flex; align-items: flex-end; gap: 16px; flex-wrap: wrap; margin-top: 14px; }
+.move-controls label { flex: 1; min-width: 220px; margin: 0; }
+.move-count { margin-right: auto; align-self: center; font-size: 13px; color: #3c526f; }
+.move-skipped { font-size: 13px; line-height: 1.6; padding: 0 0 12px; color: #7a4a12; }
+.move-skipped ul { margin: 6px 0 0; padding-left: 20px; overflow-wrap: anywhere; }
+.document-select { flex-shrink: 0; width: 18px; height: 18px; margin: 0 2px 0 6px; accent-color: var(--accent); }
+.document-row[aria-pressed="true"] { background: #f1f6ff; }
 .library-notice { display: flex; align-items: center; gap: 8px; font-size: 13px; line-height: 1.6; padding: 12px 0; color: #3c526f; }
 .source-card:disabled, .inline-citation:disabled { opacity: 1; cursor: default; background: #f3f4f6; color: #697180; border-color: #dce0e7; }
 .source-card .source-unavailable { display: flex; align-items: center; gap: 5px; color: #9c4540; margin-top: 5px; }

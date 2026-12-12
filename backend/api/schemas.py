@@ -50,6 +50,10 @@ class AcceptIn(BaseModel):
 class PermanentIn(BaseModel):
     confirm_title: str = Field(max_length=500)
 
+class MoveDocumentsIn(BaseModel):
+    target_workspace_id: str = Field(max_length=36)
+    document_ids: list[Annotated[str, Field(max_length=36)]] = Field(min_length=1, max_length=200)
+
 class OCRRefreshIn(BaseModel):
     request_id: str = Field(max_length=36)
 

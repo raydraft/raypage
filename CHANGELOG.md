@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.11
+
+- Workspace owners can move documents to another workspace in which they are owner or editor, one at a time or many at once. **Documents → Archive → Move** starts a selection with search and “select all matches”; the folder icon on a document preselects that one. The target workspace is never preselected.
+- A moved document takes all versions, its details and its text recognition along and leaves the source workspace completely: it no longer appears in the archive or in new answers, running answers discard themselves, and earlier chat answers keep their text while quote and marks of the moved source are removed. Files that already exist byte for byte in the target, documents in the recycle bin and documents being processed or captured are skipped and listed. A document imported from an incoming folder is not imported again.
+- Both workspace audit logs record the move. PostgreSQL migrates from schema 9 to 10 for the two new audit actions; there are no table changes and no new configuration. Schema 1–9 backups remain restorable; rollback needs the previous release and the pre-upgrade backup the updater creates.
+- Headings and status messages that receive keyboard focus after a view change no longer show a focus frame. Buttons, links and form fields keep theirs.
+- `./raypage inbox list` without root explains that the list of incoming folders is private to root instead of reporting an unreadable file.
+
 ## 0.2.10
 
 - New host command `./raypage inbox add NAME --owner EMAIL` for further incoming folders. One parent folder is mounted read-only once; every incoming folder is a subfolder of it, so additional folders need no Compose change and no restart. On Linux hosts with Samba the command also creates a network share with its own login and password for each folder, so the login of one scanner cannot read the scans of another workspace. `inbox list`, `inbox password NAME` and `inbox remove NAME` manage them; removing keeps the files and the documents already imported. Without options the command asks for the folder name, owner account, label and kind of share; `--share none` registers a folder without a network share.

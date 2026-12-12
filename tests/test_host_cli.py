@@ -529,6 +529,11 @@ def test_inbox_add_mounts_the_parent_once_and_keeps_folders_configured_by_hand(t
         'label': 'archive', 'path': '/inboxes/archive', 'owner_email': 'owner@example.org'}
     assert next(replies, None) is None and any('smb   a network share' in line for line in lines)
     raypage_inbox.listing(target, out=lines.append, conf=tmp_path / 'missing.conf')
+    (tmp_path / 'inboxes/.inboxes.json').chmod(0o000)
+    if os.geteuid() != 0:
+        with pytest.raises(scheduled_backup.BackupError, match='sudo ./raypage inbox list'):
+            raypage_inbox.listing(target, out=lines.append)
+    (tmp_path / 'inboxes/.inboxes.json').chmod(0o644)
     assert any(line.startswith('scanner:') and 'configured by hand' in line for line in lines)
 
 

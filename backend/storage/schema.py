@@ -1,9 +1,10 @@
 """PostgreSQL schema. SQLite v8 is frozen separately for one-time imports."""
 
-SCHEMA_VERSION = 9
+SCHEMA_VERSION = 10
 
 DOCUMENT_ACTIONS = ('document.created', 'document.version_added', 'document.metadata_changed',
-                    'document.trashed', 'document.restored', 'document.purge_started', 'document.purged')
+                    'document.trashed', 'document.restored', 'document.purge_started', 'document.purged',
+                    'document.moved_out', 'document.moved_in')
 ADMIN_ACTIONS = ('account.disabled', 'account.enabled', 'operator.granted', 'operator.revoked',
                  'member.removed', 'invitation.created', 'invitation.revoked', 'invitation.accepted')
 ROLE_ACTIONS = ('member.role_changed',)
@@ -11,7 +12,7 @@ BUDGET_ACTIONS = ('workspace.budget_changed', 'workspace.created', 'budget.defau
 MFA_ACTIONS = ('mfa.enabled', 'mfa.disabled', 'mfa.recovery_codes_replaced', 'mfa.reset')
 EVENT_ACTION_CHECK = 'CHECK(action IN (' + ','.join("'" + action + "'" for action in ADMIN_ACTIONS + DOCUMENT_ACTIONS + MFA_ACTIONS + ROLE_ACTIONS + BUDGET_ACTIONS) + '))'
 
-# Applied to existing schema 1–8 databases, including the current event action check.
+# Applied to existing schema 1–9 databases, including the current event action check.
 WORKSPACE_AUDIT = """
 ALTER TABLE admin_events ADD COLUMN IF NOT EXISTS document_id TEXT;
 ALTER TABLE admin_events ADD COLUMN IF NOT EXISTS version_id TEXT;

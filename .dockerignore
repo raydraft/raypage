@@ -153,6 +153,7 @@ frontend/src/locales/**
 !frontend/e2e/lan-http.spec.ts
 !frontend/e2e/language.spec.ts
 !frontend/e2e/mfa.spec.ts
+!frontend/e2e/move.spec.ts
 !frontend/e2e/provider-mail.spec.ts
 !frontend/e2e/rbac.spec.ts
 !frontend/e2e/scan.spec.ts
@@ -237,6 +238,7 @@ frontend/src/locales/**
 !tests/test_chat_storage.py
 !tests/test_conversation_delete.py
 !tests/test_database.py
+!tests/test_document_move.py
 !tests/test_documents.py
 !tests/test_host_cli.py
 !tests/test_inbox.py

@@ -14,7 +14,7 @@ from ..document_lifecycle import ACTIVE_SQL, CAPTURE_PENDING_SQL, LifecycleError
 from ..ingest import IngestError, clean_filename, ingest, reindex
 from ..security import now_iso
 from .dependencies import NO_STORE, get_conn, get_ctx, get_write_ctx, get_owner_ctx, nf, valid_id
-from .schemas import CaptureFieldsIn, CapturePlanIn, OCRRefreshIn, PermanentIn, ScanPlanIn, TitleSuggestionIn
+from .schemas import CaptureFieldsIn, CapturePlanIn, MoveDocumentsIn, OCRRefreshIn, PermanentIn, ScanPlanIn, TitleSuggestionIn
 
 
 def version_shape(r, conn, *, mismatch=None) -> dict:
@@ -172,6 +172,17 @@ def register_routes(app):
     @app.post("/api/documents/{document_id}/restore")
     def restore_document(document_id: str, ctx=Depends(get_write_ctx), conn=Depends(get_conn)):
         return lifecycle_call(lifecycle.restore_document, conn, ctx["workspace_id"], ctx["id"], valid_id(document_id))
+
+    @app.post("/api/documents/move")
+    def move_documents(body: MoveDocumentsIn, ctx=Depends(get_owner_ctx), conn=Depends(get_conn)):
+        """Source workspace from the request context; the target is checked inside the transaction."""
+        target = valid_id(body.target_workspace_id)
+        try:
+            result = lifecycle.move_documents(conn, ctx["workspace_id"], ctx["id"], target,
+                                              [valid_id(item) for item in body.document_ids])
+        except LifecycleError as e:
+            raise HTTPException(e.status, e.message)
+        return JSONResponse(result, headers=NO_STORE)
 
     @app.delete("/api/documents/{document_id}/permanent")
     def permanent_delete(document_id: str, body: PermanentIn | None = None, ctx=Depends(get_owner_ctx),

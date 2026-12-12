@@ -2,7 +2,7 @@
 
 ## Release milestones
 
-The 0.1.x series is for early use and validation; 0.1.1 was published on 2026-12-08. Version 0.2.4 adds workspace chat-token budgets and migrates PostgreSQL to schema 9. Version 0.2.5 extends operator role administration to all workspaces without a schema change. During this phase, a patch number does not promise a migration-free upgrade. Every release must document required configuration, data migration and recovery steps in the changelog.
+The 0.1.x series is for early use and validation; 0.1.1 was published on 2026-12-08. Version 0.2.4 adds workspace chat-token budgets and migrates PostgreSQL to schema 9. Version 0.2.5 extends operator role administration to all workspaces without a schema change. Moving documents between workspaces migrates PostgreSQL to schema 10. During this phase, a patch number does not promise a migration-free upgrade. Every release must document required configuration, data migration and recovery steps in the changelog.
 
 Version 0.2.0 prepares the documented single-instance deployment for personal archives and small, trusted teams. Its operational scope and measured workload are defined in [capacity](CAPACITY.md). The release criteria are:
 

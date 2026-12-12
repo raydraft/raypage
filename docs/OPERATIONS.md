@@ -244,6 +244,12 @@ Owners change other members’ roles with password confirmation through workspac
 
 Schema 1–6 PostgreSQL snapshots and legacy SQLite backups remain restorable into empty targets. New backups preserve reader memberships, invitation roles and role-change events. Rollback requires the previous release and its matching pre-upgrade backup; the host updater creates that backup automatically as part of its normal update procedure.
 
+## Moving documents between workspaces
+
+Schema 10 adds the audit actions `document.moved_out` and `document.moved_in`; no table or column changes. An owner of the source workspace can move documents into another workspace in which the same account may add documents. The move is one transaction: the documents with all versions, search data and a finished capture change workspace, stored quotes and marks of the moved sources are removed from chat answers of the source workspace, and both archive revisions advance so running answers discard themselves. Stored files do not move; they are kept per version, independent of the workspace. Import receipts of an incoming folder stay with the source workspace, so the unchanged source file is not imported again. Documents whose bytes already exist in the target, documents in the recycle bin and documents with a queued or running job or an unfinished capture are skipped and reported.
+
+Schema 1–9 snapshots remain restorable into empty targets. Rollback requires the previous release and its matching pre-upgrade backup; the host updater creates that backup automatically.
+
 ## Workspace chat-token budgets
 
 Version 0.2.4 migrates schema 7 to 9. Existing workspaces start unlimited; accounting starts at upgrade without historical estimates. Operators configure monthly shared chat-token limits for any workspace under Settings → Usage & budgets. Workspace members, including owners, can read their current totals and limit but cannot change it. Budget administration exposes workspace names, owner email addresses for identification, and aggregate usage without granting document or chat access. Chat input/output counts toward the start month in Europe/Berlin; embeddings and title suggestions are excluded. Monthly aggregates are independent of chat retention, contain no account IDs and have no automatic expiry. The UI shows at most twelve months.
