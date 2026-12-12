@@ -452,7 +452,7 @@ def test_schema_seven_upgrade_preserves_members_and_accepts_budget_audit(app, cl
         conn.execute('UPDATE raypage_schema SET version=7')
         initialize(conn)
         initialize(conn)
-        assert conn.execute('SELECT version FROM raypage_schema').fetchone()[0] == 9
+        assert conn.execute('SELECT version FROM raypage_schema').fetchone()[0] == 10
         assert conn.execute('SELECT COUNT(*) FROM workspace_members').fetchone()[0] == before
     assert status(client, wid).json()['monthly_limit'] is None
     assert budget(client, wid, 100).status_code == 200

@@ -279,6 +279,16 @@ export function Workspace({ user, onLogout, workspaceControls, auditOpen, onAudi
     await refreshDocs();
     if (conversationId && !busy) setMessages(await api<Message[]>(`/conversations/${conversationId}/messages`));
   };
+  const documentsMoved = async (ids: string[]) => {
+    const moved = new Set(ids);
+    setDocs(old => old.filter(d => !moved.has(d.id)));
+    setSelection(old => old && moved.has(old.documentId) ? null : old);
+    setMessages(old => old.map(message => ({ ...message, citations: message.citations.map(c =>
+      !moved.has(c.document_id) ? c : { ...c, source_status: "deleted", quote: "", boxes: [] }),
+    })));
+    await refreshDocs();
+    if (conversationId && !busy) setMessages(await api<Message[]>(`/conversations/${conversationId}/messages`));
+  };
   return (
     <div className="app-shell">
       <header className="app-header">
@@ -601,6 +611,7 @@ export function Workspace({ user, onLogout, workspaceControls, auditOpen, onAudi
       {modal === "library" && (
         <DocumentLibrary
           docs={docs}
+          onMoved={documentsMoved}
           onClose={() => setModal(null)}
           onOpen={(d) => {
             onAuditChange(false);

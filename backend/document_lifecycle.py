@@ -1,4 +1,4 @@
-"""Papierkorb-Lebenszyklus für Dokumente: trash, restore, endgültiges Löschen, Quellenstatus.
+"""Papierkorb-Lebenszyklus für Dokumente: trash, restore, Verschieben, endgültiges Löschen, Quellenstatus.
 
 Alle Schreibvorgänge laufen in gesperrten PostgreSQL-Transaktionen und prüfen Mitgliedschaft/Rolle erneut.
 Jede Zustandsänderung erhöht `workspaces.archive_revision`; laufende Antworten verwerfen sich damit selbst.
@@ -102,6 +102,65 @@ def restore_document(conn, workspace_id: str, user_id: str, document_id: str) ->
             record_document(conn, 'document.restored', workspace_id, user_id, document_id)
             bump_revision(conn, workspace_id)
     _tx(conn, run)
+
+
+# ---------- Verschieben in einen anderen Workspace ----------
+def move_documents(conn, workspace_id: str, user_id: str, target_id: str, document_ids: list[str]) -> dict:
+    """Eine Transaktion für die ganze Auswahl. Nur der Besitzer der Quelle darf verschieben, und nur in einen
+    Workspace, in dem er selbst Dokumente ablegen darf. Dateien liegen workspace-unabhängig und bleiben, wo sie sind.
+
+    Im Quell-Workspace bleibt kein Inhalt zurück: Zitate und Markierungen alter Antworten werden wie beim
+    endgültigen Löschen entfernt, die Antworttexte bleiben. Übernahmebelege bleiben, damit ein Eingangsordner
+    die Datei nicht erneut einfügt."""
+    def run():
+        if _role(conn, workspace_id, user_id) != "owner":
+            raise LifecycleError(403, "Nur der Besitzer des Workspaces darf das.")
+        target_role = _role(conn, target_id, user_id)
+        if target_id == workspace_id or target_role is None:
+            raise LifecycleError(404, "Ziel-Workspace nicht gefunden.")
+        if not permits(target_role, 'documents.write'):
+            raise LifecycleError(403, "Deine Rolle im Ziel-Workspace erlaubt das Ablegen von Dokumenten nicht.")
+        moved, skipped = [], []
+        for document_id in dict.fromkeys(document_ids):
+            doc = conn.execute("SELECT id,title,deleted_at,purge_pending FROM documents WHERE id=? AND workspace_id=?",
+                               (document_id, workspace_id)).fetchone()
+            if doc is None:
+                skipped.append({"id": document_id, "title": None, "reason": "missing"})
+                continue
+            if doc["deleted_at"] is not None or doc["purge_pending"]:
+                reason = "trashed"
+            elif capture_pending(conn, document_id) or conn.execute(
+                    "SELECT 1 FROM upload_jobs WHERE status IN ('queued','running') AND (target_document_id=? "
+                    "OR result_document_id=? OR result_version_id IN (SELECT id FROM versions WHERE document_id=?))",
+                    (document_id, document_id, document_id)).fetchone():
+                reason = "busy"
+            elif conn.execute(
+                    "SELECT 1 FROM versions v JOIN documents d ON d.id=v.document_id WHERE d.workspace_id=? "
+                    "AND v.sha256 IN (SELECT sha256 FROM versions WHERE document_id=?)", (target_id, document_id)).fetchone():
+                reason = "duplicate"
+            else:
+                reason = None
+            if reason:
+                skipped.append({"id": document_id, "title": doc["title"], "reason": reason})
+                continue
+            versions = [r["id"] for r in conn.execute("SELECT id FROM versions WHERE document_id=?", (document_id,))]
+            conn.execute("UPDATE documents SET workspace_id=?,demo_key=NULL WHERE id=?", (target_id, document_id))
+            # A finished capture belongs to its scan and moves along. Below, links between a capture and
+            # documents that are now in different workspaces are cut, so neither side can read the other.
+            conn.execute("UPDATE scan_imports SET workspace_id=? WHERE source_version_id IN "
+                         "(SELECT id FROM versions WHERE document_id=?)", (target_id, document_id))
+            _scrub_citations(conn, workspace_id, document_id, versions)
+            record_document(conn, 'document.moved_out', workspace_id, user_id, document_id)
+            record_document(conn, 'document.moved_in', target_id, user_id, document_id)
+            moved.append(document_id)
+        if moved:
+            conn.execute("UPDATE scan_items SET document_id=NULL WHERE document_id IS NOT NULL AND EXISTS "
+                         "(SELECT 1 FROM scan_imports si JOIN documents d ON d.id=scan_items.document_id "
+                         "WHERE si.id=scan_items.import_id AND d.workspace_id<>si.workspace_id)")
+            bump_revision(conn, workspace_id)
+            bump_revision(conn, target_id)
+        return {"moved": moved, "skipped": skipped}
+    return _tx(conn, run)
 
 
 # ---------- endgültiges Löschen ----------

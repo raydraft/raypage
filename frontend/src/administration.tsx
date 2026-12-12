@@ -63,6 +63,7 @@ export function AuditLog({ workspaceId, revision = 0, showTitle = true }: { work
     "document.metadata_changed": t("Dokumentangaben geändert"), "document.trashed": t("Dokument in den Papierkorb verschoben"),
     "document.restored": t("Dokument wiederhergestellt"), "document.purge_started": t("Endgültiges Löschen begonnen"),
     "document.purged": t("Dokument endgültig gelöscht"),
+    "document.moved_out": t("Dokument in anderen Workspace verschoben"), "document.moved_in": t("Dokument aus anderem Workspace übernommen"),
     "member.removed": t("Mitglied entfernt"), "invitation.created": t("Einladung erstellt"),
     "invitation.revoked": t("Einladung widerrufen"), "invitation.accepted": t("Einladung angenommen"),
   };
@@ -107,7 +108,7 @@ export function AuditLog({ workspaceId, revision = 0, showTitle = true }: { work
       </div>
       <div className="audit-event-target">
         {event.document_id ? <>
-          <strong>{event.document_title || t("Gelöschtes Dokument")}</strong>
+          <strong>{event.document_title || (event.action === "document.moved_out" ? t("Verschobenes Dokument") : t("Gelöschtes Dokument"))}</strong>
           <span className="audit-event-id">{t("Dokument-ID")}: {event.document_id}</span>
           <div className="audit-event-details">
             {event.version_number !== null && <span>{t("Version")}: {event.version_number}</span>}
