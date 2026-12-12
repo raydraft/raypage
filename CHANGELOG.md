@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.11
 
 - Workspace owners can move documents to another workspace in which they are owner or editor, one at a time or many at once. **Documents → Archive → Move** starts a selection with search and “select all matches”; the folder icon on a document preselects that one. The target workspace is never preselected.
 - A moved document takes all versions, its details and its text recognition along and leaves the source workspace completely: it no longer appears in the archive or in new answers, running answers discard themselves, and earlier chat answers keep their text while quote and marks of the moved source are removed. Files that already exist byte for byte in the target, documents in the recycle bin and documents being processed or captured are skipped and listed. A document imported from an incoming folder is not imported again.
