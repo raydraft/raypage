@@ -60,7 +60,7 @@ class Answers:
         if key in self.options or not self.ask:
             value = str(self.options.get(key, default or ''))
             if not value:
-                raise BackupError(f'Run setup in a terminal or pass {option}.')
+                raise BackupError(f'Run this command in a terminal or pass {option}.')
             if not check(value):
                 raise BackupError(f'{value} cannot be used for {option}. {help}')
             return value

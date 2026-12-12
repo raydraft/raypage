@@ -30,4 +30,5 @@ test-results/
 
 .inboxes*
 !.inboxes.example.json
+/inboxes/
 .raypage/

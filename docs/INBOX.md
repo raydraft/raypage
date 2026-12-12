@@ -10,6 +10,28 @@ Import receipts use a content hash scoped to the workspace. The same bytes are n
 
 A file must have unchanged size and timestamps across two checks at least 30 seconds apart. Raypage also checks it before and after reading. This is a practical stability check, not a way to know whether a scanner has finished a long pause. Where possible, configure the producer to write to a temporary filename and rename it to its final extension when complete. Hidden files, symbolic links and subdirectories are ignored. Existing files in the selected folder are eligible too. The usual 25 MiB and 100-page limits apply.
 
+## Several folders with the host command
+
+`./raypage inbox` manages incoming folders of a registered Docker Compose installation without editing Compose files:
+
+```sh
+sudo ./raypage inbox add accounting --owner owner@example.org --label "Buchhaltung"
+```
+
+Run `sudo ./raypage inbox add` without options to be asked for the folder name, the owner account, the label and the kind of share; options answer these questions in advance.
+
+The first call creates a parent folder (`inboxes/` in the installation, or `--root DIR`), mounts it read-only through `compose.inboxes.yaml` and restarts Raypage once. Each incoming folder is a subfolder of that parent, listed in the parent's `.inboxes.json`; further folders are available within a minute without a restart. `--owner` names the Raypage account that may assign the folder to a workspace it owns, exactly as `owner_email` below.
+
+On a Linux host with Samba installed, the command also creates a network share named after the folder with its own login (`scan-NAME`, or `--user`) and asks for its password with hidden input. Only that login can write to the folder and only the Raypage container can read it, so a scanner or person using one login cannot see the scans of another folder. The share is added to `/etc/samba/smb.conf` as a marked block after Samba has validated the new file; the first original is kept as `smb.conf.before-raypage`. The command prints the share address and login to enter on the scanner. Open the Samba port only on a trusted network.
+
+```sh
+./raypage inbox list
+sudo ./raypage inbox password accounting   # new password for the network login
+sudo ./raypage inbox remove accounting     # stops imports and network access
+```
+
+Removing a folder keeps its files, the local account and the documents already imported. Pass `--share none` to register a folder without a network share, for example on macOS or when you share it by other means; the container (UID 10001) must then be able to read files placed there. Folders set up by hand as described below keep working and stay assigned; they appear in `inbox list` and are changed by hand. One workspace still has at most one incoming folder.
+
 ## Docker setup
 
 1. Create a dedicated incoming directory outside the Raypage archive. The container runs as UID 10001 and needs read access to files and search/list access to the directory.

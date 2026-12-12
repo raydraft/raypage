@@ -1,0 +1,13 @@
+# Managed by `./raypage inbox`. One parent folder is mounted read-only; every incoming folder is a
+# subfolder listed in its .inboxes.json, so further folders need no Compose change and no restart.
+services:
+  raypage:
+    environment:
+      INBOX_CONFIG_FILE: /inboxes/.inboxes.json
+    volumes:
+      - type: bind
+        source: ${INBOX_ROOT_HOST_PATH:?Run ./raypage inbox add to create the parent folder for incoming folders}
+        target: /inboxes
+        read_only: true
+        bind:
+          create_host_path: false
