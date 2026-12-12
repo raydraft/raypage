@@ -608,3 +608,77 @@ def test_inbox_share_gives_each_folder_its_own_login_and_remove_keeps_files(tmp_
     assert conf.read_text() == (tmp_path / 'smb.conf.before-raypage').read_text().rstrip('\n') + '\n\n'
     assert json.loads((tmp_path / 'inboxes/.inboxes.json').read_text()) == {} and (folder / 'scan.pdf').is_file()
     assert commands[-1][0] == ('smbpasswd', '-x', 'scan-accounting') and not logins
+
+
+def with_host_files(target, files):
+    original = target.docker.call
+    target.docker.call = lambda *args, **kwargs: (json.dumps(files) if args[0] == 'exec' and '/app/host' in args[-1]
+                                                  else original(*args, **kwargs))
+
+
+def test_host_files_follow_the_release_and_keep_what_the_operator_adapted(tmp_path):
+    from scripts import host_files
+    target = installation(tmp_path)
+    assert host_files.sync(target) is None  # Images published before host files were included.
+    (tmp_path / 'scripts').mkdir()
+    (tmp_path / 'scripts/raypage.py').write_text('old command\n')
+    (tmp_path / 'compose.yaml').write_text('adapted\n')
+    (tmp_path / '.env').write_text('PRIVATE=1\n')
+    files = {'raypage': '#!/bin/sh\n', 'scripts/raypage.py': 'new command\n', 'compose.yaml': 'released\n',
+             'compose.inboxes.yaml': 'overlay 1\n', '.env.example': 'example 1\n',
+             '.env': 'overwritten\n', '../outside': 'x', 'backend/main.py': 'x', '/etc/passwd': 'x'}
+    with_host_files(target, files)
+    lines = []
+    assert host_files.sync(target, apply=False) == ['raypage', 'scripts/raypage.py', 'compose.inboxes.yaml', '.env.example']
+    assert (tmp_path / 'scripts/raypage.py').read_text() == 'old command\n' and not (tmp_path / '.raypage').exists()
+    host_files.sync(target, out=lines.append)
+    assert (tmp_path / 'scripts/raypage.py').read_text() == 'new command\n'
+    assert (tmp_path / 'raypage').stat().st_mode & 0o777 == 0o755
+    assert (tmp_path / 'compose.yaml').read_text() == 'adapted\n' and (tmp_path / '.env').read_text() == 'PRIVATE=1\n'
+    assert (tmp_path / '.raypage/release/compose.yaml').read_text() == 'released\n'
+    assert not (tmp_path.parent / 'outside').exists() and not (tmp_path / 'backend').exists()
+    assert sum('compose.yaml differs' in line and 'runs with it' in line for line in lines) == 1
+
+    # The next release: unchanged templates follow it, adapted or used ones stay, and nothing is reported twice.
+    (tmp_path / '.env.example').write_text('my notes\n')
+    target.settings['compose_files'].append('compose.inboxes.yaml')
+    files.update({'compose.inboxes.yaml': 'overlay 2\n', '.env.example': 'example 2\n', 'compose.external-db.yaml': 'new\n'})
+    lines.clear()
+    assert host_files.sync(target, out=lines.append) == ['compose.external-db.yaml']
+    assert (tmp_path / 'compose.inboxes.yaml').read_text() == 'overlay 1\n' and (tmp_path / '.env.example').read_text() == 'my notes\n'
+    assert len(lines) == 3 and not any(line.startswith('compose.yaml') for line in lines)
+    target.settings['compose_files'].remove('compose.inboxes.yaml')
+    files['compose.inboxes.yaml'] = 'overlay 3\n'
+    assert host_files.sync(target, out=lines.append) == [] and (tmp_path / 'compose.inboxes.yaml').read_text() == 'overlay 1\n'
+    (tmp_path / 'compose.inboxes.yaml').write_text('overlay 3\n')
+    files['compose.inboxes.yaml'] = 'overlay 4\n'
+    assert host_files.sync(target, out=lines.append) == ['compose.inboxes.yaml']
+
+
+def test_update_and_doctor_bring_host_files_to_the_installed_release(tmp_path):
+    target = installation(tmp_path)
+    labelled(target.docker, 'fixture', tmp_path, [tmp_path / 'compose.yaml'])
+    target.docker.info['Mounts'][0]['Name'] = 'fixture_archive'
+    with_host_files(target, {'scripts/raypage.py': 'new command\n'})
+    original = target.docker.call
+    target.docker.call = lambda *args, **kwargs: '5.5.1' if args[:2] == ('compose', 'version') else original(*args, **kwargs)
+    lines = []
+    assert raypage.doctor(target, out=lines.append), lines
+    assert any('Host files are older' in line and './raypage update' in line for line in lines)
+    current = {**RELEASE, 'version': '0.1.1', 'url': 'https://example.test/release'}
+    raypage.run_update(target, fetch=lambda version: current, install=lambda *a, **k: pytest.fail('nothing to install'),
+                       out=lines.append)
+    assert (tmp_path / 'scripts/raypage.py').read_text() == 'new command\n'
+    assert 'Host files now match this release: scripts/raypage.py' in lines
+    lines.clear()
+    assert raypage.doctor(target, out=lines.append) and any('Host files match' in line for line in lines)
+
+
+def test_image_carries_every_script_the_host_command_imports():
+    root = Path(raypage.__file__).resolve().parents[1]
+    listed = set(__import__('re').findall(r'scripts/(\w+)\.py', (root / 'Dockerfile').read_text().split('./host/\n')[1]))
+    assert {'raypage', 'host_files', 'raypage_inbox'} <= listed
+    for name in listed:
+        imports = set(__import__('re').findall(r'from scripts(?:\.(\w+))? import ([\w, ]+)', (root / f'scripts/{name}.py').read_text()))
+        needed = {module or item.strip() for module, items in imports for item in (items.split(',') if not module else [''])}
+        assert needed - {''} <= listed, name

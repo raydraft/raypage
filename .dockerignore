@@ -209,6 +209,7 @@ frontend/src/locales/**
 !scripts/generate_demo.py
 !scripts/generate_scan_fixture.py
 !scripts/generate_separator.py
+!scripts/host_files.py
 !scripts/init_postgres.sql
 !scripts/manage_accounts.py
 !scripts/migrate_database.py

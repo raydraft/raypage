@@ -19,7 +19,23 @@ From then on, install the newest ready release with:
 
 The command shows the installed and the new version, asks for confirmation, checks that the backup directory can be used by the image user and by your account, and then runs the procedure described below with the registered files. Use `--version 0.2.1` for a specific release and `--yes` to skip the prompt. Update backups are stored in `.work/update-backups` inside the installation directory. On Linux the command usually needs `sudo`, because backups are written by the image user and verified by the host account. `./raypage` can be started from any directory; it manages the installation it is located in.
 
-An existing checkout needs the current host files (`raypage`, `scripts/` and the Compose files) once before `./raypage` is available. The updater replaces the application image only.
+## Host files
+
+The release image carries the host-side files of its version: the `raypage` command, the scripts it runs on the host, the Compose files and the configuration examples. After the new version is running and verified, `./raypage update` copies them into the installation, so the host command always matches the installed release. Running `./raypage update` again when no newer release exists repeats only this step, and `./raypage doctor` reports host files that are older than the installed release.
+
+- The `raypage` command and `scripts/` are always replaced.
+- Compose files and configuration examples are created when missing and replaced while you have not changed them and the installation does not run with them.
+- `compose.yaml`, every Compose file the installation is registered with, and files you changed are never overwritten. When a release changes such a file, the update says so once and keeps the released version in `.raypage/release/` for comparison, for example `diff compose.yaml .raypage/release/compose.yaml`. To adopt it, apply the differences you want and recreate the containers with your usual Compose command.
+- `.env`, `.token` and `.inboxes.json` are never touched.
+
+An installation whose host files predate 0.2.10 needs them once, because its updater does not know this step yet. After updating the image to 0.2.10 or later, copy the scripts out of the running container and run the update again:
+
+```sh
+docker cp "$(docker compose ps -q raypage)":/app/host/scripts/. scripts/
+./raypage update
+```
+
+Use the Compose options (`-p`, `-f`, `--env-file`) your installation was started with. From then on no manual step is needed.
 
 ## Install a selected version
 
