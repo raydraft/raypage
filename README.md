@@ -4,9 +4,7 @@
 
 Scan your paperwork, ask questions when you need it, and check the answer against the original page.
 
-Raypage is a document archive you host yourself with local OCR, shared workspaces, document versions, and a chat that links its answers to highlighted sources. Version **0.2.11** is prepared for personal archives and small, trusted teams, with optional workspace chat-token budgets, workspace roles, operator settings, optional two-factor authentication, account administration, workspace audit logs, verified backups and explicit release updates. The interface supports German and English, with German as the default. Changing the interface language does not translate documents or chat answers. The current model prompts and printed separator sheet remain in German.
-
-The [capacity report](docs/CAPACITY.md) describes the measured workload and deployment limits. See the [release criteria](docs/RELEASING.md#release-milestones) and [verification record](docs/RELEASE_CHECKLIST.md); a version in the source tree is not itself a published release.
+Raypage is a document archive you host yourself. It reads your scans with local OCR, keeps them in shared workspaces, and answers questions with links to the highlighted passage in the original. It is built for personal archives and small, trusted teams.
 
 ![Raypage: a question beside its highlighted source document](docs/images/raypage.png)
 
@@ -14,58 +12,58 @@ The [capacity report](docs/CAPACITY.md) describes the measured workload and depl
 
 ## What you can do
 
-- Import new files automatically from a [read-only incoming folder](docs/INBOX.md) assigned to a workspace.
-- Upload PDFs, JPGs, and PNGs; follow upload and OCR progress in background jobs.
-- Split duplex scan batches with reusable [separator sheets](assets/raypage-trennblatt.pdf), review blank pages, and capture sender, description, and date with optional AI suggestions.
-- Ask questions and open cited pages beside the conversation, with the supporting text highlighted.
-- Keep document versions, repeat OCR, restore trashed documents, and confirm permanent deletions.
-- Change your password, sign out other sessions, and recover access by email or through the [operator recovery procedure](docs/OPERATIONS.md#account-recovery-without-smtp).
-- Share an archive through workspace invitations. Documents are shared within a workspace; conversations remain private to each member.
-- Store archive data in PostgreSQL, with an explicit migration path for existing SQLite archives. See [database setup](docs/DATABASE.md).
+- **Ask and verify.** Ask questions about your documents and open the cited page beside the conversation, with the supporting text highlighted.
+- **Scan straight into the archive.** A scanner writes into a [read-only incoming folder](docs/INBOX.md) with its own network login; Raypage imports new PDFs, JPGs and PNGs automatically. Manual upload works too.
+- **Sort scan batches.** Split duplex batches with reusable [separator sheets](assets/raypage-trennblatt.pdf), review blank pages, and capture sender, description and date with optional AI suggestions.
+- **Share selectively.** Invite others into a workspace as reader or editor. Documents are shared within a workspace; conversations stay private to each member. Owners can move documents to another workspace, for example payroll papers out of the family archive.
+- **Keep control of documents.** Versions, repeated OCR, a recycle bin, confirmed permanent deletion and a workspace audit log.
+- **Run it like an appliance.** One host command for setup, updates with a verified backup, daily backups and account recovery.
+
+The interface is available in German and English. Model prompts and the printed separator sheet are in German.
+
+## Requirements
+
+- Linux or macOS with Docker and the Compose plugin (Windows: inside WSL2)
+- Python 3.11 or later on the host, for the `./raypage` command
+- A chat model and an embedding model: [Hetzner Inference API](https://www.hetzner.com/ai/inference-api/) (default), local Ollama or LM Studio, or another OpenAI-compatible service. Hosted AI requests may incur charges; see [providers and local setup](docs/PROVIDERS.md).
 
 ## Quick start
 
-You need Docker with Compose and a chat model plus an embedding model. Use [Hetzner Inference API](https://www.hetzner.com/ai/inference-api/), local Ollama/LM Studio, or another OpenAI-compatible service. Hosted AI requests may incur charges. The steps below use Hetzner; [local setup and provider configuration](docs/PROVIDERS.md) includes a ready-to-copy Ollama example.
-
-1. Download [Raypage](https://github.com/raydraft/raypage) or clone the repository and enter its directory:
+1. Get Raypage:
 
    ```sh
    git clone https://github.com/raydraft/raypage.git
    cd raypage
    ```
 
-2. Run the setup assistant and answer its questions (API token, which you can skip and add later with `./raypage token`, and whether Raypage should be reachable from this computer only, your local network or through your HTTPS reverse proxy):
+2. Run the setup assistant:
 
    ```sh
    ./raypage setup
    ```
 
-   It needs Python 3.11 or later on the host. The assistant writes `.token` and `.env` with a generated database password, downloads the published image, starts Raypage with PostgreSQL and prints the address to open. Existing `.token` and `.env` files are kept; only missing values are added. Keep both files private and do not commit them.
-3. Open the printed address, create the first account, and upload a document.
+   It asks for the API token (optional; add it later with `./raypage token`) and whether Raypage should be reachable from this computer only, from your local network or through your own HTTPS reverse proxy. Then it downloads the published image, starts Raypage with PostgreSQL and prints the address to open.
 
-To configure everything by hand instead, copy `.token.example` to `.token` and `.env.example` to `.env`, set a generated `POSTGRES_PASSWORD`, and run `docker compose up --build -d`; the container runs as UID 10001 and must be able to read `.token`. Developers can build the checked-out source with `./raypage setup --build`.
+3. Open that address and create the first account. There is no default password, and the first account becomes the operator, so do this before giving anyone else access. Later accounts join through workspace invitations.
 
-The first account is created through the browser; there is no default password. Complete setup before making the instance accessible to anyone else. Later accounts require a workspace invitation. The default configuration binds only to localhost.
+That is all. Upload a document or [connect a scanner folder](docs/INBOX.md) and ask your first question.
 
-Choose **Deutsch** or **English** on the sign-in screen or through the user icon at the top right. The choice is remembered in this browser when local storage is available. Clicking the user icon opens the account menu; signing out requires confirmation.
+The assistant writes `.token` and `.env`; keep both private. To configure by hand, build from source, change the network access later or stop and start the service, see [operations](docs/OPERATIONS.md#configuration).
 
-Routine host tasks such as updates, scheduled backups and operator assignment use the [`./raypage` host command](docs/OPERATIONS.md#host-command).
+## Day to day
 
-To stop: `docker compose down`. To start again: `docker compose up -d`. The `archive` volume holds documents and pending uploads; the `postgres` volume holds the database. **Do not use `down -v` unless you intend to delete both.**
+Run these in the installation directory. On Linux most of them need `sudo`.
 
-Use `.env` to override the bind address, port, model names, or API endpoint. The setup assistant writes the network values for you; to change them later for access from another device on a trusted LAN, set these three values, replacing the example IP with your server's address:
+| Command | What it does |
+| --- | --- |
+| `./raypage update` | Installs the newest release after a verified backup and brings the host files along |
+| `./raypage inbox add` | Adds an incoming folder with its own network share and login for a scanner |
+| `./raypage backup enable` | Sets up a daily verified backup |
+| `./raypage doctor` | Checks the installation and says what to fix |
+| `./raypage status` | Shows version, health, available update and last backup |
+| `./raypage token` | Sets or replaces the AI service token |
 
-```dotenv
-RAYPAGE_BIND_ADDRESS=0.0.0.0
-PORT=8002
-APP_ORIGIN=http://192.168.1.100:8002
-```
-
-Apply changes with `docker compose up -d`, then open `APP_ORIGIN` in your browser. No Compose YAML edit is needed. `0.0.0.0` listens on all IPv4 interfaces; use your server's LAN IP as `RAYPAGE_BIND_ADDRESS` to limit the binding to that interface. `APP_ORIGIN` tells Raypage which browser address to accept; it does not configure DNS, firewall access or HTTPS. See [network access](docs/OPERATIONS.md#network-access) for details.
-
-Available models depend on your provider account; configure an enabled model if the defaults are unavailable. A missing or rejected token does not erase documents, but AI answers require a working API connection.
-
-**Upgrading from 0.1.0:** PostgreSQL is now required. Follow the [explicit SQLite migration](docs/DATABASE.md#migrate-an-existing-sqlite-archive) before starting the new application against an existing archive.
+All commands, including account recovery and operator assignment, are listed under [host command](docs/OPERATIONS.md#host-command). Releases and their changes are in the [changelog](CHANGELOG.md).
 
 ## Where your data goes
 
@@ -78,36 +76,15 @@ Workspace access is checked by the server before retrieval and document access. 
 - [German user guide](docs/USER_GUIDE.de.md): upload, scans, capture, chat, versions, workspaces, deletion.
 - [Model providers and local setup](docs/PROVIDERS.md), [optional invitation email](docs/MAIL.md).
 - [Incoming folders](docs/INBOX.md): scanner setup, workspace assignment and source protection.
-- [Operations](docs/OPERATIONS.md): configuration, upgrades, backup, restore, troubleshooting.
+- [Operations](docs/OPERATIONS.md): host command, configuration, network access, backup, restore, troubleshooting.
 - [Architecture and limits](docs/ARCHITECTURE.md).
 - [Security policy](SECURITY.md), [contributing](CONTRIBUTING.md), [changelog](CHANGELOG.md).
-- [Release procedure](docs/RELEASING.md) and [release verification](docs/RELEASE_CHECKLIST.md).
+- [Release procedure](docs/RELEASING.md), [release verification](docs/RELEASE_CHECKLIST.md) and [capacity report](docs/CAPACITY.md).
 - [Update notices and installation with automatic backups](docs/UPDATES.md).
 
 ## Development
 
-The project pins **Python 3.14.10**, **Node.js 26.14.0 LTS**, **npm 12.2.3** and **uv 0.13.13**. Docker uses Debian 13 (`trixie`). Python 3.15 is currently blocked by [ONNX Runtime 1.32](https://pypi.org/project/onnxruntime/1.32.0/#files), whose wheels support Python up to 3.14.
-
-Native Windows execution is not supported; use Docker or WSL2. On Linux and macOS, install [uv](https://docs.astral.sh/uv/) and Node.js with npm as bootstrap tools. The startup script downloads/caches the pinned project tools, synchronizes Python and builds the frontend without replacing system-wide installations. The bootstrap commands were tested with host Node.js 24.11.0, npm 11.6.1 and uv 0.11.7. Startup may contact package registries; use the built Docker image when the application must start without those downloads:
-
-```sh
-./start.sh
-```
-
-For native execution, configure `DATABASE_URL` for your PostgreSQL server in `.env`. For backend and browser checks, first provision a disposable `raypage_test` database and export `RAYPAGE_TEST_DATABASE_URL` as described in [database testing](docs/DATABASE.md#development-and-ci). No real inference token is needed:
-
-```sh
-uv tool run --from uv==0.13.13 uv sync --frozen
-uv tool run --from uv==0.13.13 uv run --frozen pytest -q
-uv tool run --from uv==0.13.13 uv run --frozen python scripts/check_release.py
-cd frontend
-npm exec --yes --package=node@26.14.0 -- npm exec --yes --package=npm@12.2.3 -- npm ci
-npm exec --yes --package=node@26.14.0 -- npm exec --yes --package=npm@12.2.3 -- npm run build
-npm exec --yes --package=node@26.14.0 -- npm exec --yes --package=npm@12.2.3 -- npm exec playwright -- install chromium
-npm exec --yes --package=node@26.14.0 -- npm exec --yes --package=npm@12.2.3 -- npm run test:e2e
-```
-
-On Linux, Playwright may need `npm exec playwright -- install --with-deps chromium`. Browser tests start an isolated server on port 8001 with mock inference that only uses local connections; they never use your live archive. A separate test can be explicitly enabled to use paid Hetzner requests; see [contributing](CONTRIBUTING.md).
+The project pins **Python 3.14.10**, **Node.js 26.14.0 LTS**, **npm 12.2.3** and **uv 0.13.13**; Docker uses Debian 13 (`trixie`). `./raypage setup --build` builds the checked-out source in Docker, and `./start.sh` runs it natively on Linux and macOS. Tests, the pinned tool commands and the workflow for changes are described in [contributing](CONTRIBUTING.md).
 
 ## Current limitations
 

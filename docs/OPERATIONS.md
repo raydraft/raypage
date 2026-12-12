@@ -12,7 +12,9 @@ PostgreSQL is required and starts with the standard Compose configuration. [Data
 
 See [provider setup](PROVIDERS.md) for all AI variables and local models, and [mail setup](MAIL.md) for optional SMTP. Existing HETZNER_* variables remain legacy fallbacks for the Hetzner provider.
 
-Copy `.env.example` to `.env` for Compose or `start.sh`. Direct `uvicorn` does not automatically load `.env`.
+`./raypage setup` writes `.token` and `.env` for a new installation and keeps existing files, adding only missing values. To configure by hand instead, copy `.token.example` to `.token` and `.env.example` to `.env`, set a generated `POSTGRES_PASSWORD`, and run `docker compose up --build -d`; the container runs as UID 10001 and must be able to read `.token`. `./raypage setup --build` builds the checked-out source instead of downloading the published image. `start.sh` reads the same `.env`; direct `uvicorn` does not load it automatically.
+
+Stop the service with `docker compose down` and start it again with `docker compose up -d`. The `archive` volume holds documents and pending uploads; the `postgres` volume holds the database. **Do not use `down -v` unless you intend to delete both.** Available models depend on your provider account; configure an enabled model if the defaults are unavailable. A missing or rejected token does not erase documents, but AI answers require a working API connection.
 
 | Setting | Default / purpose |
 | --- | --- |
@@ -47,6 +49,7 @@ Copy `.env.example` to `.env` for Compose or `start.sh`. Direct `uvicorn` does n
 | `./raypage operator grant EMAIL` | Assign the operator role; `revoke` removes it |
 | `./raypage accounts list` | Also `disable`, `enable` and `reset-mfa` with an email address |
 | `./raypage reset-password EMAIL` | [Account recovery without SMTP](#account-recovery-without-smtp) |
+| `./raypage inbox add` | [Incoming folder with its own network share and login](INBOX.md#several-folders-with-the-host-command); also `list`, `password NAME`, `remove NAME` |
 | `./raypage token` | Set or replace the AI service token. Asks for it with hidden input, keeps the file's owner and permissions, recreates the app container and reports whether the AI service is configured |
 | `./raypage logs` | Application logs; `--follow` keeps them open |
 
