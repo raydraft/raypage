@@ -3,7 +3,9 @@
 ## 0.2.10
 
 - New host command `./raypage inbox add NAME --owner EMAIL` for further incoming folders. One parent folder is mounted read-only once; every incoming folder is a subfolder of it, so additional folders need no Compose change and no restart. On Linux hosts with Samba the command also creates a network share with its own login and password for each folder, so the login of one scanner cannot read the scans of another workspace. `inbox list`, `inbox password NAME` and `inbox remove NAME` manage them; removing keeps the files and the documents already imported. Without options the command asks for the folder name, owner account, label and kind of share; `--share none` registers a folder without a network share.
-- Incoming folders configured by hand through `compose.inbox.yaml` and `.inboxes.json` keep working and stay assigned. Existing installations need the updated host files (`raypage`, `scripts/`, `compose.inboxes.yaml`) once to use the command.
+- Incoming folders configured by hand through `compose.inbox.yaml` and `.inboxes.json` keep working and stay assigned.
+- `./raypage update` now also brings the host files up to the installed release. The image carries the `raypage` command, its host scripts, the Compose files and the configuration examples; after a verified update they are copied into the installation. Commands and scripts are always replaced. `compose.yaml`, Compose files in use and files changed on the host are kept; a released change to them is reported once, with the released version stored in `.raypage/release/` for comparison. `./raypage doctor` reports outdated host files.
+- Installations with host files older than 0.2.10 need one last manual step after updating the image: `docker cp "$(docker compose ps -q raypage)":/app/host/scripts/. scripts/`, then `./raypage update` again. See `docs/UPDATES.md#host-files`.
 - PostgreSQL remains on schema 9; upgrading from 0.2.9 requires no new configuration or data migration.
 
 ## 0.2.9

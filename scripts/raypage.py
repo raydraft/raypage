@@ -290,6 +290,7 @@ def run_update(installation, *, version=None, assume_yes=False, timeout=3600, st
         raise BackupError('The existing container has no valid version label; use the manual deployment procedure.') from None
     if not newer and version is None:
         out(f'Raypage {current} is the newest published version; nothing to do.')
+        refresh_host_files(installation, out)
         return {'phase': 'current', 'version': current}
     destination = installation.update_backups
     if newer:
@@ -311,7 +312,17 @@ def run_update(installation, *, version=None, assume_yes=False, timeout=3600, st
             out('Attention: ' + result['cleanup_warning'])
     if result.get('operator_setup_required'):
         out(f'Shortcut for the operator assignment above: {COMMAND} operator grant YOUR_EMAIL')
+    refresh_host_files(installation, out)
     return result
+
+
+def refresh_host_files(installation, out):
+    """After the application is verified: the commands and templates of the installed release."""
+    from scripts import host_files
+    try:
+        host_files.sync(installation, out=out)
+    except (OSError, BackupError):
+        out(f'Attention: the host files could not be brought up to this release. Run: sudo {COMMAND} update')
 
 
 def maintenance_running(installation, info):
@@ -494,6 +505,16 @@ def doctor(installation, *, out=print):
     check('Compose configuration supports released images', image_setting)
     check('Running container matches the Compose configuration',
           lambda: update.validate_running_configuration(info, compose.config()))
+
+    from scripts import host_files
+    try:
+        outdated = host_files.sync(installation, apply=False)
+    except (OSError, BackupError):
+        outdated = None
+    if outdated:
+        report('warn', f'Host files are older than the installed release ({", ".join(outdated)}). Run: {COMMAND} update')
+    elif outdated is not None:
+        report('ok', 'Host files match the installed release')
 
     environment = container_environment(info)
     origin = environment.get('APP_ORIGIN', '')
