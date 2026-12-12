@@ -13,6 +13,31 @@ All application tests run on PostgreSQL. See [database testing](docs/DATABASE.md
 5. Run `uv run --frozen pytest -q`, `npm run build`, and `npm run test:e2e` (the latter two from `frontend/`). Install the Playwright Chromium browser first. Backend changes need focused tests for meaningful failure cases; visual copy changes usually need a build and browser check.
 6. Run `uv run --frozen python scripts/check_release.py`. Add new distributable files explicitly to `release-files.txt`.
 
+## Pinned tools without a system-wide installation
+
+Python 3.15 is currently blocked by [ONNX Runtime 1.32](https://pypi.org/project/onnxruntime/1.32.0/#files), whose wheels support Python up to 3.14.
+
+Native Windows execution is not supported; use Docker or WSL2. On Linux and macOS, install [uv](https://docs.astral.sh/uv/) and Node.js with npm as bootstrap tools. The startup script downloads/caches the pinned project tools, synchronizes Python and builds the frontend without replacing system-wide installations. The bootstrap commands were tested with host Node.js 24.11.0, npm 11.6.1 and uv 0.11.7. Startup may contact package registries; use the built Docker image when the application must start without those downloads:
+
+```sh
+./start.sh
+```
+
+For native execution, configure `DATABASE_URL` for your PostgreSQL server in `.env`. For backend and browser checks, first provision a disposable `raypage_test` database and export `RAYPAGE_TEST_DATABASE_URL` as described in [database testing](docs/DATABASE.md#development-and-ci). No real inference token is needed:
+
+```sh
+uv tool run --from uv==0.13.13 uv sync --frozen
+uv tool run --from uv==0.13.13 uv run --frozen pytest -q
+uv tool run --from uv==0.13.13 uv run --frozen python scripts/check_release.py
+cd frontend
+npm exec --yes --package=node@26.14.0 -- npm exec --yes --package=npm@12.2.3 -- npm ci
+npm exec --yes --package=node@26.14.0 -- npm exec --yes --package=npm@12.2.3 -- npm run build
+npm exec --yes --package=node@26.14.0 -- npm exec --yes --package=npm@12.2.3 -- npm exec playwright -- install chromium
+npm exec --yes --package=node@26.14.0 -- npm exec --yes --package=npm@12.2.3 -- npm run test:e2e
+```
+
+On Linux, Playwright may need `npm exec playwright -- install --with-deps chromium`. Browser tests start an isolated server on port 8001 with mock inference that only uses local connections; they never use your live archive. A separate test can be explicitly enabled to use paid Hetzner requests; see [below](#optional-test-with-the-live-provider).
+
 ## Design constraints
 
 - Enforce workspace membership on the server, including after slow provider calls. Never trust a document ID alone.
