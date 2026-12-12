@@ -472,3 +472,139 @@ def test_setup_refuses_a_new_database_password_for_an_existing_database(tmp_path
         module.setup(tmp_path.resolve(), docker, access='local', port=8002, run=lambda *a, **k: pytest.fail('must not start'),
                      fetch=lambda: {'version': '0.2.0', 'image': RELEASE['image']}, out=lambda line: None)
     assert 'POSTGRES_PASSWORD' not in docker.values() or not docker.values()['POSTGRES_PASSWORD']
+
+
+class InboxCompose(StoppableCompose):
+    """Applies the incoming-folder overlay once the command has added it."""
+    def config(self, image=None):
+        result = super().config(image)
+        if any(str(item).endswith('compose.inboxes.yaml') for item in self.args):
+            root = self.env_file.read_text().split("INBOX_ROOT_HOST_PATH='")[-1].split("'")[0]
+            service = result['services']['raypage']
+            service['environment']['INBOX_CONFIG_FILE'] = '/inboxes/.inboxes.json'
+            service['volumes'].append({'type': 'bind', 'source': root, 'target': '/inboxes', 'read_only': True})
+        return result
+
+
+def inbox_installation(tmp_path):
+    (tmp_path / 'compose.inboxes.yaml').write_text('services: {}\n')
+    return installation(tmp_path, compose=InboxCompose)
+
+
+def test_inbox_add_mounts_the_parent_once_and_keeps_folders_configured_by_hand(tmp_path):
+    from scripts import raypage_inbox
+    target = inbox_installation(tmp_path)
+    earlier = {'scanner': {'label': 'Scanner', 'path': '/inbox', 'owner_email': 'owner@example.org'}}
+    (tmp_path / '.inboxes.json').write_text(json.dumps(earlier))
+    service = target.compose.base['services']['raypage']
+    service['environment']['INBOX_CONFIG_FILE'] = '/app/inboxes.json'
+    service['volumes'].append({'type': 'bind', 'source': str(tmp_path / '.inboxes.json'), 'target': '/app/inboxes.json'})
+    lines = []
+    for name in ('Accounting', 'a/b'):
+        with pytest.raises(scheduled_backup.BackupError, match='folder name'):
+            raypage_inbox.add(target, name, owner='owner@example.org', share='none')
+    for options, missing in (({'owner': 'not an address'}, '--owner'), ({}, '--owner'), ({'owner': 'o@example.org', 'share': 'ftp'}, '--share')):
+        with pytest.raises(scheduled_backup.BackupError, match=missing):
+            raypage_inbox.add(target, 'accounting', **{'share': 'none', **options})
+    assert not target.compose.calls and not (tmp_path / 'inboxes').exists()
+
+    raypage_inbox.add(target, 'accounting', owner=' Owner@Example.org ', label='Buchhaltung', share='none', out=lines.append)
+    raypage_inbox.add(target, 'personnel', owner='owner@example.org', share='none', out=lines.append)
+    registry = json.loads((tmp_path / 'inboxes/.inboxes.json').read_text())
+    assert registry == {**earlier,
+                        'accounting': {'label': 'Buchhaltung', 'path': '/inboxes/accounting', 'owner_email': 'owner@example.org'},
+                        'personnel': {'label': 'personnel', 'path': '/inboxes/personnel', 'owner_email': 'owner@example.org'}}
+    assert (tmp_path / 'inboxes/accounting').is_dir() and (tmp_path / 'inboxes/personnel').is_dir()
+    assert [call[0] for call in target.compose.calls] == ['up']  # One restart; the second folder needs none.
+    assert raypage.load_settings(tmp_path)['compose_files'] == ['compose.yaml', 'compose.inboxes.yaml']
+    assert target.compose.env_file.read_text().endswith(f"INBOX_ROOT_HOST_PATH='{tmp_path / 'inboxes'}'\n")
+    with pytest.raises(scheduled_backup.BackupError, match='already registered'):
+        raypage_inbox.add(target, 'accounting', owner='owner@example.org', share='none')
+    with pytest.raises(scheduled_backup.BackupError, match='configured by hand'):
+        raypage_inbox.remove(target, 'scanner')
+    # Without options every value is asked for; an unusable answer is asked again.
+    replies = iter(['Bad Name', 'archive', 'nobody', 'Owner@Example.org', '', 'none'])
+    raypage_inbox.add(target, ask=lambda prompt: next(replies), out=lines.append)
+    assert json.loads((tmp_path / 'inboxes/.inboxes.json').read_text())['archive'] == {
+        'label': 'archive', 'path': '/inboxes/archive', 'owner_email': 'owner@example.org'}
+    assert next(replies, None) is None and any('smb   a network share' in line for line in lines)
+    raypage_inbox.listing(target, out=lines.append, conf=tmp_path / 'missing.conf')
+    assert any(line.startswith('scanner:') and 'configured by hand' in line for line in lines)
+
+
+def test_inbox_start_failure_restores_the_previous_configuration(tmp_path):
+    from scripts import raypage_inbox
+    target = inbox_installation(tmp_path)
+    target.save()
+    original, record = target.compose.env_file.read_text(), (tmp_path / raypage.STATE).read_text()
+    healthy = target.docker.healthy
+    attempts = []
+
+    def unhealthy(*args, **kwargs):
+        attempts.append(args)
+        if len(attempts) == 1:
+            raise scheduled_backup.BackupError('Fictional start failure')
+        return healthy(*args, **kwargs)
+    target.docker.healthy = unhealthy
+    with pytest.raises(scheduled_backup.BackupError, match='Fictional start failure'):
+        raypage_inbox.add(target, 'accounting', owner='owner@example.org', share='none', out=lambda line: None)
+    assert target.compose.env_file.read_text() == original and (tmp_path / raypage.STATE).read_text() == record
+    assert len(attempts) == 2 and not any('compose.inboxes.yaml' in str(item) for item in target.compose.args)
+    assert not (tmp_path / 'inboxes/accounting').exists()
+
+
+def test_inbox_share_gives_each_folder_its_own_login_and_remove_keeps_files(tmp_path, monkeypatch):
+    from scripts import raypage_inbox
+    target = inbox_installation(tmp_path)
+    conf = tmp_path / 'smb.conf'
+    conf.write_text('[global]\n   workgroup = FICTIONAL\n[Existing]\n   path = /srv/existing\n')
+    accounts, owners, commands, lines = {}, {}, [], []
+    logins = set()
+
+    def run(*arguments, input=None):
+        commands.append((arguments, input))
+        if arguments[0] == 'pdbedit' and arguments[-1] not in logins:
+            raise scheduled_backup.BackupError('Fictional missing login')
+        if arguments[0] == 'useradd':
+            accounts[arguments[-1]] = types.SimpleNamespace(pw_uid=4000 + len(accounts))
+        if arguments[0] == 'smbpasswd':
+            (logins.discard if arguments[1] == '-x' else logins.add)(arguments[-1])
+        if arguments[0] == 'testparm':
+            assert '[global]' in Path(arguments[-1]).read_text()
+        return ''
+    secrets = iter(['short', 'fictional-password', 'different', 'fictional-password', 'fictional-password'])
+    options = dict(run=run, conf=conf, system='linux', out=lines.append)
+    with pytest.raises(scheduled_backup.BackupError, match='needs root'):
+        monkeypatch.setattr(raypage_inbox.shutil, 'which', lambda name: '/usr/bin/' + name)
+        raypage_inbox.add(target, 'accounting', owner='owner@example.org', **options)
+    monkeypatch.setattr(os, 'geteuid', lambda: 0)
+    monkeypatch.setattr(os, 'chown', lambda path, uid, gid: owners.__setitem__(Path(path).name, (uid, gid)))
+    monkeypatch.setattr(raypage_inbox.pwd, 'getpwnam', lambda name: accounts[name])
+    with pytest.raises(scheduled_backup.BackupError, match='already exists'):
+        raypage_inbox.add(target, 'existing', owner='owner@example.org', **options)
+    monkeypatch.setattr(raypage_inbox, 'closed_directory', lambda root: root)
+    with pytest.raises(scheduled_backup.BackupError, match='--root'):
+        raypage_inbox.add(target, 'accounting', owner='owner@example.org', **options)
+    assert not commands[1:] and not target.compose.calls and conf.read_text().count('[') == 2
+    monkeypatch.setattr(raypage_inbox, 'closed_directory', lambda root: None)
+
+    raypage_inbox.add(target, 'accounting', owner='owner@example.org', secret=lambda prompt: next(secrets), **options)
+    folder = tmp_path / 'inboxes/accounting'
+    text = conf.read_text()
+    assert f'[accounting]\n   comment = Raypage incoming folder\n   path = {folder}\n   valid users = scan-accounting\n' in text
+    assert text.startswith('[global]') and '[Existing]' in text and 'fictional-password' not in text
+    assert (tmp_path / 'smb.conf.before-raypage').read_text().count('[') == 2
+    assert owners['accounting'] == (4000, 10001) and folder.stat().st_mode & 0o7777 == 0o2750
+    assert (('smbpasswd', '-s', '-a', 'scan-accounting'), 'fictional-password\nfictional-password\n') in commands
+    assert not any('fictional-password' in item for arguments, _ in commands for item in arguments)
+    assert any('smb://' in line and line.endswith('/accounting)') for line in lines)
+    with pytest.raises(scheduled_backup.BackupError, match='its own'):
+        raypage_inbox.add(target, 'personnel', owner='owner@example.org', user='scan-accounting', **options)
+
+    raypage_inbox.set_password(target, 'accounting', secret=lambda prompt: 'another-fictional', **options)
+    assert commands[-1][1] == 'another-fictional\nanother-fictional\n'
+    (folder / 'scan.pdf').write_text('fictional')
+    raypage_inbox.remove(target, 'accounting', **options)
+    assert conf.read_text() == (tmp_path / 'smb.conf.before-raypage').read_text().rstrip('\n') + '\n\n'
+    assert json.loads((tmp_path / 'inboxes/.inboxes.json').read_text()) == {} and (folder / 'scan.pdf').is_file()
+    assert commands[-1][0] == ('smbpasswd', '-x', 'scan-accounting') and not logins

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.10
+
+- New host command `./raypage inbox add NAME --owner EMAIL` for further incoming folders. One parent folder is mounted read-only once; every incoming folder is a subfolder of it, so additional folders need no Compose change and no restart. On Linux hosts with Samba the command also creates a network share with its own login and password for each folder, so the login of one scanner cannot read the scans of another workspace. `inbox list`, `inbox password NAME` and `inbox remove NAME` manage them; removing keeps the files and the documents already imported. Without options the command asks for the folder name, owner account, label and kind of share; `--share none` registers a folder without a network share.
+- Incoming folders configured by hand through `compose.inbox.yaml` and `.inboxes.json` keep working and stay assigned. Existing installations need the updated host files (`raypage`, `scripts/`, `compose.inboxes.yaml`) once to use the command.
+- PostgreSQL remains on schema 9; upgrading from 0.2.9 requires no new configuration or data migration.
+
 ## 0.2.9
 
 - New installations start with one command: `./raypage setup` asks for the API token and for the intended access (this computer, local network or your HTTPS reverse proxy), writes `.token` and `.env` with a generated database password, starts the published release image instead of building on the host and prints the address to open. It checks that the chosen port is free and that the container can read the token.

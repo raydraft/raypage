@@ -224,3 +224,5 @@ raypage
 scripts/raypage.py
 tests/test_host_cli.py
 scripts/raypage_setup.py
+scripts/raypage_inbox.py
+compose.inboxes.yaml

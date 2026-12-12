@@ -596,6 +596,16 @@ def main(argv=None):
     item = commands.add_parser('reset-password', help='Set a new password for an account; briefly stops Raypage')
     item.add_argument('email')
     commands.add_parser('token', help='Set or replace the AI service token; briefly restarts Raypage')
+    item = commands.add_parser('inbox', help='Add, list or remove incoming folders and their network logins')
+    item.add_argument('action', choices=['add', 'list', 'password', 'remove'])
+    item.add_argument('name', nargs='?', help='Folder name, such as accounting (add asks when omitted)')
+    item.add_argument('--owner', help='Email of the Raypage account that may assign the folder (add; asked when omitted)')
+    item.add_argument('--label', help='Name shown in Raypage (add; default: the folder name)')
+    item.add_argument('--user', help='Network login for the share (add; default: scan-NAME)')
+    item.add_argument('--root', type=Path, help='Parent folder for all incoming folders (first add; default ./inboxes)')
+    item.add_argument('--share', choices=['smb', 'none'],
+                      help='Network share with its own login for the folder (add; default smb)')
+    item.add_argument('--yes', action='store_true', help='Do not ask for confirmation (remove)')
     item = commands.add_parser('logs', help='Show application logs')
     item.add_argument('--follow', '-f', action='store_true')
     item.add_argument('--tail', type=int, default=100)
@@ -672,6 +682,24 @@ def main(argv=None):
         if args.command == 'token':
             from scripts.raypage_setup import set_token
             return 0 if set_token(installation) else 1
+        if args.command == 'inbox':
+            from scripts import raypage_inbox
+            if args.action == 'list':
+                raypage_inbox.listing(installation)
+                return 0
+            if args.action == 'add':
+                raypage_inbox.add(installation, args.name, owner=args.owner, label=args.label, user=args.user,
+                                  root=args.root, share=args.share)
+                return 0
+            if not args.name:
+                parser.error('A folder name is required.')
+            if args.action == 'password':
+                raypage_inbox.set_password(installation, args.name)
+            elif confirm(f'Stop importing from {args.name} and remove its network share? Files are kept.', args.yes):
+                raypage_inbox.remove(installation, args.name)
+            else:
+                print('Nothing was changed.')
+            return 0
         if args.command == 'logs':
             return subprocess.run(['docker', *compose.args, 'logs', '--tail', str(args.tail),
                                    *(['--follow'] if args.follow else []), 'raypage'], cwd=project).returncode
