@@ -19,6 +19,48 @@ From then on, install the newest ready release with:
 
 The command shows the installed and the new version, asks for confirmation, checks that the backup directory can be used by the image user and by your account, and then runs the procedure described below with the registered files. Use `--version 0.2.1` for a specific release and `--yes` to skip the prompt. Update backups are stored in `.work/update-backups` inside the installation directory. On Linux the command usually needs `sudo`, because backups are written by the image user and verified by the host account. `./raypage` can be started from any directory; it manages the installation it is located in.
 
+## Repair host commands
+
+If an installed command fails to import a Python module, use the independent repair entry point. Run these commands from the registered installation as its owner, using an account with Docker access. You need Python 3.11 or later, a local Docker daemon, internet access and a current [GitHub CLI](https://cli.github.com/) with [attestation verification](https://cli.github.com/manual/gh_attestation_verify). No GitHub login is needed for the public verification bundle. Normal use and updates do not require GitHub CLI.
+
+```sh
+./raypage repair --check
+./raypage repair
+./raypage doctor
+```
+
+The check compares the launcher and the fixed list of Python host commands with signed hashes. A nonzero exit means a difference or an unsuccessful check. Repair asks before replacing changed commands, including any local edits to those commands. Use `--yes` for unattended confirmation. It requires the registered application container to exist, running or stopped. The installation path must match the directory recorded by Compose when it created the container. If you moved the installation, check that path before repair. It never starts the repair image or restarts the application.
+
+The repair tool verifies the release metadata with GitHub CLI against the exact repository, publication workflow, tag, revision, issuer and repair predicate. It downloads the official image by digest and checks the extracted commands against the signed hashes. For releases from 0.2.15 onward the revision and local application image must also match. Locally built or repackaged images are unsupported. If verification fails, check the selected installation, tools and network. There is no unsigned fallback.
+
+A private `.raypage/repair-*` directory holds copies of changed commands and `original.json` records their original modes or absence. Each replacement is atomic. The tool verifies the results and attempts to restore the previous files on error. Keep the backup until verification succeeds. After power loss or a forced stop, inspect the maintenance helper as described in [backup recovery](SCHEDULED_BACKUPS.md#failure-recovery-and-restore-rehearsal). A repair helper has the `org.raypage.repair` label. After confirming that the previous process has stopped, remove only its stale helper and rerun the verified repair to finish replacing any remaining commands.
+
+Repair leaves the database, archive, accounts, Compose files, installation settings, tokens, incoming folders and update recovery records untouched. It cannot reverse a migration or clear a maintenance lock. Resolve any [interrupted update](#find-the-backup-and-recover) before normal operation. Offline account commands, including password resets, also require readable recovery records and a Compose configuration matching the deployed application. Treat the host, installation owner and Docker daemon as trusted. If compromise is suspected, recover on a trusted host.
+
+### Verified bootstrap
+
+Use this procedure if the launcher or repair module itself is missing or damaged. It also brings the host commands of registered 0.2.8 through 0.2.14 installations to 0.2.15 without upgrading the application. Then run the normal update to upgrade the application with its mandatory backup. For installations on a later signed release, set `tag` to the exact installed release tag. The script runs only if its separate verification succeeds.
+
+```sh
+(
+  set -eu
+  tag=v0.2.15
+  temp=$(mktemp -d)
+  trap 'rm -rf "$temp"' EXIT
+  source=https://github.com/raydraft/raypage
+  for file in repair.py raypage-repair.sigstore.json; do
+    curl -fsSL --proto '=https' --proto-redir '=https' \
+      "$source/releases/download/$tag/$file" -o "$temp/$file"
+  done
+  GH_HOST=github.com gh attestation verify "$temp/repair.py" --repo raydraft/raypage \
+    --bundle "$temp/raypage-repair.sigstore.json" --deny-self-hosted-runners \
+    --cert-identity "$source/.github/workflows/publish.yml@refs/tags/$tag" \
+    --cert-oidc-issuer https://token.actions.githubusercontent.com \
+    --source-ref "refs/tags/$tag" --predicate-type "$source/repair/v1"
+  python3 -I -S "$temp/repair.py" --project-dir "$PWD"
+)
+```
+
 ## Updating an active Cloudflare Tunnel from 0.2.13
 
 The original 0.2.13 and first 0.2.14 host runners reject the second application network before downloading an update. This also blocks scheduled backups and disabling the tunnel. If you see `This runner requires exactly one Docker network for the application` with Raypage's Cloudflare Tunnel, leave the tunnel connected. Replace only the affected host script from the installation directory. The checks below stop if the local file was customized or the download differs from the corrected version.

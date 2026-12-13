@@ -33,6 +33,11 @@ async function openLanWorkspace(page: Page, baseURL: string, withDocument = fals
   return { "X-Workspace-ID": workspace.id };
 }
 
+// Let in-flight LAN proxy responses finish before Playwright disposes their request context.
+test.afterEach(async ({ page }) => {
+  await page.unrouteAll({ behavior: "wait" });
+});
+
 test.beforeEach(() => {
   test.skip(process.env.RAYPAGE_LIVE_TEST === "1", "Offline fixture test.");
 });

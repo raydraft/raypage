@@ -14,6 +14,12 @@ Version 0.2.0 prepares the documented single-instance deployment for personal ar
 
 Track evidence and remaining limits in [release verification](RELEASE_CHECKLIST.md). These criteria are not a compliance certification or a claim of unlimited capacity. Optional SMTP delivery into an external mailbox remains a check for the configured mail service; the release tests use actual loopback SMTP/TLS and fictional recipients.
 
+## Repair provenance
+
+Protect release tags and review the publication workflow before publishing. The candidate job has no signing permission. After its Docker rehearsals succeed, an isolated job runs [actions/attest](https://github.com/actions/attest) on the bootstrap and release manifest with the Raypage repair predicate. The manifest binds the tested multi-platform digest to the SHA-256 hashes of the launcher and host Python modules. Keep the allowlist in `scripts/repair.py` and the image's `/app/host` contents aligned.
+
+The job verifies both subjects using the host policy. Publication takes the signed files from that job, checks the registry digest, uploads `repair.py` and `raypage-repair.sigstore.json`, then uploads `raypage-release.json` last. If uploads fail, rerun the failed publication job with the same tested digest and signed artifact. Existing assets must match byte for byte. Never overwrite an existing version. After publication test the [verified bootstrap](UPDATES.md#verified-bootstrap) on a disposable installation.
+
 ## Prepare a candidate
 
 Public documentation and PR descriptions should describe product behavior, reproducible verification and known limits. Keep internal working notes, review conversations, tool attribution and iteration history outside published project material.

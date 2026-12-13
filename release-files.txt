@@ -202,6 +202,8 @@ tests/test_scheduled_backup.py
 .github/workflows/publish.yml
 scripts/release_info.py
 scripts/release_metadata.py
+scripts/repair.py
+tests/test_repair.py
 scripts/update.py
 backend/updates.py
 frontend/src/updates.tsx

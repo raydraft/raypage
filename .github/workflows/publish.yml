@@ -14,12 +14,14 @@ jobs:
     with:
       release_tag: ${{ github.event.release.tag_name }}
 
-  publish:
+  candidate:
     needs: verify
+    outputs:
+      digest: ${{ steps.image.outputs.digest }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     permissions:
-      contents: write
+      contents: read
       packages: write
     env:
       RELEASE_TAG: ${{ github.event.release.tag_name }}
@@ -72,18 +74,93 @@ jobs:
           python3 scripts/release_metadata.py --tag "$RELEASE_TAG" --revision "$GITHUB_SHA" --digest "$IMAGE_DIGEST" --output .work/release/raypage-release.json
           sudo python3 tests/upgrade/run.py --manifest .work/release/raypage-release.json --baseline "$BASELINE" "ghcr.io/raydraft/raypage@$IMAGE_DIGEST" combined
           docker run --rm --platform linux/arm64 --network none "ghcr.io/raydraft/raypage@$IMAGE_DIGEST" python -c 'import backend.main'
+
+  attest:
+    needs: candidate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    outputs:
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+    env:
+      RELEASE_TAG: ${{ github.event.release.tag_name }}
+      IMAGE_DIGEST: ${{ needs.candidate.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Bind host command hashes to the tested digest
+        run: |
+          python3 scripts/release_metadata.py --tag "$RELEASE_TAG" --revision "$GITHUB_SHA" --digest "$IMAGE_DIGEST" --output signed/raypage-release.json
+          cp scripts/repair.py signed/repair.py
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        id: sign
+        with:
+          subject-path: |
+            signed/raypage-release.json
+            signed/repair.py
+          predicate-type: https://github.com/raydraft/raypage/repair/v1
+          predicate: '{}'
+          create-storage-record: false
+      - name: Verify both subjects with the host policy
+        env:
+          BUNDLE: ${{ steps.sign.outputs.bundle-path }}
+        run: |
+          cp "$BUNDLE" signed/raypage-repair.sigstore.json
+          python3 - <<'PYTHON'
+          import os
+          from scripts.repair import verify, MANIFEST
+          for name in (MANIFEST, 'repair.py'):
+              verify('signed/' + name, os.environ['BUNDLE'], os.environ['RELEASE_TAG'], os.environ['GITHUB_SHA'])
+          PYTHON
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: upload
+        with:
+          name: signed-repair-${{ github.run_attempt }}
+          path: signed/
+          if-no-files-found: error
+
+  publish:
+    needs: [candidate, attest]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      packages: write
+    env:
+      RELEASE_TAG: ${{ github.event.release.tag_name }}
+      IMAGE_DIGEST: ${{ needs.candidate.outputs.digest }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.attest.outputs.artifact }}
+          merge-multiple: true
+          path: signed
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ github.token }}
       - name: Tag the tested digest and publish metadata last
-        env:
-          IMAGE_DIGEST: ${{ steps.image.outputs.digest }}
         run: |
           image=ghcr.io/raydraft/raypage
-          docker buildx imagetools create --tag "$image:$RELEASE_TAG" "$image@$IMAGE_DIGEST"
+          if ! docker buildx imagetools inspect "$image:$RELEASE_TAG" 2> /tmp/tag-error; then
+            grep -E '(: not found|manifest unknown)$' /tmp/tag-error
+            docker buildx imagetools create --tag "$image:$RELEASE_TAG" "$image@$IMAGE_DIGEST"
+          fi
           docker logout ghcr.io
           docker buildx imagetools inspect --raw "$image:$RELEASE_TAG" > /tmp/raypage-release-index.json
           echo "${IMAGE_DIGEST#sha256:}  /tmp/raypage-release-index.json" | sha256sum -c -
-          gh release upload "$RELEASE_TAG" .work/release/raypage-release.json
+          for file in repair.py raypage-repair.sigstore.json raypage-release.json; do
+            if gh release download "$RELEASE_TAG" -p "$file" -O "/tmp/$file"; then
+              cmp "signed/$file" "/tmp/$file"
+            else
+              gh release upload "$RELEASE_TAG" "signed/$file"
+            fi
+          done
