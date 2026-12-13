@@ -73,6 +73,8 @@ With an HTTPS reverse proxy, set `APP_ORIGIN` to the public HTTPS origin and `CO
 
 For existing installations, this option requires the updated Compose file on the host. Updating only the application image does not change host-side port mappings.
 
+The default Uvicorn INFO level shows login decisions. Higher log levels hide these entries. Requests rejected before the login handler and unexpected server errors may have no login entry. To check which address the login limiter uses, run `docker compose logs --since 5m raypage | grep 'LOGIN '` after signing in. The ordinary access log shows the direct peer. In login entries, `client` is the address used for the IP limit and `proxy` is the trusted peer (`-` for direct requests). If both addresses match, check forwarding before relying on separate IP limits. Missing or invalid forwarding data leaves the proxy address in use. Compare log entries from two different internet connections. The email limit also applies across IP addresses. See [log privacy](PRIVACY.md).
+
 ### Optional direct LAN access alongside HTTPS
 
 For a trusted IPv4 LAN, keep the public address for invitations and password resets and add a direct fallback. Example for a host on a /24 network:

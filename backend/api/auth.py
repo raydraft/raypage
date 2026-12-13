@@ -1,5 +1,7 @@
 """Initial setup, login and sessions."""
 from __future__ import annotations
+import ipaddress
+import logging
 from fastapi import BackgroundTasks, Depends, HTTPException, Request, Response
 from .. import mailer, mfa
 from ..account_recovery import deliver_reset, replace_password
@@ -10,6 +12,15 @@ from ..security import session_token, COOKIE_NAME, DUMMY_HASH, LoginLimiter, cre
 from .dependencies import EMAIL_RE, NO_STORE, get_conn, secure_cookie, set_session_cookie
 from .schemas import Credentials, PasswordChangeIn, PasswordResetRequestIn, PasswordResetIn, RevokeSessionsIn
 
+login_log = logging.getLogger("uvicorn.error.raypage.login")
+
+
+def _log_address(value):
+    # Never include arbitrary header text or an IPv6 zone identifier in logs.
+    try:
+        return str(ipaddress.ip_address(value.split("%", 1)[0]))
+    except ValueError:
+        return "?"
 
 
 def register_routes(app):
@@ -62,31 +73,44 @@ def register_routes(app):
     def auth_login(body: Credentials, request: Request, response: Response, conn=Depends(get_conn)):
         email = body.email.strip().lower()
         ip = request.client.host if request.client else "?"
+        proxy = request.scope.get("raypage_proxy")
+
+        def log_login(outcome, reason):
+            login_log.info("LOGIN %s client=%s proxy=%s reason=%s", outcome,
+                           _log_address(ip), _log_address(proxy) if proxy else "-", reason)
+
         keys = (f"ip:{ip}", f"mail:{email}")
         limiter: LoginLimiter = app.state.limiter
-        if limiter.blocked(*keys):
+        blocked = limiter.blocked_key(*keys)
+        if blocked is not None:
+            log_login("BLOCKED", "ip_rate_limit" if blocked == keys[0] else "email_rate_limit")
             raise HTTPException(429, "Zu viele Anmeldeversuche. Bitte später erneut versuchen.")
         row = conn.execute("SELECT id,email,password_hash FROM users WHERE email=?", (email,)).fetchone()
         ok = verify_password(row["password_hash"] if row else DUMMY_HASH, body.password) and row is not None
         ok = ok and active_account(conn, row['id'])
         if not ok:
             limiter.fail(*keys)
+            log_login("FAILED", "credentials")
             raise HTTPException(401, "E-Mail oder Passwort ist falsch.")
         purge_expired(conn)
         conn.begin_write()
         try:
             current = conn.execute('SELECT password_hash FROM users WHERE id=?', (row['id'],)).fetchone()
             if current is None or current['password_hash'] != row['password_hash'] or not active_account(conn, row['id']):
+                log_login("FAILED", "credentials")
                 raise HTTPException(401, "E-Mail oder Passwort ist falsch.")
             if mfa.enabled(conn, row['id']):
                 if not body.mfa_code:
                     conn.rollback()
+                    log_login("PENDING", "mfa_required")
                     response.headers.update(NO_STORE)
                     return {"mfa_required": True}
                 if not app.state.mfa_limiter.consume(row['id']):
+                    log_login("BLOCKED", "mfa_rate_limit")
                     raise HTTPException(429, "Zu viele Versuche. Bitte später erneut versuchen.")
                 if not mfa.verify_factor(conn, settings.data_dir, row['id'], body.mfa_code):
                     limiter.fail(*keys)
+                    log_login("FAILED", "mfa")
                     raise HTTPException(401, "Der Sicherheitscode ist ungültig oder wurde bereits verwendet. Bitte verwende einen neuen Code.")
             token = create_session(conn, settings, row["id"], request)
             conn.execute('COMMIT')
@@ -96,6 +120,7 @@ def register_routes(app):
         limiter.reset(*keys)
         app.state.mfa_limiter.reset(row['id'])
         set_session_cookie(request, response, settings, token)
+        log_login("SUCCESS", "authenticated")
         response.headers.update(NO_STORE)
         return profile(conn, row)
 

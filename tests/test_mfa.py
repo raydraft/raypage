@@ -144,7 +144,8 @@ def test_recovery_code_is_consumed_once_under_concurrent_login(app, client, cloc
         assert sorted(pool.map(lambda _: attempt(), range(2))) == [200, 401]
 
 
-def test_correct_password_does_not_reset_factor_limit(app, client, clock):
+def test_correct_password_does_not_reset_factor_limit(app, client, clock, caplog):
+    caplog.set_level("INFO", logger="uvicorn.error.raypage.login")
     _, codes = enroll(client, clock)
     client.post('/api/auth/logout')
     for _ in range(5):
@@ -153,6 +154,7 @@ def test_correct_password_does_not_reset_factor_limit(app, client, clock):
     assert login(client, codes[0]).status_code == 429
     app.state.limiter.reset('ip:testclient', 'mail:a@example.org')
     assert login(client, codes[0]).status_code == 429  # Independent per-account factor budget.
+    assert any(m.endswith('reason=mfa_rate_limit') for m in caplog.messages)
 
 
 def test_password_reset_and_invitation_cannot_bypass_mfa(app, client, second_client, clock):
@@ -436,3 +438,16 @@ def test_startup_discards_expired_unconfirmed_enrollment(app, clock):
     with TestClient(restarted, base_url='http://localhost') as client:
         assert login(client).status_code == 200
         assert client.post('/api/auth/mfa/setup', json={'current_password': PASSWORD}).status_code == 200
+
+
+def test_login_log_distinguishes_factor_and_omits_secrets(client, clock, caplog):
+    _, codes = enroll(client, clock)
+    caplog.set_level("INFO", logger="uvicorn.error.raypage.login")
+    assert login(client).json() == {'mfa_required': True}
+    assert login(client, 'wrong-code').status_code == 401
+    assert login(client, codes[0]).status_code == 200
+    messages = [r.getMessage() for r in caplog.records if r.name == 'uvicorn.error.raypage.login']
+    assert [m.split()[1] for m in messages] == ['PENDING', 'FAILED', 'SUCCESS']
+    assert messages[1].endswith('reason=mfa')
+    for secret in (PASSWORD, 'a@example.org', 'wrong-code', codes[0], client.cookies.get(COOKIE_NAME)):
+        assert secret not in '\n'.join(messages)

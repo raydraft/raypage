@@ -37,7 +37,7 @@ def test_operator_scope_confirmation_and_self_protection(client, second_client):
     assert account(client)['disabled_at'] is None
 
 
-def test_disable_revokes_sessions_resets_invites_and_unblock_requires_login(app, client, second_client):
+def test_disable_revokes_sessions_resets_invites_and_unblock_requires_login(app, client, second_client, caplog):
     target = account(client)
     cookie = second_client.cookies.get(COOKIE_NAME)
     workspace = client.get('/api/workspaces').json()[0]['id']
@@ -48,7 +48,9 @@ def test_disable_revokes_sessions_resets_invites_and_unblock_requires_login(app,
     assert state(client, target['id']).json()['changed'] is True
     assert state(client, target['id']).json()['changed'] is False
     assert second_client.get('/api/documents').status_code == 401
+    caplog.set_level("INFO", logger="uvicorn.error.raypage.login")
     assert second_client.post('/api/auth/login', json={'email': target['email'], 'password': PASSWORD}).status_code == 401
+    assert any(m.startswith('LOGIN FAILED ') and m.endswith('reason=credentials') for m in caplog.messages)
     assert second_client.post('/api/auth/password-reset/complete', json={'token': 'fictional-reset-token-that-is-long-enough', 'new_password': PASSWORD}).status_code == 400
     assert second_client.post('/api/invites/accept', json={'token': invite['token'], 'password': PASSWORD}).status_code == 404
     with closing(connect(app.state.settings.database_url)) as conn:

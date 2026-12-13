@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.14
+
+- Login entries in the application container log show the IP address used for rate limiting, the trusted proxy IP when present, and whether the login succeeded, failed, needs a second factor or was blocked. Blocked entries distinguish IP, email and second-factor limits.
+- These entries include IP addresses. Limit access and configure log retention. They omit email addresses, passwords, security codes and session tokens.
+- No configuration changes or database migration are required. PostgreSQL remains on schema 11.
+
 ## 0.2.13
 
 - `./raypage tunnel setup cloudflare` connects an existing Compose installation to a dedicated Cloudflare Tunnel. The connector is optional. Its public route is configured separately in Cloudflare, which terminates HTTPS. `tunnel status`, `disable`, `enable` and `remove` manage the local connector. Existing inbox overlays and the base network settings are retained.
