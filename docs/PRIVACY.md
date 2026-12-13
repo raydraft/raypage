@@ -52,3 +52,7 @@ The German **Chat speichern** switch defaults to enabled. When disabled, Raypage
 Bulk conversation deletion requires explicit confirmation and applies only to the current user's stored conversations in the selected workspace. Documents, other members' conversations and other workspaces remain intact. Existing operator backups are separate from live database deletion.
 
 Invitation creation rejects addresses of disabled accounts. Workspace owners who know an address can therefore infer that such an account exists and is disabled from that rejection. Automatic invitation revocations are attributed to server administration in workspace logs; the initiating operator is retained in the instance account event.
+
+## Optional Cloudflare Tunnel
+
+Enabling the connector sends traffic for the published hostname through Cloudflare, which terminates HTTPS and can process documents, credentials, chat content and connection metadata. Direct LAN requests bypass the tunnel. Selecting a LAN address for an invitation includes the private address in the link and in any requested invitation email. Direct HTTP is unencrypted.

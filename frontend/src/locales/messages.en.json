@@ -1,4 +1,7 @@
 {
+  "Ein Workspace erfordert Zwei-Faktor-Authentifizierung.": "A workspace requires two-factor authentication.",
+  "Bitte richte zuerst die Zwei-Faktor-Authentifizierung ein.": "Set up two-factor authentication first.",
+  "Keine lokale Adresse eingerichtet.": "No local address configured.",
   "Nicht gefunden.": "Not found.",
   "Ungültige Kennung.": "Invalid identifier.",
   "Nur der Besitzer des Workspaces darf das.": "Only the workspace owner can do this.",

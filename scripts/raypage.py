@@ -617,6 +617,9 @@ def main(argv=None):
     item = commands.add_parser('reset-password', help='Set a new password for an account; briefly stops Raypage')
     item.add_argument('email')
     commands.add_parser('token', help='Set or replace the AI service token; briefly restarts Raypage')
+    item = commands.add_parser('tunnel', help='Manage the optional Cloudflare connector')
+    item.add_argument('action', choices=['setup', 'status', 'enable', 'disable', 'remove'])
+    item.add_argument('provider', nargs='?', choices=['cloudflare'])
     item = commands.add_parser('inbox', help='Add, list or remove incoming folders and their network logins')
     item.add_argument('action', choices=['add', 'list', 'password', 'remove'])
     item.add_argument('name', nargs='?', help='Folder name, such as accounting (add asks when omitted)')
@@ -668,6 +671,10 @@ def main(argv=None):
             return 0
         installation = Installation(project, docker, load_settings(project))
         compose = installation.compose
+        if args.command == 'tunnel':
+            from scripts import raypage_tunnel
+            raypage_tunnel.run(installation, args.action, args.provider)
+            return 0
         if args.command == 'status':
             return 0 if status(installation) else 1
         if args.command == 'doctor':

@@ -206,7 +206,7 @@ def test_host_grant_revokes_sessions_and_protects_last_operator(app, client, sec
     assert second_client.get('/api/admin/accounts').status_code == 200
 
 
-@pytest.mark.parametrize('version', [2, 3, 4, 5, 6, 7, 8, 9])
+@pytest.mark.parametrize('version', [2, 3, 4, 5, 6, 7, 8, 9, 10, 11])
 def test_backup_restore_administration_and_old_schema(app, tmp_path, version):
     from scripts.backup import create_backup, restore_backup
     from scripts.manage_accounts import manage
@@ -217,14 +217,14 @@ def test_backup_restore_administration_and_old_schema(app, tmp_path, version):
     assert manage(settings.data_dir, settings.database_url, 'list')[0]['is_operator']
     source = tmp_path / 'current.zip'
     create_backup(settings.data_dir, source, settings.database_url)
-    if version < 9:
+    if version < 11:
         previous = tmp_path / 'previous.zip'
         with zipfile.ZipFile(source) as src, zipfile.ZipFile(previous, 'w') as dst:
             metadata = json.loads(src.read('backup.json'))
             metadata['database']['schema_version'] = version
             removed = set()
             replacement = {}
-            for table in ('workspace_defaults', *(('workspace_token_calls', 'workspace_token_months', 'workspace_token_budgets') if version < 8 else ()), *(('mfa_recovery_codes', 'user_mfa') if version < 6 else ())):
+            for table in (*(('workspace_defaults',) if version < 9 else ()), *(('workspace_token_calls', 'workspace_token_months', 'workspace_token_budgets') if version < 8 else ()), *(('mfa_recovery_codes', 'user_mfa') if version < 6 else ())):
                 removed.add(f'db/tables/{table}.csv')
                 del metadata['database']['tables'][table]
                 del metadata['sha256'][f'db/tables/{table}.csv']
@@ -234,12 +234,14 @@ def test_backup_restore_administration_and_old_schema(app, tmp_path, version):
                     del metadata['database']['tables'][table]
                     del metadata['sha256'][f'db/tables/{table}.csv']
             import csv, hashlib, io
-            for table in ('admin_events', 'workspace_invites'):
+            for table in ('admin_events', 'workspace_invites', 'workspace_members'):
                 if table not in metadata['database']['tables']:
                     continue
                 name = f'db/tables/{table}.csv'
                 fields = metadata['database']['tables'][table]['columns']
-                excluded = ({'previous_role', 'new_role'} if table == 'admin_events' else {'role'}) if version < 7 else set()
+                excluded = {'require_mfa'} if table != 'admin_events' else set()
+                if version < 7 and table != 'workspace_members':
+                    excluded.update({'previous_role', 'new_role'} if table == 'admin_events' else {'role'})
                 if table == 'admin_events' and version < 5:
                     excluded.update(('document_id', 'version_id', 'version_number', 'changed_fields', 'origin'))
                 if table == 'admin_events' and version == 3:

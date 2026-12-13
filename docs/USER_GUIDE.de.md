@@ -76,6 +76,8 @@ Oben neben dem Logo kannst du den **Workspace wechseln**. Über das Symbol **Wor
 - Gespräche bleiben pro Benutzer und Workspace privat. Beim Wechsel werden die offene Unterhaltung und Dokumentansicht zurückgesetzt. Der zuletzt gewählte Workspace wird pro Benutzer in diesem Browser gemerkt; andere Tabs behalten ihren eigenen Kontext.
 - Der Eigentümer erstellt Einladungslinks für eine bestimmte E-Mail-Adresse, widerruft offene Einladungen und entfernt Mitglieder. Den Eigentümer selbst kann man nicht entfernen.
 - Einladungslinks sind einmalig verwendbar und sieben Tage gültig. Du gibst sie selbst weiter oder wählst bei eingerichtetem SMTP ausdrücklich den E-Mail-Versand. Neue Benutzer legen darüber ihr Passwort fest, bestehende Benutzer melden sich mit ihrem eigenen Konto an. Die E-Mail-Adresse dient als lokale Konto-ID; der Link ist der Zugangsnachweis, eine separate E-Mail-Verifizierung findet nicht statt.
+- Bei parallelem LAN- und HTTPS-Zugang kannst du die Adresse für den Einladungslink auswählen. Die öffentliche Adresse ist vorausgewählt. Die Wahl gilt für Kopieren und E-Mail-Versand und beschränkt spätere Anmeldungen nicht. Passwortlinks verwenden weiterhin die öffentliche Adresse.
+- Mit **Zwei-Faktor-Authentifizierung erforderlich** verpflichtest du das Mitglied für die Dauer seiner Mitgliedschaft zur Nutzung einer Authenticator-App. Neue Konten richten sie nach der Passwortvergabe ein. Bestehende Konten aktivieren sie vor dem Beitritt. Sichere die einmal angezeigten Wiederherstellungscodes.
 - Nach dem Entfernen verliert ein Mitglied den Zugriff. Seine hochgeladenen Dokumente bleiben im gemeinsamen Archiv. Seine privaten Workspace-Chats bleiben gespeichert und sind bei einem späteren erneuten Beitritt wieder zugänglich.
 
 Beim ausdrücklichen Import sehr alter SQLite-Archive werden Konten, Dokumente, Versionen und Chats ohne Workspace in einer temporären Kopie einem **Persönlichen Workspace** zugeordnet. Bereits vorhandene Zuordnungen bleiben erhalten. Der Import verändert weder die ursprüngliche SQLite-Datei noch die PDF-Dateien und wird nicht automatisch beim Start ausgeführt.
@@ -83,6 +85,8 @@ Beim ausdrücklichen Import sehr alter SQLite-Archive werden Konten, Dokumente, 
 Der Docker-Dienst bleibt auf `localhost` beschränkt. Einladungen lassen sich auf demselben Rechner mit einem zweiten Browserprofil testen. Für Kollegen auf anderen Rechnern muss dieselbe Instanz über eine gemeinsame Adresse erreichbar gemacht werden; Netzwerkfreigabe und HTTPS sind durch die Workspace-Funktion nicht eingerichtet.
 
 Für den parallelen Betrieb über eine öffentliche HTTPS-Adresse und eine lokale IP gibt es einen [optionalen LAN-Zugang](OPERATIONS.md#optional-direct-lan-access-alongside-https). Melde dich an beiden Adressen separat an. Auch bei einem Tunnelausfall kannst du die lokale Adresse direkt öffnen. Einladungslinks verwenden weiterhin die öffentliche Adresse. Verwende den unverschlüsselten HTTP-Zugang nur in einem vertrauenswürdigen Heimnetz.
+
+Optional kannst du mit `./raypage tunnel setup cloudflare` einen eigenen Cloudflare-Tunnel einrichten. Cloudflare entschlüsselt dabei den HTTPS-Verkehr. Die [Betriebsanleitung](OPERATIONS.md#optional-cloudflare-tunnel) beschreibt die Einrichtung und das Entfernen. Der lokale Betrieb und andere Reverse Proxys funktionieren weiterhin ohne Cloudflare.
 
 ## Dokumente löschen und wiederherstellen
 

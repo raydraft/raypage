@@ -2,7 +2,7 @@
 from __future__ import annotations
 from fastapi import Depends, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
-from .. import mailer, token_budget
+from .. import mailer, mfa, token_budget
 from ..administration import AdministrationError, cancel_jobs, change_member_role, record
 from ..upload_jobs import try_cleanup_finished_jobs
 from ..db import ensure_personal_workspace
@@ -58,9 +58,10 @@ def register_routes(app):
     @app.get("/api/workspaces/{workspace_id}/members")
     def list_members(workspace_id: str, user=Depends(get_user), conn=Depends(get_conn)):
         require_member(conn, user, workspace_id)
-        return [{"id": r["id"], "email": r["email"], "role": r["role"], "created_at": r["created_at"]}
+        return [{"id": r["id"], "email": r["email"], "role": r["role"], "created_at": r["created_at"],
+                 **({"require_mfa": True} if r["require_mfa"] else {})}
                 for r in conn.execute(
-                    "SELECT u.id,u.email,m.role,m.created_at FROM workspace_members m JOIN users u ON u.id=m.user_id "
+                    "SELECT u.id,u.email,m.role,m.created_at,m.require_mfa FROM workspace_members m JOIN users u ON u.id=m.user_id "
                     "WHERE m.workspace_id=? ORDER BY (m.role='owner') DESC, m.created_at, m.rowid", (workspace_id,))]
 
     @app.put("/api/workspaces/{workspace_id}/members/{member_id}/role")
@@ -120,8 +121,8 @@ def register_routes(app):
     @app.get("/api/workspaces/{workspace_id}/invites")
     def list_invites(workspace_id: str, user=Depends(get_user), conn=Depends(get_conn)):
         require_owner(conn, user, workspace_id)
-        return [{"id": r["id"], "email": r["email"], "expires_at": r["expires_at"], "role": r["role"]} for r in conn.execute(
-            "SELECT id,email,expires_at,role FROM workspace_invites WHERE workspace_id=? AND expires_at>? "
+        return [{"id": r["id"], "email": r["email"], "expires_at": r["expires_at"], "role": r["role"], "require_mfa": r["require_mfa"]} for r in conn.execute(
+            "SELECT id,email,expires_at,role,require_mfa FROM workspace_invites WHERE workspace_id=? AND expires_at>? "
             "ORDER BY created_at, rowid", (workspace_id, now_iso()))]
 
     mail_limiter = LoginLimiter(limit=10, window=3600)
@@ -129,7 +130,10 @@ def register_routes(app):
     @app.get("/api/workspaces/{workspace_id}/invitation-options")
     def invitation_options(workspace_id: str, user=Depends(get_user), conn=Depends(get_conn)):
         require_owner(conn, user, workspace_id)
-        return mailer.status()
+        options = mailer.status()
+        if settings.local_origin:
+            options.update(public=settings.app_origin, local=settings.local_origin)
+        return options
 
     @app.post("/api/workspaces/{workspace_id}/invites")
     def create_invite(workspace_id: str, body: InviteIn, user=Depends(get_user), conn=Depends(get_conn)):
@@ -137,6 +141,9 @@ def register_routes(app):
         email = body.email.strip().lower()
         if not EMAIL_RE.match(email) or not mailer.address_valid(email):
             raise HTTPException(422, "Bitte eine gültige E-Mail-Adresse angeben.")
+        local = settings.local_origin if body.address == "local" else None
+        if body.address == "local" and not local:
+            raise HTTPException(422, "Keine lokale Adresse eingerichtet.")
         if body.send_email:
             if not mailer.status()["email_available"]:
                 raise HTTPException(422, "Mailversand ist nicht eingerichtet. Bitte einen Einladungslink erstellen.")
@@ -162,9 +169,9 @@ def register_routes(app):
                     record(conn, 'invitation.revoked', user['id'], invitation['id'], workspace_id,
                            invitation_id=invitation['id'], invitation_email=invitation['email'])
             conn.execute('DELETE FROM workspace_invites WHERE workspace_id=? AND expires_at<=?', (workspace_id, now.isoformat()))
-            conn.execute("INSERT INTO workspace_invites(id,workspace_id,email,token_hash,created_at,expires_at,created_by,role) "
-                         "VALUES(?,?,?,?,?,?,?,?)", (iid, workspace_id, email, token_hash(token), now.isoformat(),
-                                                   expires, user["id"], body.role))
+            conn.execute("INSERT INTO workspace_invites(id,workspace_id,email,token_hash,created_at,expires_at,created_by,role,require_mfa) "
+                         "VALUES(?,?,?,?,?,?,?,?,?)", (iid, workspace_id, email, token_hash(token), now.isoformat(),
+                                                   expires, user["id"], body.role, body.require_mfa))
             record(conn, 'invitation.created', user['id'], iid, workspace_id, invitation_id=iid, invitation_email=email, new_role=body.role)
             conn.execute("COMMIT")
         except BaseException:
@@ -172,12 +179,11 @@ def register_routes(app):
             raise
         delivery = "not_requested"
         error = None
-        link = mailer.invitation_url(token)
+        link = mailer.invitation_url(token, local)
         if body.send_email:
             try:
                 name = conn.execute("SELECT name FROM workspaces WHERE id=?", (workspace_id,)).fetchone()["name"]
-                link = mailer.invitation_url(token)
-                mailer.send_invitation(email, name, token)
+                mailer.send_invitation(email, name, token, local)
                 delivery = "sent"
             except Exception:  # Never lose the committed invitation link to a delivery failure.
                 delivery = "failed"
@@ -213,7 +219,7 @@ def register_routes(app):
         if len(token) < 20:
             return None
         return conn.execute(
-            "SELECT i.id,i.workspace_id,i.email,i.expires_at,i.role,w.name FROM workspace_invites i "
+            "SELECT i.id,i.workspace_id,i.email,i.expires_at,i.role,i.require_mfa,w.name FROM workspace_invites i "
             "JOIN workspaces w ON w.id=i.workspace_id WHERE i.token_hash=? AND i.expires_at>?",
             (token_hash(token), now_iso())).fetchone()
 
@@ -231,7 +237,7 @@ def register_routes(app):
     def inspect_invite(body: TokenIn, request: Request, conn=Depends(get_conn)):
         inv = invite_guard(request, conn, body.token)
         return JSONResponse({"workspace_name": inv["name"], "email": inv["email"],
-                             "expires_at": inv["expires_at"], "role": inv["role"]}, headers=NO_STORE)
+                             "expires_at": inv["expires_at"], "role": inv["role"], "require_mfa": inv["require_mfa"]}, headers=NO_STORE)
 
     @app.post("/api/invites/accept")
     def accept_invite(body: AcceptIn, request: Request, response: Response, conn=Depends(get_conn)):
@@ -272,8 +278,13 @@ def register_routes(app):
                 conn.execute("INSERT INTO workspace_bootstrap(user_id) VALUES(?)", (uid,))
             elif conn.execute("SELECT 1 FROM users WHERE id=?", (uid,)).fetchone() is None:
                 raise nf()
-            conn.execute("INSERT INTO workspace_members(workspace_id,user_id,role,created_at) "
-                         "VALUES(?,?,?,?) ON CONFLICT(workspace_id,user_id) DO NOTHING", (inv["workspace_id"], uid, inv["role"], now_iso()))
+            if inv["require_mfa"] and pw_hash is None and not mfa.enabled(conn, uid):
+                raise HTTPException(403, "Bitte richte zuerst die Zwei-Faktor-Authentifizierung ein.")
+            if member_role(conn, inv["workspace_id"], uid):
+                raise HTTPException(409, "Diese Person ist bereits Mitglied des Workspaces.")
+            conn.execute("INSERT INTO workspace_members(workspace_id,user_id,role,created_at,require_mfa) "
+                         "VALUES(?,?,?,?,?)",
+                         (inv["workspace_id"], uid, inv["role"], now_iso(), inv["require_mfa"]))
             if pw_hash is not None:
                 token = create_session(conn, settings, uid, request)
             record(conn, 'invitation.accepted', uid, uid, inv['workspace_id'], invitation_id=inv['id'], invitation_email=email, new_role=inv['role'])
@@ -284,5 +295,8 @@ def register_routes(app):
         if token:
             set_session_cookie(request, response, settings, token)
         response.headers.update(NO_STORE)
-        return {"user": {"id": uid, "email": email}, "workspace_id": inv["workspace_id"]}
+        profile = {"id": uid, "email": email}
+        if pw_hash is not None and inv["require_mfa"]:
+            profile["mfa_setup_required"] = True
+        return {"user": profile, "workspace_id": inv["workspace_id"]}
 

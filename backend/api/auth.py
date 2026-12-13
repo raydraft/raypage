@@ -14,12 +14,18 @@ from .schemas import Credentials, PasswordChangeIn, PasswordResetRequestIn, Pass
 
 def register_routes(app):
     settings = app.state.settings
+    def profile(conn, user):
+        result = {"id": user["id"], "email": user["email"]}
+        if mfa.needs_setup(conn, user["id"]):
+            result["mfa_setup_required"] = True
+        return result
+
     @app.get("/api/auth/status")
     def auth_status(request: Request, conn=Depends(get_conn)):
         user = lookup_session(conn, session_token(request))
         setup_required = conn.execute("SELECT 1 FROM users LIMIT 1").fetchone() is None
         return {"setup_required": setup_required,
-                "user": {"id": user["id"], "email": user["email"]} if user else None}
+                "user": profile(conn, user) if user else None}
 
     @app.post("/api/auth/setup")
     def auth_setup(body: Credentials, request: Request, response: Response, conn=Depends(get_conn)):
@@ -91,7 +97,7 @@ def register_routes(app):
         app.state.mfa_limiter.reset(row['id'])
         set_session_cookie(request, response, settings, token)
         response.headers.update(NO_STORE)
-        return {"id": row["id"], "email": row["email"]}
+        return profile(conn, row)
 
     @app.post("/api/auth/logout")
     def auth_logout(request: Request, response: Response, conn=Depends(get_conn)):

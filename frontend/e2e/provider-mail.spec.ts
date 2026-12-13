@@ -22,8 +22,8 @@ test("local provider can be configured without a token", async ({ page }) => {
 test("invitation mail is opt-in and delivery failure keeps the copyable link", async ({ page }) => {
   await login(page);
   const workspace = await (await page.request.post("/api/workspaces", { data: { name: "Fiktiver Mailtest" } })).json();
-  await page.route(`**/api/workspaces/${workspace.id}/invitation-options`, route => route.fulfill({ json: { email_available: true } }));
-  const requests: { email: string; send_email: boolean }[] = [];
+  await page.route(`**/api/workspaces/${workspace.id}/invitation-options`, route => route.fulfill({ json: { email_available: true, public: "https://archive.example.org", local: "http://192.168.1.100:8002" } }));
+  const requests: { email: string; send_email: boolean; require_mfa: boolean; address: string }[] = [];
   await page.route(`**/api/workspaces/${workspace.id}/invites`, async route => {
     if (route.request().method() !== "POST") return route.continue();
     const request = route.request().postDataJSON(); requests.push(request);
@@ -42,10 +42,16 @@ test("invitation mail is opt-in and delivery failure keeps the copyable link", a
   await page.getByLabel("E-Mail des neuen Mitglieds").fill("fictional@example.test");
   await page.getByRole("button", { name: "Einladungslink erstellen" }).click();
   expect(requests[0].send_email).toBe(false);
+  expect(requests[0].address).toBe("public");
+  expect(requests[0].require_mfa).toBe(false);
+  await page.getByLabel("Adresse für den Einladungslink").selectOption("local");
+  await page.getByRole("checkbox", { name: "Zwei-Faktor-Authentifizierung erforderlich" }).check();
   await checkbox.check();
   await page.getByLabel("E-Mail des neuen Mitglieds").fill("fictional@example.test");
   await page.getByRole("button", { name: "Einladung senden", exact: true }).click();
   expect(requests[1].send_email).toBe(true);
+  expect(requests[1].address).toBe("local");
+  expect(requests[1].require_mfa).toBe(true);
   await expect(page.getByRole("status")).toContainText("nicht versendet");
   await expect(page.getByRole("textbox", { name: "Einladungslink", exact: true })).toHaveValue(/#invite=fictional/);
   await expect(page.getByRole("button", { name: "Link kopieren" })).toBeVisible();

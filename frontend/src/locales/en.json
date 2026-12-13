@@ -1,4 +1,10 @@
 {
+  "Adresse für den Einladungslink": "Invitation link address",
+  "Öffentliche Adresse": "Public address",
+  "Lokale Adresse": "Local address",
+  "Dieser Link öffnet Raypage im Heimnetz über unverschlüsseltes HTTP. Das Konto funktioniert an beiden Adressen.": "This link opens Raypage on the LAN over unencrypted HTTP. The account works at both addresses.",
+  "Zwei-Faktor-Authentifizierung erforderlich": "Require two-factor authentication",
+  "Für diesen Workspace ist ein zweiter Faktor erforderlich. Solange du Mitglied bist, bleibt er für dein Konto aktiviert.": "This workspace requires two-factor authentication. It stays enabled for your account while you are a member.",
   "Die Anfrage ist fehlgeschlagen ({0}).": "The request failed ({0}).",
   "Workspace fehlt.": "No workspace selected.",
   "Upload fehlgeschlagen ({0}).": "Upload failed ({0}).",

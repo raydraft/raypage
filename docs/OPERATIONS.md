@@ -92,6 +92,25 @@ HTTP exposes passwords, session cookies and documents to anyone able to intercep
 
 Test both addresses, then disconnect the tunnel and sign in again via the IP. External AI and mail services still require connectivity. To disable the fallback, remove both APP_LOCAL settings and recreate the app container.
 
+### Optional Cloudflare Tunnel
+
+Local operation and other reverse proxies need no Cloudflare account. The optional connector requires a registered Docker Compose installation with a working initial account. Cloudflare terminates HTTPS and can read requests and documents. A published route exposes the sign-in page to the internet unless you configure Cloudflare Access. Consider protecting the hostname before publishing it.
+
+1. In the [Cloudflare dashboard](https://dash.cloudflare.com/), create a dedicated remotely managed tunnel. Copy only its connector token. Do not reuse a token from another application or put it in a shell command.
+2. Run `./raypage tunnel setup cloudflare` in the registered installation. Supply the HTTPS origin, optionally the existing private HTTP address and subnet, and the token at the hidden prompt. Confirm the brief app restart. For LAN access the existing host binding must already serve the selected IP and port. The HTTP risks above still apply.
+3. After the connector is ready, add a [published application route](https://developers.cloudflare.com/tunnel/concepts/routing/) for the chosen hostname with service `http://raypage:8000`. Preserve the public Host header. Keep the archived documents and API responses out of CDN cache rules.
+4. Test the public login from outside the LAN. If configured, test the LAN login separately. The connector status verifies its connection to Cloudflare. DNS, Access rules and public routing need separate checks.
+
+`./raypage tunnel status` reports local connector readiness. `disable` stops the connector and restores the underlying Compose settings, including the original invitation address. `enable` reapplies the saved tunnel settings. `remove` disables the connector and deletes the local token and site settings. Remove the route and tunnel at Cloudflare separately. Links already sent keep their original address.
+
+The helper registers `compose.cloudflared.yaml` and `.raypage/cloudflared.json` alongside the existing files, including inbox overlays. It leaves the base Compose files and env file untouched. Use the registered host commands or include every file listed by `./raypage status` in manual Compose commands. The connector uses a separate outbound network and shares a private network only with the app. The app trusts the connector's assigned IPv4 address. The helper checks Docker subnets and, where available, host routes via `ip`. Check VPN routes before enabling. The connector image is pinned in the overlay. Review changes there when updating.
+
+Keep `.raypage/cloudflared.token` private. It is mounted as a file only in the connector and is outside Raypage archive backups. Recreate the connector after restoring to another server. If the connector cannot connect, check outbound connectivity and the token. Use `./raypage tunnel remove` before setting up a replacement.
+
+### Invitation security
+
+Owners can require two-factor authentication per invitation. Existing accounts enroll before joining. New accounts set a password, then complete authenticator enrollment before archive access. While any such membership remains, the account cannot disable its second factor. A host reset requires enrollment again. Removing the last such membership allows the member to disable MFA without automatically turning it off.
+
 ## Upgrade
 
 For an upgrade from 0.1.0, follow the [SQLite migration procedure](DATABASE.md#migrate-an-existing-sqlite-archive) instead. The new application refuses to open a SQLite archive directly.

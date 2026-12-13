@@ -91,6 +91,15 @@ def matching_counter(secret, code, last_counter=-1):
     return None
 
 
+def required(conn, user_id):
+    return conn.execute('SELECT 1 FROM workspace_members WHERE user_id=? AND require_mfa LIMIT 1',
+                        (user_id,)).fetchone() is not None
+
+
+def needs_setup(conn, user_id):
+    return required(conn, user_id) and not enabled(conn, user_id)
+
+
 def enabled(conn, user_id):
     return conn.execute('SELECT * FROM user_mfa WHERE user_id=? AND enabled_at IS NOT NULL', (user_id,)).fetchone()
 

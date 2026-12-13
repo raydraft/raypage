@@ -46,12 +46,14 @@ def require_empty(conn):
 def import_snapshot(conn, directory, metadata):
     """Called in the restore transaction after checking checksums and paths."""
     version = metadata.get('schema_version')
-    if version not in (1, 2, 3, 4, 5, 6, 7, 8, 9, SCHEMA_VERSION) or set(metadata.get('tables', {})) != set(table_names(version)):
+    if version not in (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, SCHEMA_VERSION) or set(metadata.get('tables', {})) != set(table_names(version)):
         raise ValueError("Unsupported database snapshot schema")
     require_empty(conn)
     for table in table_names(version):
         spec = metadata['tables'][table]
         fields = columns(conn, table)
+        if version < 11 and table in ('workspace_invites', 'workspace_members'):
+            fields = [name for name in fields if name != 'require_mfa']
         if version < 7 and table == 'admin_events':
             fields = [name for name in fields if name not in ('previous_role', 'new_role')]
         if version < 7 and table == 'workspace_invites':

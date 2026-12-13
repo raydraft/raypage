@@ -9,7 +9,7 @@ import pyotp
 from .. import mfa
 from ..administration import record
 from ..security import session_token, create_session, lookup_session, new_id, now_iso, token_hash
-from .dependencies import get_conn, get_user, set_session_cookie
+from .dependencies import get_conn, authenticated_user, set_session_cookie
 
 
 class PasswordIn(BaseModel):
@@ -54,8 +54,9 @@ def register_routes(app, checked_credentials):
             raise HTTPException(403, "Der Sicherheitscode ist ungültig oder wurde bereits verwendet. Bitte verwende einen neuen Code.")
 
     @app.get('/api/auth/mfa')
-    def status(user=Depends(get_user), conn=Depends(get_conn)):
-        return {'enabled': bool(mfa.enabled(conn, user['id'])), 'recovery_codes_remaining':
+    def status(user=Depends(authenticated_user), conn=Depends(get_conn)):
+        return {**({'required': True} if mfa.required(conn, user['id']) else {}),
+                'enabled': bool(mfa.enabled(conn, user['id'])), 'recovery_codes_remaining':
                 conn.execute('SELECT COUNT(*) FROM mfa_recovery_codes WHERE user_id=?', (user['id'],)).fetchone()[0]}
 
     @app.post('/api/auth/mfa/setup')
@@ -115,6 +116,8 @@ def register_routes(app, checked_credentials):
     @app.post('/api/auth/mfa/disable')
     def disable(body: FactorIn, request: Request, response: Response, conn=Depends(get_conn)):
         with confirmed(conn, request, body.current_password) as user:
+            if mfa.required(conn, user['id']):
+                raise HTTPException(403, "Ein Workspace erfordert Zwei-Faktor-Authentifizierung.")
             require_factor(conn, user['id'], body.code)
             conn.execute('DELETE FROM user_mfa WHERE user_id=?', (user['id'],))
             token = rotate_sessions(conn, user['id'], request)
