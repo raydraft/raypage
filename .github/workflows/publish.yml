@@ -42,19 +42,26 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ github.token }}
-      - name: Build and publish the versioned image
+      - name: Refuse to replace an existing release tag
+        run: |
+          if docker buildx imagetools inspect "ghcr.io/raydraft/raypage:$RELEASE_TAG" 2> /tmp/tag-error; then
+            echo "Image tag already exists. Verify its digest before resuming publication manually."
+            exit 1
+          fi
+          grep -E '(: not found|manifest unknown)$' /tmp/tag-error
+      - name: Build and push the multi-platform candidate by digest
         id: image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           platforms: linux/amd64,linux/arm64
-          push: true
-          tags: ghcr.io/raydraft/raypage:${{ github.event.release.tag_name }}
+          outputs: type=image,name=ghcr.io/raydraft/raypage,push-by-digest=true,name-canonical=true,push=true
           labels: |
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.version=${{ steps.version.outputs.version }}
-      - name: Publish update metadata last
+      - name: Rehearse the immutable candidate before tagging
         env:
+          BASELINE: ${{ needs.verify.outputs.baseline }}
           IMAGE_DIGEST: ${{ steps.image.outputs.digest }}
         run: |
           docker logout ghcr.io
@@ -63,4 +70,20 @@ jobs:
           docker image inspect "ghcr.io/raydraft/raypage@$IMAGE_DIGEST" > /tmp/raypage-release-image.json
           python3 -c 'import json,os; d=json.load(open("/tmp/raypage-release-image.json"))[0]["Config"]["Labels"]; assert d["org.opencontainers.image.version"]==os.environ["RELEASE_TAG"][1:]; assert d["org.opencontainers.image.revision"]==os.environ["GITHUB_SHA"]; assert d["org.opencontainers.image.source"]=="https://github.com/raydraft/raypage"'
           python3 scripts/release_metadata.py --tag "$RELEASE_TAG" --revision "$GITHUB_SHA" --digest "$IMAGE_DIGEST" --output .work/release/raypage-release.json
+          sudo python3 tests/upgrade/run.py --manifest .work/release/raypage-release.json --baseline "$BASELINE" "ghcr.io/raydraft/raypage@$IMAGE_DIGEST" combined
+          docker run --rm --platform linux/arm64 --network none "ghcr.io/raydraft/raypage@$IMAGE_DIGEST" python -c 'import backend.main'
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Tag the tested digest and publish metadata last
+        env:
+          IMAGE_DIGEST: ${{ steps.image.outputs.digest }}
+        run: |
+          image=ghcr.io/raydraft/raypage
+          docker buildx imagetools create --tag "$image:$RELEASE_TAG" "$image@$IMAGE_DIGEST"
+          docker logout ghcr.io
+          docker buildx imagetools inspect --raw "$image:$RELEASE_TAG" > /tmp/raypage-release-index.json
+          echo "${IMAGE_DIGEST#sha256:}  /tmp/raypage-release-index.json" | sha256sum -c -
           gh release upload "$RELEASE_TAG" .work/release/raypage-release.json

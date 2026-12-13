@@ -24,6 +24,23 @@ Public documentation and PR descriptions should describe product behavior, repro
 4. Check a clean checkout of the candidate revision with frozen lockfiles and build Docker from there. Rehearse backup and restore with fictional data, never overwrite the live archive.
 5. Inspect screenshots, license/model provenance, documentation links and the release checklist. Builds keep dependency notices and Python distribution metadata. If you distribute additional binaries from other projects, fulfill their source/notices obligations as applicable.
 
+## Upgrade rehearsals
+
+CI runs on pull requests, weekly and during publication. It resolves the latest stable release with ready metadata, excluding the tag being published. The Docker jobs use that image by digest. Each isolated installation runs its own host updater against the candidate and then runs the newly installed updater against a synthetic successor. For PRs that keep the baseline version, a temporary image also advances the candidate patch number. This leaves source versions and published tags untouched.
+
+To run selected profiles locally with Docker Compose on a disposable development machine, use Python 3.11+ and a clean checkout. Use `sudo` for the Python command on Linux if the container user owns the backup files. The default local baseline is the corrected 0.2.14. Pass `--baseline` with the image digest printed by `python3 tests/upgrade/baseline.py ''` to match CI (requires authenticated GitHub CLI).
+
+```sh
+docker build --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" -t raypage-ci-local:test .
+python3 tests/upgrade/run.py raypage-ci-local:test standard combined
+```
+
+- `standard`, `lan`, `inbox`, `tunnel`, `combined` and `external` cover the default deployment, direct LAN access alongside HTTPS, an assigned inbox, the tunnel, all three together and a separate PostgreSQL container. No host ports are published. A local client uses the connector's Docker networks without contacting Cloudflare.
+- `regression` requires the original 0.2.13 tunnel update to fail before backup and then tests the one-file recovery. `minimum` starts with the 0.1.1 image and its original update script, using the documented manual host bootstrap after the first upgrade.
+- Each profile exercises Doctor, account listing, interactive password reset, scheduled backups and restoration into separate empty databases and archives. Both accounts, membership roles and the original PDF bytes are checked. Local test images replace the registry pull with a local lookup. The release rehearsal repeats the combined profile with the multi-platform digest on the Linux runner before tagging it. An ARM64 import smoke check runs under emulation. Retain the pinned 0.1.1, 0.2.13 and corrected 0.2.14 images in GHCR.
+
+If publishing fails after tagging the image, the workflow refuses to replace that tag. Verify the existing image digest, revision, labels and completed test run before manually resuming the metadata upload. Never repoint the tag to a rebuild.
+
 ## Build inputs
 
 After changing `release-files.txt`, regenerate the exact Docker build rules:
@@ -43,7 +60,7 @@ The public repository is [raydraft/raypage](https://github.com/raydraft/raypage)
 - Inspect the staged file list and publish only reviewed source files. Keep the source for every deployed version available through the repository and its release tags.
 - Enable private vulnerability reporting in GitHub settings. Enable dependency alerts/secret scanning where available. Protect `main` and require the CI check; these are repository settings, not enabled by merely adding workflows.
 - Let GitHub Actions run on the actual repository; local verification is not a substitute for a successful hosted workflow run.
-- Require `CI / verify`, which combines the initial version-alignment check and the parallel backend, frontend and Docker jobs. Inconsistent versions stop CI before dependency installation and builds. Publication also supplies the intended tag to this initial check. CI runs automatically for PRs targeting `main`; manual runs remain available. Direct pushes and merges do not trigger another CI run. Protect `main` from direct pushes and require PR branches to be up to date before merging.
+- Require `CI / verify`, which combines the initial version-alignment check and the parallel backend, frontend, Docker and upgrade jobs. Inconsistent versions stop CI before dependency installation and builds. Publication also supplies the intended tag to this initial check. CI runs automatically for PRs targeting `main`; manual runs remain available. Direct pushes and merges do not trigger another CI run. Protect `main` from direct pushes and require PR branches to be up to date before merging.
 - If a merge queue is introduced later, add its `merge_group` trigger before enabling the queue so it can obtain the required check. The current workflow targets ordinary PR merges.
 - Once CI passes for the selected candidate, create the matching tag (for example `v0.2.5`) and release using `CHANGELOG.md`. Never move an already published version tag. Publish container images together with the corresponding public source and retained notices.
 - The [release publication workflow](UPDATES.md#publishing-releases) publishes versioned GHCR images and ready metadata after CI passes. The first publication requires making the package public. Merging changes does not publish a release or deploy it; installing an update remains an explicit host command with a mandatory backup.
