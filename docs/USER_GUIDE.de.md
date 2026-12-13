@@ -82,6 +82,8 @@ Beim ausdrücklichen Import sehr alter SQLite-Archive werden Konten, Dokumente, 
 
 Der Docker-Dienst bleibt auf `localhost` beschränkt. Einladungen lassen sich auf demselben Rechner mit einem zweiten Browserprofil testen. Für Kollegen auf anderen Rechnern muss dieselbe Instanz über eine gemeinsame Adresse erreichbar gemacht werden; Netzwerkfreigabe und HTTPS sind durch die Workspace-Funktion nicht eingerichtet.
 
+Für den parallelen Betrieb über eine öffentliche HTTPS-Adresse und eine lokale IP gibt es einen [optionalen LAN-Zugang](OPERATIONS.md#optional-direct-lan-access-alongside-https). Melde dich an beiden Adressen separat an. Auch bei einem Tunnelausfall kannst du die lokale Adresse direkt öffnen. Einladungslinks verwenden weiterhin die öffentliche Adresse. Verwende den unverschlüsselten HTTP-Zugang nur in einem vertrauenswürdigen Heimnetz.
+
 ## Dokumente löschen und wiederherstellen
 
 Unter **Dokumente → Archiv** verschiebt das Papierkorb-Symbol ein Dokument nach Bestätigung in den **Papierkorb**. Das betrifft immer alle Versionen und alle Mitglieder dieses Workspaces. Im Papierkorb kannst du nach Titeln suchen und Dokumente mit sämtlichen Versionen wiederherstellen. Es gibt keine automatische Leerung.

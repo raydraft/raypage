@@ -243,6 +243,7 @@ frontend/src/locales/**
 !tests/test_host_cli.py
 !tests/test_inbox.py
 !tests/test_inference.py
+!tests/test_local_access.py
 !tests/test_mail.py
 !tests/test_mail_transport.py
 !tests/test_mfa.py

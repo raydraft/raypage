@@ -73,6 +73,25 @@ With an HTTPS reverse proxy, set `APP_ORIGIN` to the public HTTPS origin and `CO
 
 For existing installations, this option requires the updated Compose file on the host. Updating only the application image does not change host-side port mappings.
 
+### Optional direct LAN access alongside HTTPS
+
+For a trusted IPv4 LAN, keep the public address for invitations and password resets and add a direct fallback. Example for a host on a /24 network:
+
+```dotenv
+RAYPAGE_BIND_ADDRESS=192.168.1.100
+PORT=8002
+APP_ORIGIN=https://archive.example.org
+COOKIE_SECURE=true
+APP_LOCAL_ORIGIN=http://192.168.1.100:8002
+APP_LOCAL_NETWORK=192.168.1.0/24
+```
+
+Use the actual private subnet containing the server and clients. Both extra settings are required together. Use lowercase addresses without paths or default ports. Apply with the same Compose project and inbox files. Sign in separately at each address. Enabling this mode requires a fresh login. The HTTPS cookie stays Secure. The LAN cookie works only on the local route.
+
+HTTP exposes passwords, session cookies and documents to anyone able to intercept LAN traffic. Browsers share cookies across ports on the same IP, so use an address with only trusted services. Only use this on a trusted network. Restrict the port to the LAN and intended proxy by firewall. Never forward the LAN port from the internet. If the proxy used loopback, update its upstream to the new binding. Preserve the public Host header through the HTTPS proxy (for nginx, set `proxy_set_header Host $http_host;`). A proxy inside the allowed LAN that hides its presence and rewrites Host looks like a direct client. List only actual proxy addresses in TRUSTED_PROXIES. The fallback rejects proxy headers, trusted proxies and connections whose direct peer is outside APP_LOCAL_NETWORK. If NAT masks the peer, fix the network path instead of widening the subnet.
+
+Test both addresses, then disconnect the tunnel and sign in again via the IP. External AI and mail services still require connectivity. To disable the fallback, remove both APP_LOCAL settings and recreate the app container.
+
 ## Upgrade
 
 For an upgrade from 0.1.0, follow the [SQLite migration procedure](DATABASE.md#migrate-an-existing-sqlite-archive) instead. The new application refuses to open a SQLite archive directly.

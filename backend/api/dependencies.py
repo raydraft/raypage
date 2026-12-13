@@ -5,7 +5,7 @@ import re
 from fastapi import Depends, HTTPException, Request, Response
 from ..config import Settings
 from ..db import connect, ensure_personal_workspace
-from ..security import COOKIE_NAME, lookup_session, token_hash
+from ..security import session_token, COOKIE_NAME, lookup_session, token_hash
 from ..access import RequestGrant, membership
 
 
@@ -40,10 +40,10 @@ def get_conn(request: Request):
         conn.close()
 
 def get_user(request: Request, conn = Depends(get_conn)):
-    user = lookup_session(conn, request.cookies.get(COOKIE_NAME))
+    user = lookup_session(conn, session_token(request))
     if user is None:
         raise HTTPException(401, "Bitte anmelden.")
-    grant = RequestGrant(user['id'], token_hash(request.cookies[COOKIE_NAME]))
+    grant = RequestGrant(user['id'], token_hash(session_token(request)))
     request.state.access_grant = grant
     conn.request_grant = grant
     conn.access_guard = lambda: grant.check(conn)
@@ -105,7 +105,11 @@ def workspace_shape(conn, workspace_id: str, user_id: str) -> dict:
         (user_id, workspace_id)).fetchone()
     return {"id": r["id"], "name": r["name"], "role": r["role"], "member_count": r["n"], "created_at": r["created_at"]}
 
-def set_session_cookie(response: Response, settings: Settings, token: str) -> None:
+def secure_cookie(request: Request, settings: Settings) -> bool:
+    return settings.cookie_secure and request.scope.get("raypage_session") != "lan"
+
+
+def set_session_cookie(request: Request, response: Response, settings: Settings, token: str) -> None:
     response.set_cookie(COOKIE_NAME, token, max_age=settings.session_hours * 3600, httponly=True,
-                        samesite="strict", secure=settings.cookie_secure, path="/")
+                        samesite="strict", secure=secure_cookie(request, settings), path="/")
 

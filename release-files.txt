@@ -229,3 +229,4 @@ compose.inboxes.yaml
 scripts/host_files.py
 tests/test_document_move.py
 frontend/e2e/move.spec.ts
+tests/test_local_access.py
