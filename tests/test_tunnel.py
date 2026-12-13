@@ -32,14 +32,24 @@ class Docker:
             if any(arg.endswith(tunnel.SITE) for arg in args):
                 services['cloudflared'] = {'networks': {'tunnel_proxy': {}, 'tunnel_egress': {}}}
             return json.dumps({'services': services})
+        if args[0] == 'ps':
+            return ''
         if 'ps' in args:
-            return 'app'
+            return 'tunneled' if any(arg.endswith(tunnel.SITE) for arg in args) else 'app'
         if 'exec' in args and not self.ready:
             raise BackupError('unreachable')
         return ''
 
     def inspect(self, value):
-        return {'Id': 'app', 'State': {'Running': True}}
+        networks = {'example_default': {}}
+        if value == 'tunneled':
+            networks['example_tunnel_proxy'] = {}
+        return {'Id': 'app', 'Name': '/example-raypage-1', 'State': {'Running': True},
+                'Config': {'Labels': {'com.docker.compose.service': 'raypage',
+                                     'com.docker.compose.project': 'example'},
+                           'Healthcheck': {'Test': ['CMD', 'true']}, 'Env': ['DATABASE_URL=fictional']},
+                'Mounts': [{'Destination': '/app/data', 'Type': 'volume', 'Name': 'example_archive'}],
+                'NetworkSettings': {'Networks': networks}}
 
     def healthy(self, *args, **kwargs):
         pass
@@ -54,7 +64,6 @@ def installation(tmp_path, monkeypatch):
     inst = raypage.Installation(tmp_path, docker, dict(format=1, project_name='example', env_file='.env',
                                                      compose_files=files, update_backups='backups'))
     inst.save()
-    monkeypatch.setattr(raypage, 'maintenance_running', lambda *_: False)
     monkeypatch.setattr(raypage, 'confirm', lambda *_: True)
     monkeypatch.setattr(tunnel, 'sys', SimpleNamespace(stdin=SimpleNamespace(isatty=lambda: True)))
     monkeypatch.setattr(tunnel.os, 'geteuid', lambda: 1000)

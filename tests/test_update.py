@@ -267,3 +267,15 @@ def test_final_record_failure_preserves_recovery_phase_in_terminal(tmp_path,monk
         update.install(RELEASE,compose,tmp_path/'backups')
     assert 'record may be stale' in str(error.value)
     assert 'Temporary backup cleanup failed' in str(error.value)
+
+
+def test_update_with_active_tunnel(tmp_path):
+    docker = Docker()
+    compose = Compose(tmp_path, docker)
+    docker.info['NetworkSettings']['Networks']['fixture_tunnel_proxy'] = {}
+    compose.base['networks']['tunnel_proxy'] = {'name': 'fixture_tunnel_proxy', 'internal': True}
+    compose.base['services']['raypage']['networks']['tunnel_proxy'] = {'ipv4_address': '10.245.0.3'}
+    result = update.install(RELEASE, compose, tmp_path / 'backups')
+    assert result['phase'] == 'complete' and result['backup_verified']
+    helper = next(args for args in docker.calls if args[0] == 'create')
+    assert helper[helper.index('--network') + 1] == 'fixture_default'

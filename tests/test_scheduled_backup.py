@@ -388,3 +388,37 @@ def test_failed_stop_is_distinguished_from_an_unhealthy_restart(monkeypatch):
         'Running': True, 'Health': {'Status': 'healthy'}, 'StartedAt': 'old'}})
     with pytest.raises(runner.BackupError, match='original container is still healthy'):
         docker.healthy('fixture', previous_started_at='old')
+
+
+def test_tunnel_backup_reuses_identity_and_only_joins_database_network(tmp_path):
+    docker = Docker()
+    docker.info['Config']['Labels']['com.docker.compose.project'] = 'fixture'
+    before = runner.backup('fixture-raypage-1', tmp_path, docker=docker)
+    docker.info['NetworkSettings']['Networks'] = {'fixture_tunnel_proxy': {}, 'fixture_default': {}}
+    after = runner.backup('fixture-raypage-1', tmp_path, docker=docker)
+    assert before['instance'] == after['instance']
+    helpers = [args for args in docker.calls if args[0] == 'create']
+    assert len(helpers) == 2
+    for args in helpers:
+        assert args[args.index('--network') + 1] == 'fixture_default'
+        assert 'fixture_tunnel_proxy' not in args
+
+
+@pytest.mark.parametrize('networks', [
+    [], ['fixture_default', 'other_tunnel_proxy'], ['custom', 'fixture_tunnel_proxy'],
+    ['fixture_default', 'fixture_tunnel_proxy', 'extra'],
+])
+def test_ambiguous_networks_rejected_before_backup(tmp_path, networks):
+    docker = Docker()
+    docker.info['Config']['Labels']['com.docker.compose.project'] = 'fixture'
+    docker.info['NetworkSettings']['Networks'] = {name: {} for name in networks}
+    with pytest.raises(runner.BackupError, match='network'):
+        runner.backup('fixture-raypage-1', tmp_path, docker=docker)
+    assert not docker.calls
+
+
+def test_tunnel_pair_requires_matching_compose_project(tmp_path):
+    docker = Docker()
+    docker.info['NetworkSettings']['Networks']['fixture_tunnel_proxy'] = {}
+    with pytest.raises(runner.BackupError, match='network'):
+        runner.snapshot_context(docker.info, tmp_path)
