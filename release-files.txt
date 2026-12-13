@@ -234,3 +234,7 @@ compose.cloudflared.yaml
 scripts/raypage_tunnel.py
 tests/test_tunnel.py
 tests/test_invite_options.py
+tests/upgrade/run.py
+tests/upgrade/driver.py
+tests/upgrade/probe.py
+tests/upgrade/baseline.py
