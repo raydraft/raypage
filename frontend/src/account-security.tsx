@@ -121,5 +121,5 @@ export function ResetPassword({ token, onDone }: { token: string; onDone: () => 
           <button className="primary" disabled={busy}>{busy && <Spinner />}{t("Passwort zurücksetzen")}</button>
         </form></>}
       <button className="secondary full" disabled={busy} onClick={onDone}>{t("Zur Anmeldung")}</button>
-    </section></main><footer><ReleaseLinks /></footer></div>;
+    </section></main><footer><ReleaseLinks showVersion={false} /></footer></div>;
 }

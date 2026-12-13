@@ -88,7 +88,9 @@ python3 scripts/update.py --version 0.2.1 \
 
 The host and image user must be able to access the backup directory. On Linux, prepare this specific directory as described for [scheduled backups](SCHEDULED_BACKUPS.md#first-run-and-status); Docker Desktop normally uses `.work/update-backups`. Use a filesystem supporting POSIX permissions and hardlinks. A ready public release is required: `latest`, prereleases, arbitrary images, downgrades and versions below the supported upgrade path are refused. Selecting the already installed version performs no update and creates no backup.
 
-The command:
+Run `./raypage doctor` with the same account you use for updates. It checks for existing maintenance helpers and unresolved update records even if the app has stopped. If Compose settings differ, compare the reported setting locally and apply the intended configuration before updating. Missing `APP_LOCAL_ORIGIN` and `APP_LOCAL_NETWORK` in older containers are accepted when the corresponding Compose values are empty.
+
+The updater follows these steps.
 
 1. Checks the deployment, release metadata and existing settings. It downloads the selected image by immutable digest and verifies its version, source and revision before stopping anything.
 2. Reserves the same maintenance slot as scheduled backups. A concurrent backup or update is refused. It retains the previous image under a local `raypage-before-update:…` tag.
@@ -111,7 +113,7 @@ If the new image cannot be verified after it may have started, the updater attem
 3. Verify login, workspace access and original documents. The restored archive contains data up to the pre-update snapshot; reconcile later writes before cutover.
 4. Use the [actual cutover procedure](OPERATIONS.md#restore-for-an-actual-cutover) to move access to the verified restored deployment. Never restore over the failed archive or delete its volumes merely to retry.
 
-Normal cancellation and timeouts trigger cleanup/recovery attempts. Power loss, SIGKILL or an unavailable Docker daemon can require manual recovery from the recorded phase. A stale maintenance helper deliberately blocks another attempt; inspect it before removing it, as described in [scheduled backup recovery](SCHEDULED_BACKUPS.md#failure-recovery-and-restore-rehearsal).
+Normal cancellation and timeouts trigger cleanup/recovery attempts. Power loss, SIGKILL or an unavailable Docker daemon can require manual recovery from the recorded phase. An unfinished update record blocks maintenance. After verifying recovery, move the unresolved JSON file into a protected recovery folder outside the update directory and keep it with the original backup. A stale maintenance helper deliberately blocks another attempt. Inspect it before removing it, as described in [scheduled backup recovery](SCHEDULED_BACKUPS.md#failure-recovery-and-restore-rehearsal).
 
 A `complete` result with `cleanup_warning` means the new version and schema were verified, but a later host cleanup or status write failed. Keep the printed backup path and resolve that warning; it alone is not a reason to restore the previous version.
 

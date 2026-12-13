@@ -27,6 +27,9 @@ class Docker(UpdateDocker):
         self.writable, self.reserved = writable, False
 
     def call(self, *args, **kwargs):
+        if args[0] == 'create' and '--mount' not in args:
+            self.calls.append(args)
+            return 'slot'
         if args[0] == 'ps':
             self.calls.append(args)
             return 'helper' if self.reserved else ''
@@ -142,8 +145,8 @@ def test_update_stops_before_the_outage_when_the_backup_directory_is_unusable(tm
     target = installation(tmp_path, Docker(writable=False))
     with pytest.raises(scheduled_backup.BackupError, match='cannot write'):
         raypage.run_update(target, assume_yes=True, out=lambda line: None,
-                           fetch=lambda version: {**RELEASE, 'url': 'https://example.test/release'},
-                           install=lambda *args, **kwargs: pytest.fail('nothing may be installed'))
+                           fetch=lambda version: {**RELEASE, 'url': 'https://example.test/release'})
+    assert not any(call[0] == 'pull' for call in target.docker.calls)
     assert ('stop', '-t', '30', target.docker.info['Id']) not in target.docker.calls
 
 
@@ -160,23 +163,23 @@ def test_offline_command_restores_the_previous_state(tmp_path):
     seen = []
     def run(arguments, cwd):
         seen.append(arguments)
-        assert target.compose.calls == [('stop', '-t', '30', 'raypage')]
+        assert target.docker.calls[-1] == ('stop', '-t', '30', target.docker.info['Id'])
         return types.SimpleNamespace(returncode=3)
     assert raypage.offline_command(target, ['scripts/manage_accounts.py', 'list'], run=run) == 3
     assert seen[0][:2] == ['docker', 'compose']
     assert seen[0][-8:] == ['--no-deps', '--pull', 'never', '-T', 'raypage', 'python', 'scripts/manage_accounts.py', 'list']
-    assert target.compose.calls[-1][:2] == ('up', '-d') and '--no-build' in target.compose.calls[-1]
-    assert target.docker.calls[-1] == ('healthy', target.docker.info['Id'])
+    assert target.docker.calls[-3:] == [('start', target.docker.info['Id']), ('healthy', target.docker.info['Id']),
+                                       ('rm', '--force', 'slot')]
 
     failing = installation(tmp_path, Docker(), compose=StoppableCompose)
     with pytest.raises(OSError):
         raypage.offline_command(failing, ['x'], interactive=True, run=lambda *a, **k: (_ for _ in ()).throw(OSError()))
-    assert failing.compose.calls[-1][0] == 'up'
+    assert failing.docker.calls[-3][0] == 'start'
 
     stopped = installation(tmp_path, Docker(), compose=StoppableCompose)
     stopped.docker.info['State']['Running'] = False
     raypage.offline_command(stopped, ['x'], run=lambda *a, **k: types.SimpleNamespace(returncode=0))
-    assert [call[0] for call in stopped.compose.calls] == ['stop']
+    assert not any(call[0] in ('stop', 'start') for call in stopped.docker.calls)
 
     busy = installation(tmp_path, Docker(), compose=StoppableCompose)
     busy.docker.reserved = True
@@ -687,3 +690,117 @@ def test_image_carries_every_script_the_host_command_imports():
         imports = set(__import__('re').findall(r'from scripts(?:\.(\w+))? import ([\w, ]+)', (root / f'scripts/{name}.py').read_text()))
         needed = {module or item.strip() for module, items in imports for item in (items.split(',') if not module else [''])}
         assert needed - {''} <= listed, name
+
+
+def diagnosis(target):
+    original = target.docker.call
+    target.docker.call = lambda *a, **kw: '5.5' if a[:2] == ('compose', 'version') else original(*a, **kw)
+    lines = []
+    try:
+        ok = raypage.doctor(target, out=lines.append)
+    finally:
+        target.docker.call = original
+    return ok, '\n'.join(lines)
+
+
+@pytest.mark.parametrize('issue, expected', [
+    ('busy', 'maintenance helper'), ('recovery', 'Unfinished update'), ('invalid', 'recovery records'),
+    ('environment', 'DATABASE_URL'), ('image', 'RAYPAGE_IMAGE'), ('network', 'unique database network'),
+    ('directory', 'comma'),
+])
+def test_doctor_and_update_agree_before_confirmation(tmp_path, issue, expected):
+    target = installation(tmp_path)
+    info = target.docker.info
+    if issue == 'busy':
+        target.docker.reserved = True
+    elif issue in ('recovery', 'invalid'):
+        target.update_backups.mkdir()
+        (target.update_backups / 'before-update-old.json').write_text(
+            '{"started_at":"2026-01-01T10:00:00+00:00","phase":"recovery_required"}' if issue == 'recovery' else 'private-value')
+    elif issue == 'environment':
+        target.compose.base['services']['raypage']['environment']['DATABASE_URL'] = 'private-value'
+    elif issue == 'image':
+        info['Config']['Image'] = 'private-value'
+    elif issue == 'network':
+        info['NetworkSettings']['Networks']['aux'] = {}
+        target.compose.base['networks']['aux'] = {'name': 'aux'}
+        target.compose.base['services']['raypage']['networks']['aux'] = {}
+    else:
+        target.settings['update_backups'] = 'back,ups'
+    ok, output = diagnosis(target)
+    assert not ok and expected in output
+    with pytest.raises(scheduled_backup.BackupError, match=expected) as exc:
+        raypage.run_update(target, fetch=lambda _: RELEASE, out=lambda _: pytest.fail('must fail before prompting'))
+    assert 'private-value' not in output + str(exc.value) and 'fictional:password' not in output + str(exc.value)
+    assert not any(c[0] in ('create', 'pull', 'stop', 'start', 'rm') for c in target.docker.calls)
+    if issue not in ('network', 'directory'):
+        with pytest.raises(scheduled_backup.BackupError, match=expected):
+            raypage.offline_command(target, ['x'], run=lambda *a, **kw: pytest.fail('must not run'))
+
+
+def test_offline_uses_legacy_slot_even_when_backups_cannot_select_a_network(tmp_path):
+    target = installation(tmp_path, update_backups='back,ups')
+    info = target.docker.info
+    old = scheduled_backup.reservation_name(scheduled_backup.snapshot_context(info, tmp_path)[-1])
+    info['NetworkSettings']['Networks']['aux'] = {}
+    target.compose.base['networks']['aux'] = {'name': 'aux'}
+    target.compose.base['services']['raypage']['networks']['aux'] = {}
+    with pytest.raises(scheduled_backup.BackupError, match='network'):
+        scheduled_backup.snapshot_context(info, tmp_path, target.docker)
+    assert not raypage.maintenance_running(target, info)
+    def run(*a, **kw):
+        assert target.docker.calls[-2][:5] == ('create', '--name', old, '--network', 'none')
+        assert target.docker.calls[-1][0] == 'stop'
+        return types.SimpleNamespace(returncode=0)
+    assert raypage.offline_command(target, ['scripts/manage_accounts.py', 'list'], run=run) == 0
+    assert target.docker.calls[-1] == ('rm', '--force', 'slot')
+
+
+def test_offline_fails_before_stop_if_another_runner_wins(tmp_path):
+    target = installation(tmp_path)
+    original = target.docker.call
+    def race(*args, **kwargs):
+        if args[0] == 'create':
+            raise scheduled_backup.BackupError('reservation lost')
+        return original(*args, **kwargs)
+    target.docker.call = race
+    with pytest.raises(scheduled_backup.BackupError, match='reservation lost'):
+        raypage.offline_command(target, ['x'])
+    assert not any(call[0] in ('stop', 'rm') for call in target.docker.calls)
+
+
+def test_doctor_reports_lock_and_recovery_even_when_app_is_stopped(tmp_path):
+    target = installation(tmp_path)
+    target.docker.reserved = True
+    target.docker.info['State']['Running'] = False
+    target.update_backups.mkdir()
+    (target.update_backups / 'before-update-old.json').write_text('{"started_at":"2026-01-01T10:00:00+00:00","phase":"installing"}')
+    ok, output = diagnosis(target)
+    assert not ok and 'Unfinished update' in output and 'maintenance helper' in output
+
+
+def test_optional_empty_settings_only_are_safe_on_legacy_containers(tmp_path):
+    target = installation(tmp_path)
+    env = target.compose.base['services']['raypage']['environment']
+    env.update(APP_LOCAL_ORIGIN='', APP_LOCAL_NETWORK='')
+    assert diagnosis(target)[0]
+    env['APP_LOCAL_ORIGIN'] = 'http://private-value'
+    ok, output = diagnosis(target)
+    assert not ok and 'APP_LOCAL_ORIGIN' in output and 'private-value' not in output
+
+
+def test_doctor_checks_active_tunnel_without_printing_secrets(tmp_path, monkeypatch):
+    from scripts import raypage_tunnel
+    target = installation(tmp_path)
+    target.settings['compose_files'].append(raypage_tunnel.SITE)
+    target.compose.base['services']['cloudflared'] = {
+        'networks': {'tunnel_proxy': {'ipv4_address': '10.245.0.2'}}}
+    target.docker.info['Config']['Env'].append('APP_ORIGIN=https://private-value@example.test')
+    ok, output = diagnosis(target)
+    assert not ok and 'TRUSTED_PROXIES' in output and 'private-value' not in output
+    target.docker.info['Config']['Env'][-1] = 'TRUSTED_PROXIES=10.245.0.2/32'
+    monkeypatch.setattr(raypage_tunnel, 'ready', lambda inst: False)
+    ok, output = diagnosis(target)
+    assert not ok and 'Connector is not ready' in output
+    monkeypatch.setattr(raypage_tunnel, 'ready', lambda inst: True)
+    assert diagnosis(target)[0]

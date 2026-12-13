@@ -3,7 +3,7 @@ import { LanguageSelect } from "./account-menu";
 import { systemText, t } from "./i18n";
 import React, { useRef, useState } from "react";
 
-import { LockKeyhole, ShieldCheck } from "lucide-react";
+import { LockKeyhole } from "lucide-react";
 
 import { api, errorText, User } from "./api";
 
@@ -107,13 +107,9 @@ export function Auth({
             <button className="secondary full" disabled={busy} onClick={() => { setMfaRequired(false); setCode(""); setPassword(""); setError(""); setRecovery(false); }}>{t("Zurück zur Anmeldung")}</button>
           </> : !setup && <button className="secondary full" disabled={busy} onClick={() => setForgot(true)}>{t("Passwort vergessen?")}</button>}
           {forgot && <ForgotPassword onClose={() => setForgot(false)} />}
-          <div className="auth-note">
-            <ShieldCheck size={18} />
-            <span> {t("Dokumente bleiben auf diesem Server. Für KI-Funktionen werden Texte an die eingerichteten Modelldienste übertragen. Diese können auch lokal laufen.")} </span>
-          </div>
         </section>
       </main>
-      <footer> {t("Ein ruhiger Ort für alles, was du wiederfinden möchtest.")} <ReleaseLinks />
+      <footer> {t("Ein ruhiger Ort für alles, was du wiederfinden möchtest.")} <ReleaseLinks showVersion={false} />
       </footer>
     </div>
   );

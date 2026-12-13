@@ -354,20 +354,6 @@ textarea::placeholder {
 .auth-card .primary {
   margin-top: 8px;
 }
-.auth-note {
-  display: flex;
-  align-items: flex-start;
-  gap: 9px;
-  color: #939393;
-  border-top: 1px solid #efefef;
-  margin-top: 24px;
-  padding-top: 21px;
-  font-size: 0.75rem;
-  line-height: 1.7;
-}
-.auth-note svg {
-  margin-top: 3px;
-}
 .auth-page footer {
   font-size: 0.75rem;
   color: #949494;
@@ -1676,8 +1662,7 @@ textarea::placeholder {
 .composer-hint,
 .document-placeholder > p,
 .demo-invite small,
-.privacy-hint,
-.auth-note {
+.privacy-hint {
   color: #7c7c7c;
 }
 .chat-welcome > p,
@@ -2200,7 +2185,7 @@ input:focus, textarea:focus, select:focus {
 .sample-reference { background: #edf2fb; color: #5571a0; }
 .auth-card { border-radius: 8px; border-color: #d3d9e3; box-shadow: 0 6px 24px #121e3608; }
 .lock-icon { border-radius: 6px; color: #61718a; border-color: #dce1ea; background: #f3f5f9; }
-.auth-note, .auth-page footer { color: #747d8b; }
+.auth-page footer { color: #747d8b; }
 .mobile-tabs { background: #f4f5f8; }
 .mobile-tabs button { color: #717b8b; }
 .workspace-controls { display: flex; align-items: center; gap: 6px; min-width: 0; margin-left: 24px; }
@@ -2401,6 +2386,8 @@ input:focus, textarea:focus, select:focus {
 
 .mail-choice { display: flex; align-items: center; gap: 8px; }
 .mail-choice input { width: auto; }
+.workspace-invite .mail-choice { flex-direction: row; }
+.workspace-invite .mail-choice input { flex: 0 0 16px; width: 16px; height: 16px; margin: 0; padding: 0; }
 
 .inbox-actions { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; }
 .inbox-settings .inbox-intro { margin: 0 0 12px; }

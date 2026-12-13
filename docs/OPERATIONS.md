@@ -43,7 +43,7 @@ Stop the service with `docker compose down` and start it again with `docker comp
 | --- | --- |
 | `./raypage setup` | First start of a new installation: token, database password, network access, published image. `--access`, `--port` and `--origin` answer its questions in advance; `--build` builds the local source |
 | `./raypage status` | Version, health, available update, last scheduled backup |
-| `./raypage doctor` | Checks Docker, health, Compose configuration, browser address, operator setup and backup directories. `--provider` also tests the AI services with fictional text and may incur charges |
+| `./raypage doctor` | Checks Docker, health, Compose configuration, maintenance locks, update recovery, backup networks and permissions, browser address, operator setup and the optional Cloudflare connector. `--provider` also tests the AI services with fictional text and may incur charges |
 | `./raypage update` | [Update with a mandatory backup](UPDATES.md#update-with-one-command) |
 | `./raypage backup enable` | [Daily verified backup](SCHEDULED_BACKUPS.md); also `run`, `status`, `disable` |
 | `./raypage operator grant EMAIL` | Assign the operator role; `revoke` removes it |
@@ -53,7 +53,7 @@ Stop the service with `docker compose down` and start it again with `docker comp
 | `./raypage token` | Set or replace the AI service token. Asks for it with hidden input, keeps the file's owner and permissions, recreates the app container and reports whether the AI service is configured |
 | `./raypage logs` | Application logs; `--follow` keeps them open |
 
-Account commands stop Raypage briefly, run the maintenance script against the stopped archive and start it again, including after a failure. They are refused while a backup or update is running. The procedures below show the equivalent individual Docker commands.
+Account commands reserve the same maintenance slot as updates and backups. They stop Raypage briefly and restart the original container even if the script fails. An already stopped container stays stopped. Account commands check the running configuration and update recovery records. They can still run when the backup helper cannot select a database network. The procedures below show the equivalent individual Docker commands.
 
 ## Network access
 

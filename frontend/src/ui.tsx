@@ -27,9 +27,9 @@ export function Brand() {
 export function Spinner() {
   return <LoaderCircle size={18} className="spin" />;
 }
-export function ReleaseLinks() {
+export function ReleaseLinks({ showVersion = true }: { showVersion?: boolean }) {
   return <span className="release-links">
-    <span>v{appVersion}</span>
+    {showVersion && <span>v{appVersion}</span>}
     <a href="/api/license" target="_blank" rel="noreferrer">AGPL-3.0</a>
     <a href="https://github.com/raydraft/raypage" target="_blank" rel="noopener noreferrer">{t("Quellcode")}</a>
   </span>;

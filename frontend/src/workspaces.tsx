@@ -284,6 +284,6 @@ export function Invitation({ token, user, onAccepted, onCancel, onLogout, login 
     </> : !error && <p role="status">{t("Einladung wird geprüft …")}</p>}
     {error && <div className="error-box" role="alert">{systemText(error)}</div>}
     <button className="text-button" disabled={busy} onClick={onCancel}>{t("Zurück zur App")}</button>
-    <footer><ReleaseLinks /></footer>
+    <footer><ReleaseLinks showVersion={false} /></footer>
   </section></main>;
 }
