@@ -3,6 +3,7 @@ from contextlib import closing
 
 from fastapi.testclient import TestClient
 import pyotp
+import pytest
 
 from backend import mailer
 from backend.db import connect
@@ -109,3 +110,38 @@ def test_upgrade_and_restore_schema_10(app, client, tmp_path):
         for table in ('workspace_members', 'workspace_invites'):
             assert conn.execute(f'SELECT require_mfa FROM {table}').fetchone()[0] is False
         conn.rollback()
+
+
+def test_restore_invitations_from_early_direct_schema_11_upgrade(app, client, tmp_path):
+    from scripts.test_database import isolated_database
+
+    wid = client.get('/api/workspaces').json()[0]['id']
+    client.post(f'/api/workspaces/{wid}/invites', json={
+        'email': 'new@example.org', 'role': 'viewer', 'require_mfa': True}).raise_for_status()
+    directory = tmp_path / 'snapshot'
+    with closing(connect(app.state.settings.database_url)) as conn:
+        # Reproduce the old ALTER TABLE order with actual invitation data.
+        conn.execute('ALTER TABLE workspace_invites DROP COLUMN role')
+        conn.execute("ALTER TABLE workspace_invites ADD COLUMN role TEXT NOT NULL DEFAULT 'viewer'")
+        metadata = snapshot.export_snapshot(conn, directory)
+        spec = metadata['tables']['workspace_invites']
+        assert spec['columns'][-2:] == ['role', 'require_mfa']
+        legacy = snapshot.columns(conn, 'workspace_invites')
+        assert legacy[-2:] == ['require_mfa', 'role']
+        with conn.raw.cursor().copy(snapshot.copy_query('workspace_invites', legacy, 'TO STDOUT')) as copy:
+            old_csv = b''.join(copy)
+    with isolated_database() as url, closing(connect(url)) as target:
+        postgres.initialize(target)
+        for historical in (False, True):
+            if historical:
+                spec['columns'] = legacy
+                (directory / 'workspace_invites.csv').write_bytes(old_csv)
+            target.execute('BEGIN')
+            snapshot.import_snapshot(target, directory, metadata)
+            assert tuple(target.execute('SELECT role, require_mfa FROM workspace_invites').fetchone()) == ('viewer', True)
+            target.rollback()
+        spec['columns'] = legacy[:-1] + ['require_mfa']
+        target.execute('BEGIN')
+        with pytest.raises(ValueError, match='Invalid table snapshot metadata'):
+            snapshot.import_snapshot(target, directory, metadata)
+        target.rollback()

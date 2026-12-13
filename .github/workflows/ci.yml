@@ -2,8 +2,14 @@ name: CI
 on:
   pull_request:
     branches: [main]
+  schedule:
+    - cron: '17 4 * * 1'
   workflow_dispatch:
   workflow_call:
+    outputs:
+      baseline:
+        description: Previous ready release image pinned by digest
+        value: ${{ jobs.versions.outputs.baseline }}
     inputs:
       release_tag:
         description: Optional release tag to match against source versions
@@ -20,6 +26,8 @@ env:
   HETZNER_BASE_URL: http://127.0.0.1:9
 jobs:
   versions:
+    outputs:
+      baseline: ${{ steps.previous.outputs.image }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -40,6 +48,14 @@ jobs:
           else
             uv run --no-project python scripts/check_release.py --versions-only
           fi
+      - name: Resolve previous published release
+        id: previous
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          image=$(python3 tests/upgrade/baseline.py "$RELEASE_TAG")
+          echo "image=$image" >> "$GITHUB_OUTPUT"
 
   backend:
     needs: versions
@@ -189,10 +205,31 @@ jobs:
           POSTGRES_PASSWORD: fictional-ci-password
         run: docker compose -p raypage-postgres-ci -f compose.yaml down --volumes
 
+  upgrades:
+    needs: versions
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        profiles: ['standard minimum', 'combined regression', 'external lan', 'inbox tunnel']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build candidate and exercise both update directions
+        env:
+          BASELINE: ${{ needs.versions.outputs.baseline }}
+          PROFILES: ${{ matrix.profiles }}
+        run: |
+          docker build --label "org.opencontainers.image.revision=$GITHUB_SHA" -t raypage-ci-candidate:test .
+          read -ra profiles <<< "$PROFILES"
+          sudo python3 tests/upgrade/run.py --baseline "$BASELINE" raypage-ci-candidate:test "${profiles[@]}"
+
   verify:
     # Keep the existing required check. Failed, cancelled or skipped jobs must
     # never turn into a successful (or silently skipped) merge gate.
-    needs: [versions, backend, frontend, docker]
+    needs: [versions, backend, frontend, docker, upgrades]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 2
@@ -203,9 +240,11 @@ jobs:
           BACKEND_RESULT: ${{ needs.backend.result }}
           FRONTEND_RESULT: ${{ needs.frontend.result }}
           DOCKER_RESULT: ${{ needs.docker.result }}
+          UPGRADE_RESULT: ${{ needs.upgrades.result }}
         run: |
           printf 'Versions: %s\nBackend: %s\nFrontend: %s\nDocker: %s\n' "$VERSIONS_RESULT" "$BACKEND_RESULT" "$FRONTEND_RESULT" "$DOCKER_RESULT"
-          if [[ "$VERSIONS_RESULT" != success || "$BACKEND_RESULT" != success || "$FRONTEND_RESULT" != success || "$DOCKER_RESULT" != success ]]; then
-            echo 'All four CI jobs must succeed.'
+          echo "Upgrades: $UPGRADE_RESULT"
+          if [[ "$UPGRADE_RESULT" != success || "$VERSIONS_RESULT" != success || "$BACKEND_RESULT" != success || "$FRONTEND_RESULT" != success || "$DOCKER_RESULT" != success ]]; then
+            echo 'All CI jobs must succeed.'
             exit 1
           fi

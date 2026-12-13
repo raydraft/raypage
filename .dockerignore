@@ -36,6 +36,8 @@ frontend/e2e/**
 frontend/src/**
 !tests/fixtures/
 tests/fixtures/**
+!tests/upgrade/
+tests/upgrade/**
 !frontend/src/locales/
 frontend/src/locales/**
 !.dockerignore
@@ -269,4 +271,8 @@ frontend/src/locales/**
 !tests/test_upload_jobs.py
 !tests/test_workspace_boundaries.py
 !tests/test_workspaces.py
+!tests/upgrade/baseline.py
+!tests/upgrade/driver.py
+!tests/upgrade/probe.py
+!tests/upgrade/run.py
 !uv.lock
