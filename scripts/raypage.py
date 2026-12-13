@@ -11,19 +11,17 @@ import shutil
 import signal
 import subprocess
 import sys
-import uuid
 
 if __package__ in (None, ''):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from scripts import scheduled_backup, update
 from scripts.release_info import ReleaseError, fetch_release, version_tuple
-from scripts.scheduled_backup import (BackupError, CANCEL_SIGNALS, Docker, protect_restart, reservation_name,
+from scripts.scheduled_backup import (BackupError, CANCEL_SIGNALS, Docker, protect_restart, probe_backup_access,
                                       snapshot_context, write_json)
 
 STATE = Path('.raypage/deployment.json')
 COMMAND = './raypage'
-PROBE = re.compile(r'\.raypage-probe-[0-9a-f]{12}')
 LOOPBACK = ('127.', '::1', 'localhost')
 
 
@@ -157,17 +155,6 @@ def release_status(info, fetch=fetch_release):
         return 'unknown', None
 
 
-def latest_update_record(directory):
-    records = sorted(directory.glob('before-update-*.json'), key=lambda path: path.stat().st_mtime) if directory.is_dir() else []
-    for path in reversed(records):
-        try:
-            value = json.loads(path.read_text())
-            return path, str(value['phase'])
-        except (OSError, ValueError, KeyError, TypeError):
-            continue
-    return None, None
-
-
 def status(installation, fetch=fetch_release, out=print):
     info = installation.compose.container()
     state = info['State']
@@ -196,11 +183,12 @@ def status(installation, fetch=fetch_release, out=print):
     else:
         out(f'Scheduled backup: not set up. Run: {COMMAND} backup enable')
     try:
-        record, phase = latest_update_record(installation.update_backups)
-    except OSError:
-        record, phase = None, None
-    if record:
-        out(f'Last update record: {phase} ({record})')
+        records = scheduled_backup.update_records(installation.update_backups)
+        if records:
+            _, record, phase = records[0]
+            out(f'Last update record: {phase} ({record})')
+    except (OSError, ValueError, KeyError, TypeError, OverflowError):
+        out('Update records could not be checked. Run ./raypage doctor.')
     return is_healthy(info)
 
 
@@ -222,38 +210,6 @@ def prepare_directory(docker, info, destination):
     destination.mkdir(parents=True, mode=0o700)
     if os.geteuid() == 0:
         os.chown(destination, *image_user(docker, info))
-
-
-def probe_backup_access(docker, info, destination):
-    """Check with the real image user that a backup can be written there and read back here."""
-    destination = destination.resolve()
-    if ',' in str(destination):
-        raise BackupError('Backup destination must not contain a comma (Docker mount syntax).')
-    hint = (f' Run this command with sudo, or prepare the directory as described in docs/SCHEDULED_BACKUPS.md.'
-            if sys.platform.startswith('linux') and os.geteuid() != 0 else ' Check the directory permissions.')
-    name = '.raypage-probe-' + uuid.uuid4().hex[:12]
-
-    def helper(code):
-        return docker.call('run', '--rm', '--network', 'none', '--read-only', '--cap-drop', 'ALL',
-                           '--security-opt', 'no-new-privileges:true', '--user', info['Config'].get('User') or '0',
-                           '--mount', f'type=bind,src={destination},dst=/backups', '--entrypoint', 'python',
-                           info['Image'], '-c', code, name)
-    try:
-        helper("import sys; from pathlib import Path; p=Path('/backups')/sys.argv[1]; p.mkdir(mode=0o700); "
-               "(p/'probe').write_text('ok')")
-    except BackupError:
-        raise BackupError(f'The Raypage image user cannot write to {destination}.' + hint) from None
-    try:
-        readable = (destination / name / 'probe').read_text() == 'ok'
-        shutil.rmtree(destination / name)
-    except OSError:
-        readable = False
-        try:
-            helper("import shutil, sys; shutil.rmtree('/backups/' + sys.argv[1])")
-        except BackupError:
-            pass  # The uniquely named empty probe directory stays for manual removal.
-    if not readable:
-        raise BackupError(f'This account cannot read backups written to {destination}.' + hint)
 
 
 def health_status(docker, container):
@@ -289,11 +245,17 @@ def run_update(installation, *, version=None, assume_yes=False, timeout=3600, st
     except ReleaseError:
         raise BackupError('The existing container has no valid version label; use the manual deployment procedure.') from None
     if not newer and version is None:
+        if maintenance_running(installation, info):
+            raise BackupError('A backup or update is using this installation.')
         out(f'Raypage {current} is the newest published version; nothing to do.')
         refresh_host_files(installation, out)
         return {'phase': 'current', 'version': current}
     destination = installation.update_backups
     if newer:
+        docker.require_local()
+        config, _ = update.image_configuration(compose, release['image'])
+        update.validate_running_configuration(info, config)
+        update.backup_preflight(docker, info, destination.resolve())
         out(f'Raypage {current} -> {release["version"]}')
         out(f'Changes: {release["url"]}')
         out(f'A verified backup is written to {destination} first. Raypage is unavailable during backup and restart.')
@@ -301,7 +263,6 @@ def run_update(installation, *, version=None, assume_yes=False, timeout=3600, st
             out('Nothing was changed.')
             return {'phase': 'declined', 'version': current}
         prepare_directory(docker, info, destination)
-        probe_backup_access(docker, info, destination)
     result = install(release, compose, destination, timeout=timeout, start_timeout=start_timeout)
     if result['phase'] == 'current':
         out(result['message'])
@@ -326,28 +287,48 @@ def refresh_host_files(installation, out):
 
 
 def maintenance_running(installation, info):
-    _, _, _, identity = snapshot_context(info, installation.project)
-    return bool(installation.docker.call('ps', '--all', '-q', '--filter', f'name=^/?{reservation_name(identity)}$'))
+    identity = scheduled_backup.installation_identity(info)[-1]
+    if scheduled_backup.reserved(installation.docker, identity):
+        return True
+    scheduled_backup.check_recovery(installation.update_backups)
+    return False
 
 
 def offline_command(installation, command, *, interactive=False, run=subprocess.run):
-    """Run a host-only maintenance script against the stopped archive, then restore the previous state."""
+    """Keep the original container and reserve maintenance independently of snapshot rules."""
     compose, docker = installation.compose, installation.docker
     docker.require_local()
     info = compose.container()
-    if maintenance_running(installation, info):
-        raise BackupError('A backup or update is using this installation; try again when it has finished.')
-    was_running = bool(info['State'].get('Running'))
-    compose.call('stop', '-t', '30', 'raypage')
-    try:
-        arguments = ['docker', *compose.args, 'run', '--rm', '--no-deps', '--pull', 'never',
-                     *([] if interactive else ['-T']), 'raypage', 'python', *command]
-        return run(arguments, cwd=installation.project).returncode
-    finally:
-        if was_running:
-            with protect_restart():
-                compose.call('up', '-d', '--no-deps', '--no-build', '--pull', 'never', 'raypage', timeout=180)
-                docker.healthy(compose.container()['Id'], timeout=300)
+    identity = scheduled_backup.installation_identity(info)[-1]
+    scheduled_backup.require_available(docker, identity)
+    scheduled_backup.check_recovery(installation.update_backups)
+    config = compose.config()
+    update.validate_running_configuration(info, config)
+    with scheduled_backup.offline_reservation(docker, info, identity):
+        fresh = compose.container()
+        if fresh['Id'] != info['Id'] or fresh['State']['StartedAt'] != info['State']['StartedAt']:
+            raise BackupError('The running deployment changed during maintenance preparation.')
+        if compose.config() != config:
+            raise BackupError('Compose configuration changed during maintenance preparation.')
+        was_running = bool(fresh['State'].get('Running'))
+        stopped = False
+        try:
+            if was_running:
+                docker.call('stop', '-t', '30', info['Id'])
+                stopped = True
+            arguments = ['docker', *compose.args, 'run', '--rm', '--no-deps', '--pull', 'never',
+                         *([] if interactive else ['-T']), 'raypage', 'python', *command]
+            return run(arguments, cwd=installation.project).returncode
+        finally:
+            if was_running:
+                with protect_restart():
+                    if not stopped:
+                        try:
+                            docker.call('stop', '-t', '30', info['Id'])
+                        except BackupError:
+                            pass
+                    docker.call('start', info['Id'])
+                    docker.healthy(info['Id'], timeout=300, previous_started_at=fresh['State']['StartedAt'])
 
 
 def schedule_names(project_name):
@@ -406,6 +387,10 @@ def enable_backups(installation, *, destination=None, keep=None, time='03:00', o
     if systemd and os.geteuid() != 0:
         raise BackupError(f'Installing the systemd timer needs root. Run: sudo {COMMAND} backup enable')
     info = installation.compose.container()
+    context = snapshot_context(info, destination.resolve(), installation.docker)
+    scheduled_backup.check_catalogue(scheduled_backup.read_state(destination), context[-1])
+    scheduled_backup.require_available(installation.docker, context[-1])
+    scheduled_backup.check_recovery(installation.update_backups)
     prepare_directory(installation.docker, info, destination)
     probe_backup_access(installation.docker, info, destination)
     installation.settings['scheduled_backups'] = {'destination': portable(installation.project, destination), 'keep': keep}
@@ -491,20 +476,36 @@ def doctor(installation, *, out=print):
         if not is_healthy(info):
             raise BackupError('the container is not running and healthy; see: ' + COMMAND + ' logs')
         return 'version ' + installed_version(info)
-    if not check('Raypage is running and healthy', running):
+    healthy = check('Raypage is running and healthy', running)
+    check('No unfinished update', lambda: scheduled_backup.check_recovery(installation.update_backups))
+    if not info:
         return False
 
     def image_setting():
-        if os.environ.get('RAYPAGE_IMAGE'):
-            raise BackupError('unset RAYPAGE_IMAGE in this shell; the updater keeps it in the env file')
-        if compose.env_file.is_symlink() or not compose.env_file.is_file():
-            raise BackupError('the env file must be an existing regular file')
-        probe = 'raypage-doctor-probe:latest'
-        if compose.config(image=probe)['services']['raypage'].get('image') != probe:
-            raise BackupError('the Compose file must use image: ${RAYPAGE_IMAGE:-}; see docs/UPDATES.md')
+        update.image_configuration(compose, 'raypage-doctor-probe:latest')
     check('Compose configuration supports released images', image_setting)
+    check('Maintenance slot is free', lambda: scheduled_backup.require_available(
+        docker, scheduled_backup.installation_identity(info)[-1]))
+    if not healthy:
+        return False
     check('Running container matches the Compose configuration',
           lambda: update.validate_running_configuration(info, compose.config()))
+
+    from scripts import raypage_tunnel
+    if any(installation.path(f) == installation.project / raypage_tunnel.SITE
+           for f in installation.settings['compose_files']):
+        def tunnel():
+            config = compose.config()
+            connector = config['services'].get('cloudflared', {})
+            endpoint = connector.get('networks', {}).get('tunnel_proxy') or {}
+            proxy = endpoint.get('ipv4_address')
+            if not proxy:
+                raise BackupError('Missing private connector address. Check the Cloudflare tunnel configuration.')
+            if container_environment(info).get('TRUSTED_PROXIES') != proxy + '/32':
+                raise BackupError('TRUSTED_PROXIES must match the private connector address.')
+            if not raypage_tunnel.ready(installation):
+                raise BackupError('Connector is not ready. Check tunnel status and outbound connectivity.')
+        check('Cloudflare tunnel configuration and readiness', tunnel)
 
     from scripts import host_files
     try:
@@ -521,7 +522,9 @@ def doctor(installation, *, out=print):
     bindings = [binding.get('HostIp', '') for values in (info['HostConfig'].get('PortBindings') or {}).values()
                 for binding in values or []]
     exposed = any(not address.startswith(LOOPBACK) for address in bindings)
-    if '0.0.0.0' in origin:
+    if any(c in origin for c in ('@', '?', '#', '\n', '\r')):
+        report('FAIL', 'Check APP_ORIGIN. It must contain only a scheme, hostname and optional port.')
+    elif '0.0.0.0' in origin:
         report('FAIL', 'APP_ORIGIN must be the address typed into the browser, not 0.0.0.0')
     elif exposed and not origin:
         report('warn', 'Raypage listens beyond this host but APP_ORIGIN is not set; browsers on other devices are refused')
@@ -548,7 +551,18 @@ def doctor(installation, *, out=print):
     if installation.scheduled:
         directories.append(('Scheduled backups', installation.scheduled['destination']))
     for label, directory in directories:
+        def snapshot():
+            context = snapshot_context(info, directory.resolve(), docker)
+            if directory == (installation.scheduled or {}).get('destination'):
+                scheduled_backup.check_catalogue(scheduled_backup.read_state(directory), context[-1])
+            return context[2]
+        if not check(f'{label} database network', snapshot):
+            continue
         if not directory.exists():
+            parent = next((p for p in directory.parents if p.exists()), None)
+            if not parent or not parent.is_dir() or not os.access(parent, os.W_OK | os.X_OK):
+                report('FAIL', f'{label}: check parent directory permissions for {directory}')
+                continue
             report('ok', f'{label}: {directory} will be created when first needed')
             continue
         if check(f'{label}: {directory} is usable by the image user and this account',
@@ -565,7 +579,7 @@ def doctor(installation, *, out=print):
         def schedule():
             result = scheduled_backup.status(installation.scheduled['destination'])
             if result.get('error') or result['overdue'] or not result['latest_available']:
-                raise BackupError(result.get('error') or 'the last successful backup is missing or overdue')
+                raise BackupError('the last backup failed, is missing or overdue. Check ./raypage backup status')
             return 'last success ' + result['last_success']
         check('Scheduled backup is current', schedule)
     else:

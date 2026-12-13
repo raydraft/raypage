@@ -18,7 +18,8 @@ if __package__ in (None, ''):
 from scripts.release_info import SOURCE, ReleaseError, fetch_release, version_tuple
 from scripts.scheduled_backup import (BackupError, CANCEL_SIGNALS, Docker, create_snapshot_helper,
                                       file_hash, now, protect_restart, remove_pending, reservation_name,
-                                      snapshot_context, verify_backup, write_json)
+                                      snapshot_context, verify_backup, write_json, check_recovery, require_available,
+                                      probe_backup_access)
 
 
 def write_environment(path, text, *, probe=False):
@@ -104,14 +105,21 @@ def validate_running_configuration(info, config):
     service = config['services']['raypage']
     if info['Config']['Labels'].get('com.docker.compose.project') != config['name']:
         raise BackupError('Compose project does not match the running container.')
+    if service.get('image') and info['Config'].get('Image') and service['image'] != info['Config']['Image']:
+        raise BackupError('Compose image differs from the running app. Check RAYPAGE_IMAGE.')
     if service.get('command') or service.get('entrypoint'):
-        raise BackupError('Custom application commands require a manual upgrade.')
+        raise BackupError('Custom application commands require manual maintenance.')
     environment = dict(item.split('=', 1) for item in info['Config']['Env'] if '=' in item)
     for key, value in service.get('environment', {}).items():
-        if key == 'RAYPAGE_UPDATE_CHECKS' and key not in environment:
-            continue  # First installation of the release notice feature.
-        if environment.get(key) != str(value if value is not None else ''):
-            raise BackupError('Compose environment differs from the running app; reconcile it before updating.')
+        expected = str(value if value is not None else '')
+        if key not in environment and (key == 'RAYPAGE_UPDATE_CHECKS' or
+                                       (key in ('APP_LOCAL_ORIGIN', 'APP_LOCAL_NETWORK') and not expected)):
+            continue  # Optional settings absent from older releases.
+        if environment.get(key) != expected:
+            name = key if key.isidentifier() and key.isupper() else 'a setting'
+            reason = 'missing in container' if key not in environment else 'different value'
+            raise BackupError(f'Compose environment differs from the running app ({name}, {reason}). '
+                              'Apply the intended configuration first, then run ./raypage doctor.')
     expected_mounts = {}
     for mount in service.get('volumes', []):
         source = mount['source']
@@ -124,7 +132,7 @@ def validate_running_configuration(info, config):
         if not target.startswith('/'):
             target = '/run/secrets/' + target
         if not source:
-            raise BackupError('External secrets require a manual upgrade.')
+            raise BackupError('External secrets require manual maintenance.')
         expected_mounts[target] = ('bind', source, False)
     # Docker Desktop for macOS reports shared host directories below /host_mnt.
     desktop = '/host_mnt' if sys.platform == 'darwin' else None
@@ -174,20 +182,36 @@ def operator_setup_notice(compose, container):
     return value
 
 
-def install(release, compose, destination, *, timeout=3600, start_timeout=900):
-    docker = compose.docker
-    docker.require_local()
+def image_configuration(compose, image):
     if os.environ.get('RAYPAGE_IMAGE'):
         raise BackupError('Unset the shell RAYPAGE_IMAGE override; the updater persists the image in the selected env file.')
     if compose.env_file.is_symlink() or not compose.env_file.is_file():
         raise BackupError('Select an existing, regular private Compose env file.')
-    original_env = compose.env_file.read_bytes()
-    updated_env = environment_with_image(original_env, release['image'])
+    if not os.access(compose.env_file.parent, os.W_OK | os.X_OK):
+        raise BackupError('The env file directory must allow atomic replacement. Check permissions.')
     original_config = compose.config()
-    target_config = compose.config(image=release['image'])
-    if target_config['services']['raypage'].get('image') != release['image']:
+    target_config = compose.config(image=image)
+    if target_config['services']['raypage'].get('image') != image:
         raise BackupError('Compose must use image: ${RAYPAGE_IMAGE:-}; follow the update setup instructions.')
     same_configuration(original_config, target_config)
+    return original_config, target_config
+
+
+def backup_preflight(docker, info, destination):
+    if not info['State'].get('Running') or info['State'].get('Health', {}).get('Status') != 'healthy':
+        raise BackupError('The existing application must be healthy before updating.')
+    context = snapshot_context(info, destination, docker)
+    require_available(docker, context[-1])
+    check_recovery(destination)
+    return context
+
+
+def install(release, compose, destination, *, timeout=3600, start_timeout=900):
+    docker = compose.docker
+    docker.require_local()
+    original_config, target_config = image_configuration(compose, release['image'])
+    original_env = compose.env_file.read_bytes()
+    updated_env = environment_with_image(original_env, release['image'])
     info = compose.container()
     current = info['Config'].get('Labels', {}).get('org.opencontainers.image.version', '')
     try:
@@ -206,15 +230,16 @@ def install(release, compose, destination, *, timeout=3600, start_timeout=900):
     if version_tuple(current) < version_tuple(release['minimum_version']):
         raise BackupError('This installation requires an intermediate/manual upgrade; see the release notes.')
     destination = destination.resolve()
-    _, _, _, identity = snapshot_context(info, destination)
-    if not healthy:
-        raise BackupError('The existing application must be healthy before updating.')
     validate_running_configuration(info, original_config)
+    context = backup_preflight(docker, info, destination)
+    identity = context[-1]
     operator_setup = operator_setup_notice(compose, info['Id'])
     try:
         write_environment(compose.env_file, original_env, probe=True)
     except OSError:
         raise BackupError('Cannot atomically replace the env file while preserving its ownership and permissions; fix host directory/file permissions before updating.') from None
+    destination.mkdir(parents=True, exist_ok=True, mode=0o700)
+    probe_backup_access(docker, info, destination)
     docker.call('pull', release['image'], timeout=600)
     target = docker.inspect(release['image'])
     labels = target['Config'].get('Labels') or {}
@@ -225,7 +250,6 @@ def install(release, compose, destination, *, timeout=3600, start_timeout=900):
     if (target['Config'].get('User') != info['Config'].get('User')
             or not target['Config'].get('Healthcheck')):
         raise BackupError('The new image needs a manual deployment review (user or health check changed).')
-    destination.mkdir(parents=True, exist_ok=True, mode=0o700)
     run = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ') + '-' + uuid.uuid4().hex[:12]
     pending = '.raypage-pending-' + uuid.uuid4().hex[:12]
     backup_path = destination / f'before-update-{current}-to-{release["version"]}-{run}.zip'
@@ -243,10 +267,11 @@ def install(release, compose, destination, *, timeout=3600, start_timeout=900):
     env_written = False
     success = False
     failure = None
-    write_json(journal_path, journal)
     try:
         # Held until verification of the new application, including recreation.
-        helper = create_snapshot_helper(docker, info, destination, pending)
+        helper = create_snapshot_helper(docker, info, destination, pending, context)
+        check_recovery(destination)
+        write_json(journal_path, journal)
         fresh = compose.container()
         if (fresh['Id'] != info['Id'] or not fresh['State'].get('Running')
                 or fresh['State'].get('StartedAt') != info['State']['StartedAt']

@@ -20,6 +20,7 @@ import sys
 import tempfile
 import threading
 import time
+from urllib.parse import urlsplit
 import uuid
 import zipfile
 import zlib
@@ -205,39 +206,173 @@ def prune(destination, state, keep):
         write_json(destination / 'status.json', state)
 
 
-def snapshot_context(info, destination):
+def installation_identity(info):
+    """Keep the original reservation hash and catalogue identity across host upgrades."""
     config = info['Config']
     environment = dict(item.split('=', 1) for item in config.get('Env', []) if '=' in item)
     data_dir = environment.get('DATA_DIR', '/app/data')
-    if PurePosixPath(data_dir).is_relative_to('/backups'):
-        raise BackupError('Archive mount conflicts with the backup output mount.')
     mounts = [m for m in info['Mounts'] if m['Destination'] == data_dir]
     if (config.get('Labels', {}).get('com.docker.compose.service') != 'raypage'
-            or not config.get('Healthcheck') or len(mounts) != 1
-            or mounts[0]['Type'] not in ('volume', 'bind') or not environment.get('DATABASE_URL')):
-        raise BackupError('Expected a Raypage Compose container with a mounted archive and health check.')
-    networks = list(info['NetworkSettings']['Networks'])
-    project = config['Labels'].get('com.docker.compose.project')
-    # The optional tunnel adds an isolated proxy network. Only default reaches PostgreSQL.
-    if project and set(networks) == {f'{project}_default', f'{project}_tunnel_proxy'}:
-        networks = [f'{project}_default']
-    if len(networks) != 1:
-        raise BackupError('Expected one application network or the Compose default and tunnel_proxy pair.')
-    if ',' in str(destination):
-        raise BackupError('Backup destination must not contain a comma (Docker mount syntax).')
-    if mounts[0]['Type'] == 'bind' and destination.is_relative_to(Path(mounts[0]['Source']).resolve()):
-        raise BackupError('Store backups outside the archive directory.')
+            or len(mounts) != 1 or mounts[0]['Type'] not in ('volume', 'bind') or not environment.get('DATABASE_URL')):
+        raise BackupError('Expected a Raypage Compose container with a mounted archive and database.')
     identity = {'container': info['Name'], 'archive': mounts[0].get('Name') or mounts[0]['Source'],
                 'database': hashlib.sha256(environment['DATABASE_URL'].encode()).hexdigest()}
-    return environment, data_dir, networks[0], identity
+    return environment, data_dir, mounts[0], identity
+
+
+def database_network(info, environment, docker):
+    """Use live Docker endpoints, never a pending .env change or network ordering."""
+    networks = set(info['NetworkSettings']['Networks'])
+    project = info['Config']['Labels'].get('com.docker.compose.project')
+    if project:
+        networks.discard(f'{project}_tunnel_proxy')
+        networks.discard(f'{project}_tunnel_egress')
+    if len(networks) == 1 and (len(info['NetworkSettings']['Networks']) == 1
+                               or networks == {f'{project}_default'}):
+        return next(iter(networks))
+    if networks and project and docker:
+        try:
+            host = urlsplit(environment['DATABASE_URL']).hostname
+        except ValueError:
+            raise BackupError('Cannot identify the database host in DATABASE_URL.') from None
+        if host:
+            matches = set()
+            peers = docker.call('ps', '-q', '--filter', f'label=com.docker.compose.project={project}')
+            for peer in peers.split():
+                other = docker.inspect(peer)
+                labels = other['Config'].get('Labels') or {}
+                if (labels.get('com.docker.compose.project') != project
+                        or labels.get('com.docker.compose.service') in ('raypage', 'cloudflared')):
+                    continue
+                endpoints = other['NetworkSettings']['Networks']
+                for name in networks.intersection(endpoints):
+                    endpoint = endpoints[name]
+                    if host in (endpoint.get('Aliases') or []) or host in (
+                            endpoint.get('IPAddress'), endpoint.get('GlobalIPv6Address')):
+                        matches.add(name)
+            if len(matches) == 1:
+                return matches.pop()
+    raise BackupError('Cannot select a unique database network. Check DATABASE_URL and shared Compose networks.')
+
+
+def snapshot_context(info, destination, docker=None):
+    environment, data_dir, mount, identity = installation_identity(info)
+    if not info['Config'].get('Healthcheck'):
+        raise BackupError('Backups require a Docker health check.')
+    if PurePosixPath(data_dir).is_relative_to('/backups'):
+        raise BackupError('Archive mount conflicts with the backup output mount.')
+    if ',' in str(destination):
+        raise BackupError('Backup destination must not contain a comma (Docker mount syntax).')
+    if mount['Type'] == 'bind' and destination.is_relative_to(Path(mount['Source']).resolve()):
+        raise BackupError('Store backups outside the archive directory.')
+    return environment, data_dir, database_network(info, environment, docker), identity
+
+
+def probe_backup_access(docker, info, destination):
+    """Check with the real image user that a backup can be written there and read back here."""
+    destination = destination.resolve()
+    if ',' in str(destination):
+        raise BackupError('Backup destination must not contain a comma (Docker mount syntax).')
+    hint = (f' Run this command with sudo, or prepare the directory as described in docs/SCHEDULED_BACKUPS.md.'
+            if sys.platform.startswith('linux') and os.geteuid() != 0 else ' Check the directory permissions.')
+    name = '.raypage-probe-' + uuid.uuid4().hex[:12]
+
+    def helper(code):
+        return docker.call('run', '--rm', '--network', 'none', '--read-only', '--cap-drop', 'ALL',
+                           '--security-opt', 'no-new-privileges:true', '--user', info['Config'].get('User') or '0',
+                           '--mount', f'type=bind,src={destination},dst=/backups', '--entrypoint', 'python',
+                           info['Image'], '-c', code, name)
+    try:
+        helper("import sys; from pathlib import Path; p=Path('/backups')/sys.argv[1]; p.mkdir(mode=0o700); "
+               "(p/'probe').write_text('ok')")
+    except BackupError:
+        raise BackupError(f'The Raypage image user cannot write to {destination}.' + hint) from None
+    try:
+        readable = (destination / name / 'probe').read_text() == 'ok'
+        shutil.rmtree(destination / name)
+    except OSError:
+        readable = False
+        try:
+            helper("import shutil, sys; shutil.rmtree('/backups/' + sys.argv[1])")
+        except BackupError:
+            pass  # The uniquely named empty probe directory stays for manual removal.
+    if not readable:
+        raise BackupError(f'This account cannot read backups written to {destination}.' + hint)
+
+
+def check_catalogue(state, identity):
+    if state.get('instance') and state['instance'] != identity:
+        raise BackupError('This destination belongs to another instance or database configuration.')
+
+
+def update_records(directory):
+    try:
+        paths = list(directory.iterdir())
+    except FileNotFoundError:
+        return []
+    records = []
+    for path in paths:
+        if not path.match('before-update-*.json'):
+            continue
+        if path.is_symlink() or not path.is_file():
+            raise ValueError()
+        record = json.loads(path.read_text())
+        phase = record['phase']
+        if not isinstance(phase, str):
+            raise ValueError()
+        # Copying a recovery directory can completely reorder its mtimes.
+        start = datetime.fromisoformat(record['started_at']).timestamp()
+        records.append((start, path, phase))
+    return sorted(records, reverse=True)
+
+
+def check_recovery(directory):
+    """Never replay or edit an existing journal automatically."""
+    try:
+        for _, path, phase in update_records(directory):
+            if phase in ('complete', 'aborted_old_version_running'):
+                return
+            if phase != 'failed':
+                raise BackupError(f'Unfinished update. Inspect {path} and docs/UPDATES.md. '
+                                  'Only after verifying recovery, archive this record outside the update directory.')
+    except PermissionError:
+        raise BackupError(f'Cannot verify update recovery records in {directory}. Run this command with sudo '
+                          'or use the account that manages updates.') from None
+    except (ValueError, KeyError, TypeError, OSError, OverflowError):
+        raise BackupError('Cannot verify update recovery records. Check directory permissions and docs/UPDATES.md.') from None
+
+
+def check_registered_recovery(info):
+    """Also cover existing timers running this script directly without new flags."""
+    project = Path(__file__).resolve().parents[1]
+    record = project / '.raypage/deployment.json'
+    if not record.exists():
+        return
+    try:
+        if record.is_symlink():
+            raise ValueError()
+        settings = json.loads(record.read_text())
+        if settings['project_name'] == info['Config']['Labels'].get('com.docker.compose.project'):
+            check_recovery(project / settings['update_backups'])
+    except (OSError, KeyError, TypeError, ValueError):
+        raise BackupError('Cannot read the installation record. Check ./raypage doctor.') from None
 
 
 def reservation_name(identity):
     return 'raypage-backup-' + hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()[:24]
 
 
-def create_snapshot_helper(docker, info, destination, pending):
-    environment, data_dir, network, identity = snapshot_context(info, destination)
+def reserved(docker, identity):
+    return bool(docker.call('ps', '--all', '-q', '--filter', f'name=^/?{reservation_name(identity)}$'))
+
+
+def require_available(docker, identity):
+    if reserved(docker, identity):
+        raise BackupError('A backup or update is using this installation. Check for a stale maintenance helper in docs/SCHEDULED_BACKUPS.md.')
+
+
+def create_snapshot_helper(docker, info, destination, pending, context=None):
+    environment, data_dir, network, identity = context or snapshot_context(info, destination, docker)
     args = ['create', '--name', reservation_name(identity), '--network', network,
             '--label', 'org.raypage.maintenance-run=' + pending,
             '--volumes-from', info['Id'], '--read-only', '--tmpfs', '/tmp:size=256m,mode=1777',
@@ -248,9 +383,14 @@ def create_snapshot_helper(docker, info, destination, pending):
         args += ['--add-host', host]
     for key in ('DATA_DIR', 'DATABASE_URL'):
         args += ['--env', key]
-    try:
-        return docker.call(*args, info['Image'], '-c', HELPER_CODE, '/backups/' + pending + '/snapshot.zip',
+    args.extend([info['Image'], '-c', HELPER_CODE, '/backups/' + pending + '/snapshot.zip'])
+    return create_reserved(docker, identity, pending, args,
                            env={**os.environ, 'DATA_DIR': data_dir, 'DATABASE_URL': environment['DATABASE_URL']})
+
+
+def create_reserved(docker, identity, pending, args, **kwargs):
+    try:
+        return docker.call(*args, **kwargs)
     except BaseException:
         with protect_restart():
             try:
@@ -260,6 +400,20 @@ def create_snapshot_helper(docker, info, destination, pending):
             except (BackupError, KeyError):
                 pass  # Daemon loss may still require the documented manual cleanup.
         raise
+
+
+@contextmanager
+def offline_reservation(docker, info, identity):
+    # Reserve the same Docker name even across processes and older host releases.
+    pending = uuid.uuid4().hex
+    args = ['create', '--name', reservation_name(identity), '--network', 'none',
+            '--label', 'org.raypage.maintenance-run=' + pending, '--entrypoint', 'python', info['Image'], '-V']
+    helper = create_reserved(docker, identity, pending, args)
+    try:
+        yield
+    finally:
+        with protect_restart():
+            docker.call('rm', '--force', helper)
 
 
 def backup(container, destination, *, keep=7, interval_hours=24, if_due=False, timeout=3600, docker=None):
@@ -278,9 +432,9 @@ def backup(container, destination, *, keep=7, interval_hours=24, if_due=False, t
             state.update(last_attempt=now(), phase='failed', error='Docker inspection failed; check the daemon and container.')
             write_json(destination / 'status.json', state)
             raise
-        _, _, _, identity = snapshot_context(info, destination)
-        if state.get('instance') and state['instance'] != identity:
-            raise BackupError('This destination belongs to another instance or database configuration.')
+        context = snapshot_context(info, destination, docker)
+        identity = context[-1]
+        check_catalogue(state, identity)
         state['instance'] = identity
         if if_due and state.get('last_success'):
             elapsed = (datetime.now(timezone.utc) - datetime.fromisoformat(state['last_success'])).total_seconds()
@@ -292,6 +446,14 @@ def backup(container, destination, *, keep=7, interval_hours=24, if_due=False, t
             state.update(last_attempt=now(), phase='failed', error='Application is not running and healthy.')
             write_json(destination / 'status.json', state)
             raise BackupError('Application must be running and healthy before a scheduled backup.')
+        try:
+            require_available(docker, identity)
+            check_registered_recovery(info)
+            probe_backup_access(docker, info, destination)
+        except BackupError as exc:
+            state.update(last_attempt=now(), phase='failed', error=str(exc))
+            write_json(destination / 'status.json', state)
+            raise
         identifier = info['Id']
         helper_name = reservation_name(identity)
         name = 'raypage-' + datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ') + '-' + uuid.uuid4().hex[:12] + '.zip'
@@ -309,7 +471,12 @@ def backup(container, destination, *, keep=7, interval_hours=24, if_due=False, t
         try:
             # Docker's unique container name excludes other runners even when
             # they use a different destination. Reserve it BEFORE stopping.
-            helper = create_snapshot_helper(docker, info, destination, pending)
+            helper = create_snapshot_helper(docker, info, destination, pending, context)
+            fresh = docker.inspect(container)
+            if (fresh['Id'] != identifier or not fresh['State'].get('Running')
+                    or fresh['State'].get('StartedAt') != info['State']['StartedAt']
+                    or fresh['State'].get('Health', {}).get('Status') != 'healthy'):
+                raise BackupError('The running deployment changed during backup preparation.')
             # Only a directory explicitly recorded by this runner is removed.
             # Reserving the stable helper name first excludes an older helper.
             remove_pending(destination, state.get('pending'))

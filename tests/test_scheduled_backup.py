@@ -62,6 +62,11 @@ class Docker:
         action = 'backup' if args[:2] == ('start', '--attach') else args[0]
         if action == self.fail:
             raise runner.BackupError('Fictional ' + action + ' failure')
+        if action == 'run':
+            root = Path(args[args.index('--mount') + 1].split('src=')[1].split(',dst=')[0])
+            probe = root / args[-1]
+            probe.mkdir()
+            (probe / 'probe').write_text('ok')
         if action == 'create':
             mount = args[args.index('--mount') + 1]
             self.destination = Path(mount.split('src=')[1].split(',dst=')[0])
@@ -347,7 +352,7 @@ def test_interrupted_stop_is_completed_before_restart(tmp_path):
     with pytest.raises(runner.BackupError, match='Interrupted stop'):
         runner.backup('fixture-raypage-1', tmp_path, docker=docker)
     actions = [call[0] for call in docker.calls]
-    assert actions == ['create', 'stop', 'rm', 'stop', 'start', 'healthy']
+    assert actions == ['ps', 'run', 'create', 'stop', 'rm', 'stop', 'start', 'healthy']
 
 
 def test_terminal_interrupt_does_not_reach_recovery_child(tmp_path):
@@ -414,7 +419,7 @@ def test_ambiguous_networks_rejected_before_backup(tmp_path, networks):
     docker.info['NetworkSettings']['Networks'] = {name: {} for name in networks}
     with pytest.raises(runner.BackupError, match='network'):
         runner.backup('fixture-raypage-1', tmp_path, docker=docker)
-    assert not docker.calls
+    assert all(call[0] == 'ps' for call in docker.calls)
 
 
 def test_tunnel_pair_requires_matching_compose_project(tmp_path):
@@ -422,3 +427,76 @@ def test_tunnel_pair_requires_matching_compose_project(tmp_path):
     docker.info['NetworkSettings']['Networks']['fixture_tunnel_proxy'] = {}
     with pytest.raises(runner.BackupError, match='network'):
         runner.snapshot_context(docker.info, tmp_path)
+
+
+@pytest.mark.parametrize('ambiguous', [False, True])
+def test_database_alias_selects_only_a_unique_shared_network(tmp_path, ambiguous):
+    class Peers(Docker):
+        def call(self, *args, **kwargs):
+            if args[:2] == ('ps', '-q'):
+                return 'db'
+            return super().call(*args, **kwargs)
+
+        def inspect(self, container):
+            if container == 'db':
+                return {'Config': {'Labels': {'com.docker.compose.project': 'fixture',
+                                              'com.docker.compose.service': 'postgres'}},
+                        'NetworkSettings': {'Networks': {'custom': {'Aliases': ['db']},
+                                                         'aux': {'Aliases': ['db'] if ambiguous else []},
+                                                         'fixture_tunnel_proxy': {'Aliases': ['db']}}}}
+            return super().inspect(container)
+    docker = Peers()
+    docker.info['Config']['Labels']['com.docker.compose.project'] = 'fixture'
+    docker.info['NetworkSettings']['Networks'] = {'aux': {}, 'fixture_tunnel_proxy': {}, 'custom': {}}
+    if ambiguous:
+        with pytest.raises(runner.BackupError, match='unique database network'):
+            runner.backup('app', tmp_path, docker=docker)
+        assert not docker.calls
+    else:
+        runner.backup('app', tmp_path, docker=docker)
+        args = next(call for call in docker.calls if call[0] == 'create')
+        assert args[args.index('--network') + 1] == 'custom'
+
+
+def test_timer_checks_existing_update_journal_before_stopping(tmp_path, monkeypatch):
+    monkeypatch.setattr(runner, '__file__', str(tmp_path / 'scripts/scheduled_backup.py'))
+    (tmp_path / '.raypage').mkdir()
+    (tmp_path / '.raypage/deployment.json').write_text('{"project_name":"fixture","update_backups":"old"}')
+    (tmp_path / 'old').mkdir()
+    journal = tmp_path / 'old/before-update-old.json'
+    journal.write_text('{"started_at":"2026-01-01T10:00:00+00:00","phase":"backup_verified"}')
+    docker = Docker()
+    docker.info['Config']['Labels']['com.docker.compose.project'] = 'fixture'
+    with pytest.raises(runner.BackupError, match='Unfinished update'):
+        runner.backup('app', tmp_path, docker=docker)
+    assert not any(call[0] in ('create', 'stop') for call in docker.calls)
+    journal.write_text('{"started_at":"2026-01-01T10:00:00+00:00","phase":"aborted_old_version_running"}')
+    assert runner.backup('app', tmp_path, docker=docker)['phase'] == 'complete'
+
+
+def test_timer_records_unwritable_destination_before_stop(tmp_path):
+    docker = Docker(fail='run')
+    with pytest.raises(runner.BackupError, match='cannot write'):
+        runner.backup('app', tmp_path, docker=docker)
+    assert not any(call[0] in ('create', 'stop') for call in docker.calls)
+    assert runner.status(tmp_path)['phase'] == 'failed'
+
+
+def test_journal_order_survives_copy_and_failed_retries(tmp_path):
+    for hour, phase in [(12, 'failed'), (11, 'recovery_required'), (10, 'complete')]:
+        path = tmp_path / f'before-update-{hour}.json'
+        path.write_text(json.dumps({'started_at': f'2026-01-01T{hour}:00:00+00:00', 'phase': phase}))
+        os.utime(path, (100 - hour, 100 - hour))
+    with pytest.raises(runner.BackupError, match='before-update-11.json.*archive'):
+        runner.check_recovery(tmp_path)
+    (tmp_path / 'before-update-11.json').rename(tmp_path / 'verified-recovery.json')
+    runner.check_recovery(tmp_path)
+
+
+def test_private_recovery_directory_explains_required_account(tmp_path, monkeypatch):
+    def denied(path):
+        raise PermissionError('private-value')
+    monkeypatch.setattr(Path, 'iterdir', denied)
+    with pytest.raises(runner.BackupError, match='sudo') as exc:
+        runner.check_recovery(tmp_path)
+    assert 'private-value' not in str(exc.value)
