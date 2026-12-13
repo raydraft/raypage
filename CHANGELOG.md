@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.13
 
 - `./raypage tunnel setup cloudflare` connects an existing Compose installation to a dedicated Cloudflare Tunnel. The connector is optional. Its public route is configured separately in Cloudflare, which terminates HTTPS. `tunnel status`, `disable`, `enable` and `remove` manage the local connector. Existing inbox overlays and the base network settings are retained.
 - When both public and LAN addresses are configured, owners can select which address appears in a copied or emailed invitation. The default is the public address. This choice does not restrict where the account can sign in.
