@@ -108,3 +108,38 @@ def test_lan_password_rotation_and_invite_acceptance(dual, tmp_path, fake_rag):
         accepted = client.post('/api/invites/accept', json={'token': invite.json()['token'], 'password': PASSWORD})
         assert 'Secure' not in accepted.headers['set-cookie']
         assert client.get('/api/auth/status').json()['user']['email'] == 'new@example.org'
+
+
+def test_login_log_matches_proxy_limits(dual, tmp_path, fake_rag, caplog):
+    caplog.set_level("INFO", logger="uvicorn.error.raypage.login")
+    with TestClient(create_app(tmp_path), base_url=PUBLIC, client=('192.168.1.2', 3210)) as client:
+        client.post('/api/auth/setup', json=LOGIN).raise_for_status()
+
+        def attempt(address, email):
+            return client.post('/api/auth/login', headers={'X-Forwarded-For': address},
+                               json={**LOGIN, 'email': email}).status_code
+
+        for _ in range(5):
+            assert attempt('203.0.113.12, 198.51.100.1', 'unknown@example.org') == 401
+        assert attempt('198.51.100.1', LOGIN['email']) == 429
+        assert attempt('2001:db8::2', 'unknown@example.org') == 429
+        assert attempt('2001:db8::2', LOGIN['email']) == 200
+        assert attempt('invalid-private-input', LOGIN['email']) == 200
+        assert client.post('/api/auth/login', json=LOGIN).status_code == 200
+    messages = [r.getMessage() for r in caplog.records if r.name == 'uvicorn.error.raypage.login']
+    assert messages == [
+        *['LOGIN FAILED client=198.51.100.1 proxy=192.168.1.2 reason=credentials'] * 5,
+        'LOGIN BLOCKED client=198.51.100.1 proxy=192.168.1.2 reason=ip_rate_limit',
+        'LOGIN BLOCKED client=2001:db8::2 proxy=192.168.1.2 reason=email_rate_limit',
+        'LOGIN SUCCESS client=2001:db8::2 proxy=192.168.1.2 reason=authenticated',
+        *['LOGIN SUCCESS client=192.168.1.2 proxy=192.168.1.2 reason=authenticated'] * 2,
+    ]
+
+
+def test_login_log_ignores_untrusted_forwarding(dual, tmp_path, fake_rag, caplog):
+    caplog.set_level("INFO", logger="uvicorn.error.raypage.login")
+    with TestClient(create_app(tmp_path), base_url=PUBLIC, client=('192.0.2.10', 3210)) as client:
+        client.post('/api/auth/setup', json=LOGIN).raise_for_status()
+        client.post('/api/auth/login', json=LOGIN, headers={'X-Forwarded-For': '203.0.113.1'}).raise_for_status()
+    assert 'LOGIN SUCCESS client=192.0.2.10 proxy=- reason=authenticated' in caplog.messages
+    assert '203.0.113.1' not in caplog.text

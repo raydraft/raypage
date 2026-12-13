@@ -118,9 +118,12 @@ class LoginLimiter:
             self._fails.pop(key, None)
         return lst
 
-    def blocked(self, *keys: str) -> bool:
+    def blocked_key(self, *keys: str) -> str | None:
         with self._lock:
-            return any(len(self._prune(k)) >= self.limit for k in keys)
+            return next((k for k in keys if len(self._prune(k)) >= self.limit), None)
+
+    def blocked(self, *keys: str) -> bool:
+        return self.blocked_key(*keys) is not None
 
     def fail(self, *keys: str) -> None:
         with self._lock:
@@ -238,6 +241,7 @@ class GuardMiddleware:
         try:
             peer = ipaddress.ip_address(scope.get("client", ("", 0))[0])
             if any(peer in network for network in self.proxies):
+                scope = dict(scope, raypage_proxy=str(peer))
                 forwarded = headers.get(b"x-forwarded-for", b"").decode("ascii")
                 chain = [ipaddress.ip_address(value.strip()) for value in forwarded.split(",") if value.strip()]
                 if len(chain) > 20:
