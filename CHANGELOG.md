@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.12
+
+- Raypage can serve a public HTTPS address and a direct HTTP address on a trusted IPv4 LAN at the same time. If the tunnel goes down, open the local address and sign in separately. Both addresses use the same accounts, two-factor authentication and workspaces. Sessions stay separate, and invitation and password reset links use the public address.
+- To enable the optional LAN address, set `APP_LOCAL_ORIGIN` and `APP_LOCAL_NETWORK` alongside an HTTPS `APP_ORIGIN` and `COOKIE_SECURE=true`. Existing Compose installations need to copy the two new environment entries from the updated Compose file. HTTP traffic is unencrypted. Keep the LAN port private and see [the setup instructions](docs/OPERATIONS.md#optional-direct-lan-access-alongside-https).
+- PostgreSQL remains on schema 10. Upgrading from 0.2.11 requires no migration or configuration changes. To disable LAN access, remove both optional settings and recreate the app container.
+
 ## 0.2.11
 
 - Workspace owners can move documents to another workspace in which they are owner or editor, one at a time or many at once. **Documents → Archive → Move** starts a selection with search and “select all matches”; the folder icon on a document preselects that one. The target workspace is never preselected.
