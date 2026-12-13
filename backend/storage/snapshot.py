@@ -11,6 +11,17 @@ def columns(conn, table):
         "AND table_name=? ORDER BY ordinal_position", (table,))]
 
 
+def snapshot_columns(conn, table):
+    fields = columns(conn, table)
+    # Upgrades from pre-RBAC schemas straight to schema 11 could append these
+    # columns in reverse order. Always write the fresh-install order.
+    if table == 'workspace_invites' and 'require_mfa' in fields:
+        index = fields.index('require_mfa')
+        if fields[index:index+2] == ['require_mfa', 'role']:
+            fields[index:index+2] = ['role', 'require_mfa']
+    return fields
+
+
 def copy_query(table, fields, direction):
     return sql.SQL("COPY {} ({}) {} WITH (FORMAT CSV, ENCODING 'UTF8')").format(
         sql.Identifier(table), sql.SQL(',').join(map(sql.Identifier, fields)), sql.SQL(direction))
@@ -24,7 +35,7 @@ def export_snapshot(conn, directory):
             raise ValueError("Use the matching Raypage release to back up this database schema")
         tables = {}
         for table in table_names():
-            fields = columns(conn, table)
+            fields = snapshot_columns(conn, table)
             with (directory / (table + '.csv')).open('xb') as handle, conn.raw.cursor().copy(copy_query(table, fields, 'TO STDOUT')) as copy:
                 for block in copy:
                     handle.write(block)
@@ -51,7 +62,14 @@ def import_snapshot(conn, directory, metadata):
     require_empty(conn)
     for table in table_names(version):
         spec = metadata['tables'][table]
-        fields = columns(conn, table)
+        fields = snapshot_columns(conn, table)
+        # COPY names columns explicitly. Accept only the known historical layout
+        # and keep the positional CSV mapping intact.
+        # Only schema 11 exports could contain this order.
+        if version == 11 and table == 'workspace_invites' and spec.get('columns') != fields:
+            index = fields.index('role')
+            if fields[index:index+2] == ['role', 'require_mfa']:
+                fields[index:index+2] = ['require_mfa', 'role']
         if version < 11 and table in ('workspace_invites', 'workspace_members'):
             fields = [name for name in fields if name != 'require_mfa']
         if version < 7 and table == 'admin_events':

@@ -47,10 +47,10 @@ CREATE INDEX IF NOT EXISTS ix_mfa_recovery_user ON mfa_recovery_codes(user_id);
 
 RBAC = """
 ALTER TABLE workspace_members ADD COLUMN IF NOT EXISTS require_mfa BOOLEAN NOT NULL DEFAULT FALSE;
-ALTER TABLE workspace_invites ADD COLUMN IF NOT EXISTS require_mfa BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE workspace_members DROP CONSTRAINT IF EXISTS workspace_members_role_check;
 ALTER TABLE workspace_members ADD CONSTRAINT workspace_members_role_check CHECK(role IN ('owner','member','viewer'));
 ALTER TABLE workspace_invites ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DEFAULT 'member' CHECK(role IN ('member','viewer'));
+ALTER TABLE workspace_invites ADD COLUMN IF NOT EXISTS require_mfa BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE admin_events ADD COLUMN IF NOT EXISTS previous_role TEXT;
 ALTER TABLE admin_events ADD COLUMN IF NOT EXISTS new_role TEXT;
 """
