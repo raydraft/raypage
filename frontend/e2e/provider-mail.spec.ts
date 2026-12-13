@@ -7,6 +7,14 @@ async function login(page: import("@playwright/test").Page) {
   });
 }
 
+test("login keeps license links without advertising the version or AI notice", async ({ page }) => {
+  await page.goto("/");
+  const footer = page.locator(".auth-page footer");
+  await expect(footer.getByRole("link", { name: "AGPL-3.0" })).toBeVisible();
+  await expect(footer).not.toContainText(/v\d+\.\d+\.\d+/);
+  await expect(page.getByText(/Dokumente bleiben auf diesem Server/)).toHaveCount(0);
+});
+
 test("local provider can be configured without a token", async ({ page }) => {
   await login(page);
   await page.route("**/api/health", route => route.fulfill({ json: {
@@ -39,6 +47,13 @@ test("invitation mail is opt-in and delivery failure keeps the copyable link", a
   await page.locator("summary").filter({ hasText: "Mitglied einladen" }).click();
   const checkbox = page.getByRole("checkbox", { name: "Einladung per E-Mail senden" });
   await expect(checkbox).not.toBeChecked();
+  const options = page.locator(".workspace-invite .mail-choice");
+  await expect(options).toHaveCount(2);
+  for (const option of await options.all()) {
+    await expect(option).toHaveCSS("display", "flex");
+    await expect(option).toHaveCSS("flex-direction", "row");
+    await expect(option.getByRole("checkbox")).toHaveCSS("width", "16px");
+  }
   await page.getByLabel("E-Mail des neuen Mitglieds").fill("fictional@example.test");
   await page.getByRole("button", { name: "Einladungslink erstellen" }).click();
   expect(requests[0].send_email).toBe(false);
