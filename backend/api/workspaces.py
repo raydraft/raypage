@@ -7,7 +7,7 @@ from ..administration import AdministrationError, cancel_jobs, change_member_rol
 from ..upload_jobs import try_cleanup_finished_jobs
 from ..db import ensure_personal_workspace
 from .admin import require_operator
-from ..security import COOKIE_NAME, LoginLimiter, create_session, hash_password, lookup_session, new_id, now_iso, token_hash, verify_password
+from ..security import session_token, LoginLimiter, create_session, hash_password, lookup_session, new_id, now_iso, token_hash, verify_password
 from datetime import datetime, timedelta, timezone
 import secrets
 from .dependencies import EMAIL_RE, INVITE_DAYS, NO_STORE, get_conn, get_user, member_role, nf, require_member, require_owner, set_session_cookie, valid_id, workspace_shape
@@ -237,7 +237,7 @@ def register_routes(app):
     def accept_invite(body: AcceptIn, request: Request, response: Response, conn=Depends(get_conn)):
         inv = invite_guard(request, conn, body.token)
         email = inv["email"]
-        session_user = lookup_session(conn, request.cookies.get(COOKIE_NAME))
+        session_user = lookup_session(conn, session_token(request))
         pw_hash = None
         if session_user is not None:
             session_user = get_user(request, conn)
@@ -275,14 +275,14 @@ def register_routes(app):
             conn.execute("INSERT INTO workspace_members(workspace_id,user_id,role,created_at) "
                          "VALUES(?,?,?,?) ON CONFLICT(workspace_id,user_id) DO NOTHING", (inv["workspace_id"], uid, inv["role"], now_iso()))
             if pw_hash is not None:
-                token = create_session(conn, settings, uid)
+                token = create_session(conn, settings, uid, request)
             record(conn, 'invitation.accepted', uid, uid, inv['workspace_id'], invitation_id=inv['id'], invitation_email=email, new_role=inv['role'])
             conn.execute("COMMIT")
         except BaseException:
             tx_abort(conn)  # der Versuch verbraucht die Einladung nicht
             raise
         if token:
-            set_session_cookie(response, settings, token)
+            set_session_cookie(request, response, settings, token)
         response.headers.update(NO_STORE)
         return {"user": {"id": uid, "email": email}, "workspace_id": inv["workspace_id"]}
 

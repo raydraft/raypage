@@ -8,7 +8,7 @@ import pyotp
 
 from .. import mfa
 from ..administration import record
-from ..security import COOKIE_NAME, create_session, lookup_session, new_id, now_iso, token_hash
+from ..security import session_token, create_session, lookup_session, new_id, now_iso, token_hash
 from .dependencies import get_conn, get_user, set_session_cookie
 
 
@@ -42,10 +42,10 @@ def register_routes(app, checked_credentials):
             conn.rollback()
             raise
 
-    def rotate_sessions(conn, user_id):
+    def rotate_sessions(conn, user_id, request):
         conn.execute('DELETE FROM sessions WHERE user_id=?', (user_id,))
         conn.execute('DELETE FROM password_resets WHERE user_id=?', (user_id,))
-        return create_session(conn, settings, user_id)
+        return create_session(conn, settings, user_id, request)
 
     def require_factor(conn, user_id, code):
         if not attempts.consume(user_id):
@@ -71,7 +71,7 @@ def register_routes(app, checked_credentials):
             conn.execute('INSERT INTO user_mfa(user_id,secret,setup_id,setup_session_hash,setup_expires_at) VALUES(?,?,?,?,?) '
                          'ON CONFLICT(user_id) DO UPDATE SET secret=excluded.secret,setup_id=excluded.setup_id,'
                          'setup_session_hash=excluded.setup_session_hash,setup_expires_at=excluded.setup_expires_at',
-                         (user['id'], encrypted, setup_id, token_hash(request.cookies[COOKIE_NAME]), expires))
+                         (user['id'], encrypted, setup_id, token_hash(session_token(request)), expires))
             qr = mfa.provisioning(secret, user['email'])
         return {'setup_id': setup_id, 'secret': secret, 'qr_image': qr, 'expires_at': expires}
 
@@ -79,11 +79,11 @@ def register_routes(app, checked_credentials):
     def cancel(body: CancelIn, request: Request, conn=Depends(get_conn)):
         conn.begin_write()
         try:
-            user = lookup_session(conn, request.cookies.get(COOKIE_NAME))
+            user = lookup_session(conn, session_token(request))
             if user is None:
                 raise HTTPException(401, 'Bitte anmelden.')
             conn.execute('DELETE FROM user_mfa WHERE user_id=? AND setup_id=? AND enabled_at IS NULL AND setup_session_hash=?',
-                         (user['id'], body.setup_id, token_hash(request.cookies[COOKIE_NAME])))
+                         (user['id'], body.setup_id, token_hash(session_token(request))))
             conn.execute('COMMIT')
         except BaseException:
             conn.rollback()
@@ -95,7 +95,7 @@ def register_routes(app, checked_credentials):
         with confirmed(conn, request, body.current_password) as user:
             row = conn.execute('SELECT * FROM user_mfa WHERE user_id=? AND enabled_at IS NULL AND setup_id=? '
                                'AND setup_session_hash=? AND setup_expires_at>?',
-                               (user['id'], body.setup_id, token_hash(request.cookies[COOKIE_NAME]), now_iso())).fetchone()
+                               (user['id'], body.setup_id, token_hash(session_token(request)), now_iso())).fetchone()
             if row is None:
                 raise HTTPException(409, 'Die MFA-Einrichtung ist abgelaufen. Bitte starte sie erneut.')
             if not attempts.consume(user['id']):
@@ -106,10 +106,10 @@ def register_routes(app, checked_credentials):
             conn.execute('UPDATE user_mfa SET enabled_at=?,last_counter=?,setup_id=NULL,setup_session_hash=NULL,setup_expires_at=NULL '
                          'WHERE user_id=?', (now_iso(), counter, user['id']))
             codes = mfa.replace_recovery_codes(conn, user['id'])
-            token = rotate_sessions(conn, user['id'])
+            token = rotate_sessions(conn, user['id'], request)
             record(conn, 'mfa.enabled', actor_id=user['id'], target_id=user['id'])
         attempts.reset(user['id'])
-        set_session_cookie(response, settings, token)
+        set_session_cookie(request, response, settings, token)
         return {'recovery_codes': codes}
 
     @app.post('/api/auth/mfa/disable')
@@ -117,10 +117,10 @@ def register_routes(app, checked_credentials):
         with confirmed(conn, request, body.current_password) as user:
             require_factor(conn, user['id'], body.code)
             conn.execute('DELETE FROM user_mfa WHERE user_id=?', (user['id'],))
-            token = rotate_sessions(conn, user['id'])
+            token = rotate_sessions(conn, user['id'], request)
             record(conn, 'mfa.disabled', actor_id=user['id'], target_id=user['id'])
         attempts.reset(user['id'])
-        set_session_cookie(response, settings, token)
+        set_session_cookie(request, response, settings, token)
         return {'ok': True}
 
     @app.post('/api/auth/mfa/recovery-codes')

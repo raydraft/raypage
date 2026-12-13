@@ -51,15 +51,30 @@ def token_hash(token: str) -> str:
 _token_hash = token_hash
 
 
-def create_session(conn, settings: Settings, user_id: str) -> str:
+def session_token(request):
+    token = request.cookies.get(COOKIE_NAME)
+    if not token or "." in token:
+        return None
+    return _scoped_token(token, request.scope.get("raypage_session"))
+
+
+def _scoped_token(token, channel):
+    # The prefix is hashed into the database key, never sent to the browser.
+    return f"{channel}.{token}" if channel else token
+
+
+def create_session(conn, settings: Settings, user_id: str, request=None) -> str:
     from .access import active_account, AccessRevoked
     if not active_account(conn, user_id):
         raise AccessRevoked()
+    channel = request.scope.get("raypage_session") if request is not None else None
+    if settings.local_origin and channel not in {"lan", "https"}:
+        raise RuntimeError("Missing session channel")
     token = secrets.token_urlsafe(32)
     now = datetime.now(timezone.utc)
     conn.execute(
         "INSERT INTO sessions(token_hash,user_id,created_at,expires_at) VALUES(?,?,?,?)",
-        (_token_hash(token), user_id, now.isoformat(),
+        (_token_hash(_scoped_token(token, channel)), user_id, now.isoformat(),
          (now + timedelta(hours=settings.session_hours)).isoformat()),
     )
     return token
@@ -155,6 +170,14 @@ class GuardMiddleware:
         self.proxies = [ipaddress.ip_network(network) for network in settings.trusted_proxies]
         self.upload_slots = threading.BoundedSemaphore(4)
         self.hosts = set(LOCAL_HOSTS)
+        self.local_origin = settings.local_origin
+        self.local_network = settings.local_network
+        self.public_origin = settings.app_origin
+        if self.local_origin:
+            public = urlsplit(self.public_origin)
+            self.public_hosts = {public.netloc}
+            if public.port is None:
+                self.public_hosts.add(public.netloc + ":443")
         if settings.app_origin:
             self.allowed.add(settings.app_origin)
             h = urlsplit(settings.app_origin).hostname
@@ -170,6 +193,18 @@ class GuardMiddleware:
             return False
         return host is not None and host.lower() in self.hosts
 
+    def _direct_lan(self, scope, headers):
+        # Decide before proxy processing. Forwarded metadata never grants LAN access.
+        try:
+            direct = ipaddress.ip_address(scope["client"][0])
+        except (KeyError, ValueError, TypeError, IndexError):
+            return False
+        peer = getattr(direct, "ipv4_mapped", None) or direct
+        if peer not in self.local_network or any(peer in net or direct in net for net in self.proxies):
+            return False
+        proxy_headers = {b"forwarded", b"via", b"x-real-ip", b"true-client-ip"}
+        return not any(k.startswith((b"x-forwarded-", b"cf-")) or k in proxy_headers for k in headers)
+
     async def _reply(self, send, status: int, detail: str):
         body = json.dumps({"detail": detail}).encode()
         await send({"type": "http.response.start", "status": status, "headers": [
@@ -181,6 +216,23 @@ class GuardMiddleware:
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
         headers = {k: v for k, v in scope["headers"]}
+        if self.local_origin:
+            if sum(k == b"host" for k, _ in scope["headers"]) != 1 or sum(
+                    k == b"origin" for k, _ in scope["headers"]) > 1:
+                return await self._reply(send, 400, "Ungültige Header.")
+            host = headers[b"host"].decode("latin-1").lower()
+            local = f"http://{host}" == self.local_origin
+            if local:
+                if not self._direct_lan(scope, headers):
+                    return await self._reply(send, 403, "Nur direkter Zugriff aus dem Heimnetz erlaubt.")
+            elif host not in self.public_hosts:
+                health = scope["path"] == "/api/health" and scope["method"] == "GET"
+                if not health or host not in {"localhost", "127.0.0.1", "127.0.0.1:8000", "localhost:8000"}:
+                    return await self._reply(send, 400, "Ungültiger Host.")
+            expected = self.local_origin if local else self.public_origin
+            if b"origin" in headers and headers[b"origin"].decode("latin-1") != expected:
+                return await self._reply(send, 403, "Anfrage von fremdem Ursprung abgelehnt.")
+            scope = dict(scope, raypage_session="lan" if local else "https")
         # Ignore forwarded addresses unless the direct peer is explicitly trusted.
         # Walk from the proxy towards the client, ignoring attacker-supplied left entries.
         try:
@@ -197,7 +249,7 @@ class GuardMiddleware:
                 scope = dict(scope, client=(str(peer), 0))
         except (ValueError, UnicodeError, TypeError):
             pass
-        if not self._host_ok(headers.get(b"host")):  # DNS-Rebinding-Schutz
+        if not self.local_origin and not self._host_ok(headers.get(b"host")):  # DNS-Rebinding-Schutz
             return await self._reply(send, 400, "Ungültiger Host.")
         is_api = scope["path"].startswith("/api/")
         method = scope["method"]
@@ -205,7 +257,7 @@ class GuardMiddleware:
         limit = MAX_JSON_BODY
         if method in UNSAFE:
             origin = headers.get(b"origin")
-            if origin is not None:
+            if origin is not None and not self.local_origin:
                 o = origin.decode("latin-1")
                 host = headers.get(b"host", b"").decode("latin-1")
                 same = host and o == f"{scope.get('scheme', 'http')}://{host}"

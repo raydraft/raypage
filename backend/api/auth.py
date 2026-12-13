@@ -6,8 +6,8 @@ from ..account_recovery import deliver_reset, replace_password
 from ..access import active_account
 from ..administration import record
 from ..db import create_personal_workspace
-from ..security import COOKIE_NAME, DUMMY_HASH, LoginLimiter, create_session, delete_session, hash_password, lookup_session, new_id, now_iso, purge_expired, verify_password, token_hash
-from .dependencies import EMAIL_RE, NO_STORE, get_conn, set_session_cookie
+from ..security import session_token, COOKIE_NAME, DUMMY_HASH, LoginLimiter, create_session, delete_session, hash_password, lookup_session, new_id, now_iso, purge_expired, verify_password, token_hash
+from .dependencies import EMAIL_RE, NO_STORE, get_conn, secure_cookie, set_session_cookie
 from .schemas import Credentials, PasswordChangeIn, PasswordResetRequestIn, PasswordResetIn, RevokeSessionsIn
 
 
@@ -16,7 +16,7 @@ def register_routes(app):
     settings = app.state.settings
     @app.get("/api/auth/status")
     def auth_status(request: Request, conn=Depends(get_conn)):
-        user = lookup_session(conn, request.cookies.get(COOKIE_NAME))
+        user = lookup_session(conn, session_token(request))
         setup_required = conn.execute("SELECT 1 FROM users LIMIT 1").fetchone() is None
         return {"setup_required": setup_required,
                 "user": {"id": user["id"], "email": user["email"]} if user else None}
@@ -40,7 +40,7 @@ def register_routes(app):
             create_personal_workspace(conn, uid)
             conn.execute('INSERT INTO account_controls(user_id,is_operator) VALUES(?,TRUE)', (uid,))
             record(conn, 'operator.granted', target_id=uid, actor_kind='setup')
-            token = create_session(conn, settings, uid)
+            token = create_session(conn, settings, uid, request)
             conn.execute("COMMIT")
         except HTTPException:
             raise
@@ -48,7 +48,7 @@ def register_routes(app):
             if conn.in_transaction:
                 conn.execute("ROLLBACK")
             raise
-        set_session_cookie(response, settings, token)
+        set_session_cookie(request, response, settings, token)
         response.headers.update(NO_STORE)
         return {"id": uid, "email": email}
 
@@ -82,22 +82,22 @@ def register_routes(app):
                 if not mfa.verify_factor(conn, settings.data_dir, row['id'], body.mfa_code):
                     limiter.fail(*keys)
                     raise HTTPException(401, "Der Sicherheitscode ist ungültig oder wurde bereits verwendet. Bitte verwende einen neuen Code.")
-            token = create_session(conn, settings, row["id"])
+            token = create_session(conn, settings, row["id"], request)
             conn.execute('COMMIT')
         except BaseException:
             conn.rollback()
             raise
         limiter.reset(*keys)
         app.state.mfa_limiter.reset(row['id'])
-        set_session_cookie(response, settings, token)
+        set_session_cookie(request, response, settings, token)
         response.headers.update(NO_STORE)
         return {"id": row["id"], "email": row["email"]}
 
     @app.post("/api/auth/logout")
     def auth_logout(request: Request, response: Response, conn=Depends(get_conn)):
-        delete_session(conn, request.cookies.get(COOKIE_NAME))
+        delete_session(conn, session_token(request))
         response.delete_cookie(COOKIE_NAME, path="/", httponly=True, samesite="strict",
-                               secure=settings.cookie_secure)
+                               secure=secure_cookie(request, settings))
         return {"ok": True}
 
 
@@ -124,11 +124,11 @@ def register_routes(app):
     def checked_credentials(conn, request, password):
         # Called with the write lock: a concurrent reset/revocation cannot slip
         # between validating a session/password and changing credentials.
-        user = lookup_session(conn, request.cookies.get(COOKIE_NAME))
+        user = lookup_session(conn, session_token(request))
         if user is None:
             raise HTTPException(401, "Bitte anmelden.")
         # A stolen session must not exhaust the owner's independent recovery budget.
-        key = token_hash(request.cookies[COOKIE_NAME])
+        key = token_hash(session_token(request))
         if not credentials_limiter.consume(key):
             raise HTTPException(429, "Zu viele Versuche. Bitte später erneut versuchen.")
         row = conn.execute('SELECT password_hash FROM users WHERE id=?', (user['id'],)).fetchone()
@@ -140,18 +140,18 @@ def register_routes(app):
     @app.post("/api/auth/password")
     def change_password(body: PasswordChangeIn, request: Request, response: Response, conn=Depends(get_conn)):
         # Reject unauthenticated requests before performing the expensive hash.
-        if lookup_session(conn, request.cookies.get(COOKIE_NAME)) is None:
+        if lookup_session(conn, session_token(request)) is None:
             raise HTTPException(401, "Bitte anmelden.")
         conn.begin_write()
         try:
             user = checked_credentials(conn, request, body.current_password)
             replace_password(conn, user['id'], hash_password(body.new_password))
-            token = create_session(conn, settings, user['id'])
+            token = create_session(conn, settings, user['id'], request)
             conn.execute('COMMIT')
         except BaseException:
             conn.rollback()
             raise
-        set_session_cookie(response, settings, token)
+        set_session_cookie(request, response, settings, token)
         return {"ok": True}
 
     @app.post("/api/auth/sessions/revoke-others")
@@ -160,7 +160,7 @@ def register_routes(app):
         try:
             user = checked_credentials(conn, request, body.current_password)
             conn.execute('DELETE FROM sessions WHERE user_id=? AND token_hash<>?',
-                         (user['id'], token_hash(request.cookies[COOKIE_NAME])))
+                         (user['id'], token_hash(session_token(request))))
             conn.execute('COMMIT')
         except BaseException:
             conn.rollback()
