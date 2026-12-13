@@ -39,7 +39,7 @@ def get_conn(request: Request):
     finally:
         conn.close()
 
-def get_user(request: Request, conn = Depends(get_conn)):
+def authenticated_user(request: Request, conn=Depends(get_conn)):
     user = lookup_session(conn, session_token(request))
     if user is None:
         raise HTTPException(401, "Bitte anmelden.")
@@ -47,6 +47,14 @@ def get_user(request: Request, conn = Depends(get_conn)):
     request.state.access_grant = grant
     conn.request_grant = grant
     conn.access_guard = lambda: grant.check(conn)
+    return {"id": user["id"], "email": user["email"]}
+
+
+def get_user(request: Request, conn=Depends(get_conn)):
+    from ..mfa import needs_setup
+    user = authenticated_user(request, conn)
+    if needs_setup(conn, user["id"]):
+        raise HTTPException(403, "Bitte richte zuerst die Zwei-Faktor-Authentifizierung ein.")
     ensure_personal_workspace(conn, user["id"])  # Altnutzer ohne Workspace (einmalig)
     return {"id": user["id"], "email": user["email"]}
 

@@ -39,6 +39,8 @@ class InviteIn(BaseModel):
     role: Literal['member', 'viewer'] = 'member'
     email: str = Field(max_length=254)
     send_email: StrictBool = False
+    address: Literal['public', 'local'] = 'public'
+    require_mfa: StrictBool = False
 
 class TokenIn(BaseModel):
     token: str = Field(max_length=200)

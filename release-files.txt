@@ -230,3 +230,7 @@ scripts/host_files.py
 tests/test_document_move.py
 frontend/e2e/move.spec.ts
 tests/test_local_access.py
+compose.cloudflared.yaml
+scripts/raypage_tunnel.py
+tests/test_tunnel.py
+tests/test_invite_options.py

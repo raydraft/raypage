@@ -83,14 +83,14 @@ def status():
         return {"email_available": False}
 
 
-def invitation_url(token):
-    origin = _origin()
+def invitation_url(token, origin=None):
+    origin = origin or _origin()
     if origin is None:
         return None
     return origin + '/#invite=' + quote(token, safe='')
 
 
-def send_invitation(recipient, workspace_name, token):
+def send_invitation(recipient, workspace_name, token, origin=None):
     try:
         config = load_config()
         if config is None:
@@ -104,7 +104,7 @@ def send_invitation(recipient, workspace_name, token):
         message['Date'] = formatdate(localtime=False)
         message['Message-ID'] = make_msgid(domain=config.sender.rsplit('@', 1)[1])
         workspace_name = ''.join(c for c in workspace_name if unicodedata.category(c)[0] != 'C')
-        link = config.origin + '/#invite=' + quote(token, safe='')
+        link = invitation_url(token, origin or config.origin)
         message.set_content(f'Du wurdest zum Workspace „{workspace_name}“ eingeladen.\n\n'
                             f'{link}\n\nDer Link gilt sieben Tage und nur für deine E-Mail-Adresse. '
                             'Er kann einmal verwendet werden.\n\nWenn du keine Einladung erwartet hast, '

@@ -1,3 +1,4 @@
+import { MFASettings } from "./mfa";
 import { ResetPassword } from "./account-security";
 import { systemText, t, useLanguage } from "./i18n";
 import React, { useEffect, useState } from "react";
@@ -16,6 +17,7 @@ function App() {
   useLanguage();
   const [inviteToken, setInviteToken] = useState(() => new URLSearchParams(window.location.hash.slice(1)).get("invite") || "");
   const [resetToken, setResetToken] = useState(() => new URLSearchParams(window.location.hash.slice(1)).get("reset") || "");
+  const [setupOpen, setSetupOpen] = useState(true);
   const [initialWorkspace, setInitialWorkspace] = useState<string>();
   const clearInvite = () => {
     setInviteToken("");
@@ -116,6 +118,13 @@ function App() {
   if (resetToken) return <ResetPassword key={resetToken} token={resetToken} onDone={() => {
     setResetToken(""); setState(null); void refresh();
   }} />;
+  if (state.user?.mfa_setup_required) return <main className="invite-page"><section className="auth-card">
+    <h1>{t("Zwei-Faktor-Authentifizierung erforderlich")}</h1>
+    <p>{t("Bitte richte zuerst die Zwei-Faktor-Authentifizierung ein.")}</p>
+    <button className="primary full" onClick={() => setSetupOpen(true)}>{t("Authenticator einrichten")}</button>
+    <button className="secondary full" onClick={async () => { await api("/auth/logout", { method: "POST" }); logout(); }}>{t("Abmelden")}</button>
+    {setupOpen && <MFASettings onClose={() => { setSetupOpen(false); void refresh(); }} />}
+  </section></main>;
   if (inviteToken) return <Invitation key={inviteToken} token={inviteToken} user={state.user}
     onCancel={clearInvite}
     onAccepted={(user, workspaceId) => {

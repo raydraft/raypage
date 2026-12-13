@@ -58,6 +58,7 @@ Run these in the installation directory. On Linux most of them need `sudo`.
 | --- | --- |
 | `./raypage update` | Installs the newest release after a verified backup and brings the host files along |
 | `./raypage inbox add` | Adds an incoming folder with its own network share and login for a scanner |
+| `./raypage tunnel setup cloudflare` | Optionally connects a dedicated [Cloudflare Tunnel](docs/OPERATIONS.md#optional-cloudflare-tunnel) to an existing installation |
 | `./raypage backup enable` | Sets up a daily verified backup |
 | `./raypage doctor` | Checks the installation and says what to fix |
 | `./raypage status` | Shows version, health, available update and last backup |

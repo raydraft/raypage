@@ -142,3 +142,30 @@ for (const language of ['de', 'en']) {
     }
   });
 }
+
+test('invitation requires enrollment before opening the archive', async ({page}) => {
+  const status = await (await page.request.get('/api/auth/status')).json();
+  await page.request.post(`/api/auth/${status.setup_required ? 'setup' : 'login'}`, {
+    data: { email: 'owner@example.test', password: 'workspace-test-password' },
+  });
+  const workspace = (await (await page.request.get('/api/workspaces')).json())[0].id;
+  const invite = await (await page.request.post(`/api/workspaces/${workspace}/invites`, {
+    data: {email: `required-${Date.now()}@example.test`, require_mfa: true},
+  })).json();
+  await page.request.post('/api/auth/logout');
+  await page.addInitScript(() => localStorage.setItem('raypage.language', 'de'));
+  await page.goto('/#invite=' + invite.token);
+  await page.getByLabel('Passwort für dein neues Konto').fill(password);
+  await page.getByRole('button', {name:'Konto erstellen & beitreten'}).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+  expect((await page.request.get('/api/documents')).status()).toBe(403);
+  await dialog.getByLabel('Aktuelles Passwort').fill(password);
+  await dialog.getByRole('button', {name:'Authenticator einrichten'}).click();
+  const key = await dialog.getByLabel('Einrichtungsschlüssel').inputValue();
+  await dialog.getByLabel('Authenticator-Code', {exact:true}).fill(totp(key));
+  await dialog.getByRole('button', {name:'MFA aktivieren'}).click();
+  await expect(dialog.locator('.mfa-recovery-codes li')).toHaveCount(10);
+  await dialog.getByRole('button', {name:'Codes gesichert — schließen'}).click();
+  await expect(page.getByRole('button', {name:'Benutzermenü',exact:true})).toBeVisible();
+});

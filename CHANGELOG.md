@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- `./raypage tunnel setup cloudflare` connects an existing Compose installation to a dedicated Cloudflare Tunnel. The connector is optional. Its public route is configured separately in Cloudflare, which terminates HTTPS. `tunnel status`, `disable`, `enable` and `remove` manage the local connector. Existing inbox overlays and the base network settings are retained.
+- When both public and LAN addresses are configured, owners can select which address appears in a copied or emailed invitation. The default is the public address. This choice does not restrict where the account can sign in.
+- Owners can require two-factor authentication per invitation. New accounts enroll before accessing the archive. Existing accounts enroll before joining. The second factor remains mandatory while any membership requires it.
+- PostgreSQL upgrades from schema 10 to 11 on first start. Existing invitations and memberships keep their previous behavior. Backups from schemas 1–10 remain restorable. No configuration changes are required. To roll back, use the previous release with the verified pre-update backup.
+
 ## 0.2.12
 
 - Raypage can serve a public HTTPS address and a direct HTTP address on a trusted IPv4 LAN at the same time. If the tunnel goes down, open the local address and sign in separately. Both addresses use the same accounts, two-factor authentication and workspaces. Sessions stay separate, and invitation and password reset links use the public address.

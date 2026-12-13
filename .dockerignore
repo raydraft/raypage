@@ -118,6 +118,7 @@ frontend/src/locales/**
 !backend/token_budget.py
 !backend/updates.py
 !backend/upload_jobs.py
+!compose.cloudflared.yaml
 !compose.external-db.yaml
 !compose.inbox.yaml
 !compose.inboxes.yaml
@@ -217,6 +218,7 @@ frontend/src/locales/**
 !scripts/raypage.py
 !scripts/raypage_inbox.py
 !scripts/raypage_setup.py
+!scripts/raypage_tunnel.py
 !scripts/release_info.py
 !scripts/release_manifest.py
 !scripts/release_metadata.py
@@ -243,6 +245,7 @@ frontend/src/locales/**
 !tests/test_host_cli.py
 !tests/test_inbox.py
 !tests/test_inference.py
+!tests/test_invite_options.py
 !tests/test_local_access.py
 !tests/test_mail.py
 !tests/test_mail_transport.py
@@ -261,6 +264,7 @@ frontend/src/locales/**
 !tests/test_title_suggestions.py
 !tests/test_token_budget.py
 !tests/test_trash.py
+!tests/test_tunnel.py
 !tests/test_update.py
 !tests/test_upload_jobs.py
 !tests/test_workspace_boundaries.py

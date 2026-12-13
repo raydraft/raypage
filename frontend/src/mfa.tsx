@@ -3,7 +3,7 @@ import { api, errorText } from "./api";
 import { systemText, t } from "./i18n";
 import { Modal, Spinner } from "./ui";
 
-type Status = { enabled: boolean; recovery_codes_remaining: number };
+type Status = { required?: boolean; enabled: boolean; recovery_codes_remaining: number };
 type Setup = { setup_id: string; secret: string; qr_image: string; expires_at: string };
 
 export function MFASettings({ onClose }: { onClose: () => void }) {
@@ -92,9 +92,10 @@ export function MFASettings({ onClose }: { onClose: () => void }) {
         <p role="status">{status.enabled ? t("Zwei-Faktor-Authentifizierung ist aktiviert.") : t("Zwei-Faktor-Authentifizierung ist noch nicht aktiviert.")}</p>
         {status.enabled && !action ? <>
           <p>{t("{0} Wiederherstellungscodes verbleiben.", { 0: status.recovery_codes_remaining })}</p>
+          {status.required && <p>{t("Ein Workspace erfordert Zwei-Faktor-Authentifizierung.")}</p>}
           <div className="confirmation-actions">
             <button className="secondary" onClick={() => setAction("codes")}>{t("Neue Wiederherstellungscodes")}</button>
-            <button className="secondary" onClick={() => setAction("disable")}>{t("MFA deaktivieren")}</button>
+            {!status.required && <button className="secondary" onClick={() => setAction("disable")}>{t("MFA deaktivieren")}</button>}
           </div>
         </> : <>
           {setup ? <>
@@ -103,6 +104,7 @@ export function MFASettings({ onClose }: { onClose: () => void }) {
             <label>{t("Einrichtungsschlüssel")}<input className="mfa-secret" readOnly value={setup.secret} autoComplete="off" /></label>
           </> : <p>{action === "disable" ? t("Bestätige die Deaktivierung mit deinem Passwort und einem Authenticator- oder Wiederherstellungscode. Alle anderen Sitzungen werden abgemeldet.")
             : action === "codes" ? t("Neue Codes ersetzen alle bisherigen Wiederherstellungscodes. Bestätige mit Passwort und zweitem Faktor.")
+            : status.required ? t("Bitte richte zuerst die Zwei-Faktor-Authentifizierung ein.")
             : t("Schütze dein Konto zusätzlich mit einer Authenticator-App. MFA ist freiwillig. Bei der Aktivierung werden alle anderen Sitzungen abgemeldet.")}</p>}
           <form className="account-security-form" onSubmit={submit}>
             <label>{t("Aktuelles Passwort")}<input type="password" autoComplete="current-password" maxLength={256} required

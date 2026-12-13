@@ -1,6 +1,6 @@
 import { createContext, useContext, useMemo } from "react";
 
-export type User = { id: string; email: string };
+export type User = { mfa_setup_required?: boolean; id: string; email: string };
 export type WorkspaceInfo = {
   id: string; name: string; role: "owner" | "member" | "viewer";
   member_count: number; created_at: string;
