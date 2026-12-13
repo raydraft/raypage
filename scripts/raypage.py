@@ -597,7 +597,8 @@ def cancellable(message):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(prog='raypage', description='Manage this Raypage installation.')
+    parser = argparse.ArgumentParser(prog='raypage', description='Manage this Raypage installation.',
+                                     epilog='Use ./raypage repair --help to restore damaged host commands independently.')
     parser.add_argument('--project-dir', type=Path, default=Path(__file__).resolve().parents[1],
                         help='Installation directory (default: where this command is installed)')
     commands = parser.add_subparsers(dest='command', required=True, metavar='COMMAND')

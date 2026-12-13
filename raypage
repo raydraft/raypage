@@ -2,4 +2,9 @@
 # Raypage host command. Run from anywhere; it manages the installation in this directory.
 set -eu
 command -v python3 >/dev/null 2>&1 || { echo "Raypage needs Python 3.11 or later (python3) on this host." >&2; exit 1; }
-exec python3 "$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)/scripts/raypage.py" "$@"
+root=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+if [ "${1-}" = repair ]; then
+    shift
+    exec python3 -I -S "$root/scripts/repair.py" "$@"
+fi
+exec python3 -I -S -B -X pycache_prefix=/dev/null "$root/scripts/raypage.py" "$@"

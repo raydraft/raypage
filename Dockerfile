@@ -42,7 +42,7 @@ RUN apt-get update \
 WORKDIR /app
 LABEL org.opencontainers.image.title="Raypage" \
     org.opencontainers.image.source="https://github.com/raydraft/raypage" \
-    org.opencontainers.image.version="0.2.14" \
+    org.opencontainers.image.version="0.2.15" \
     org.opencontainers.image.licenses="AGPL-3.0-only" \
     org.opencontainers.image.description="Out of mind, within reach. A document archive with verifiable sources that runs on your own server."
 ENV PATH="/app/.venv/bin:$PATH" \
@@ -61,7 +61,7 @@ COPY LICENSES ./LICENSES
 # Host-side files of this release; `./raypage update` copies them into the installation.
 COPY raypage compose.yaml compose.inbox.yaml compose.inboxes.yaml compose.cloudflared.yaml compose.external-db.yaml .env.example .env.ollama.example ./host/
 COPY scripts/__init__.py scripts/raypage.py scripts/raypage_setup.py scripts/raypage_inbox.py scripts/raypage_tunnel.py scripts/host_files.py \
-    scripts/update.py scripts/scheduled_backup.py scripts/release_info.py scripts/init_postgres.sql ./host/scripts/
+    scripts/repair.py scripts/update.py scripts/scheduled_backup.py scripts/release_info.py scripts/init_postgres.sql ./host/scripts/
 USER raypage
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \

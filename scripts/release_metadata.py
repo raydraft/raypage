@@ -9,6 +9,7 @@ if __package__ in (None, ''):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from backend import __version__
 from backend.storage.schema import SCHEMA_VERSION
+from scripts.repair import command_hashes
 from scripts.release_info import REGISTRY, validate_manifest, version_tuple
 
 
@@ -28,6 +29,7 @@ def main():
     value = validate_manifest({'format': 1, 'version': version, 'revision': args.revision,
                                'image': REGISTRY + '@' + (args.digest or ''), 'minimum_version': '0.1.1',
                                'schema_version': SCHEMA_VERSION}, version)
+    value['host_sha256'] = command_hashes(Path(__file__).resolve().parents[1])
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with args.output.open('x') as handle:
         json.dump(value, handle, indent=2)

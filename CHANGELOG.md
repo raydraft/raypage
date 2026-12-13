@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.15
+
+- `./raypage repair` restores missing or damaged host commands from a release image pinned by signed metadata. It backs up changed commands first and leaves the application, archive and local configuration in place. Repair requires GitHub CLI. See the [verified bootstrap](docs/UPDATES.md#repair-host-commands) for older installations or a broken launcher.
+- `./raypage doctor` reports maintenance locks, unfinished updates, backup network selection, configuration differences and optional tunnel readiness. Account maintenance can run even when the backup network is ambiguous. Use the account that manages updates to read private recovery records.
+- Backup and update checks detect permission problems before downtime. Empty LAN settings on older containers no longer block updates. After manual recovery, [archive unresolved records](docs/UPDATES.md#find-the-backup-and-recover) only once the installation has been verified.
+- Restore accepts the historical invitation column order from direct upgrades to schema 11. Release checks now exercise real upgrades, password resets and restores across eight deployment scenarios.
+- Invitation checkboxes sit alongside their labels. Public authentication screens omit the version and the sign-in page omits the AI notice. The health endpoint still returns the version for existing updaters.
+- PostgreSQL remains on schema 11. No database migration or timer changes are required for installations on 0.2.14.
+
 ## 0.2.14
 
 - Scheduled backups, updates and tunnel management work with the optional Cloudflare Tunnel active. Affected 0.2.13 installations need a [one-time host script update](docs/UPDATES.md#updating-an-active-cloudflare-tunnel-from-0213) before upgrading.

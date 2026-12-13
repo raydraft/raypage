@@ -224,6 +224,7 @@ frontend/src/locales/**
 !scripts/release_info.py
 !scripts/release_manifest.py
 !scripts/release_metadata.py
+!scripts/repair.py
 !scripts/reset_password.py
 !scripts/scheduled_backup.py
 !scripts/smoke_test.py
@@ -258,6 +259,7 @@ frontend/src/locales/**
 !tests/test_rbac.py
 !tests/test_release.py
 !tests/test_release_updates.py
+!tests/test_repair.py
 !tests/test_review_regressions.py
 !tests/test_scan.py
 !tests/test_scan_capture.py

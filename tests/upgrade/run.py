@@ -16,12 +16,13 @@ import sys
 import tempfile
 import time
 import uuid
+from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parent
 PROBE = (HERE / 'probe.py').read_text()
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(ROOT))
-from scripts import raypage_tunnel, scheduled_backup
+from scripts import raypage_tunnel, repair, scheduled_backup
 from scripts.release_info import REGISTRY, SOURCE, validate_manifest, version_tuple
 from backend.storage.schema import SCHEMA_VERSION
 
@@ -287,9 +288,63 @@ def restore(image, backup, expected, password):
         restored.probe(expected, password)
 
 
+def check_previous_updater(image, manifest):
+    """Feed the complete new manifest to the previous release, replacing only its HTTP transport."""
+    code = """
+import json, sys
+from scripts import release_info
+manifest = json.load(sys.stdin)
+def response(url, **kwargs):
+    if url.endswith('/releases/latest'):
+        return {'tag_name': 'v' + manifest['version'], 'assets': [{'name': release_info.ASSET}]}
+    return manifest
+release_info.read_json = response
+release = release_info.fetch_release()
+assert release['image'] == manifest['image'] and release['version'] == manifest['version']
+"""
+    docker('run', '--rm', '--network', 'none', '-i', image, 'python', '-c', code, data=json.dumps(manifest))
+
+
+def rehearse_repair(site, candidate, *, legacy=False):
+    """Use the actual Docker image and installation. The local candidate has no release signature yet."""
+    before = site.compose('ps', '-q', 'raypage')
+    original = {name: (site.root / name).read_bytes() for name in
+                (*site.files, '.env', '.token', '.raypage/deployment.json', *site.preserved)}
+    (site.root / 'scripts/update.py').unlink()
+    (site.root / 'scripts/raypage.py').write_text('invalid syntax!')
+    if legacy:
+        (site.root / 'raypage').unlink()
+    else:
+        assert 'Restore Raypage' in site.cli('repair', '--help')
+    release = dict(candidate, host_sha256=repair.command_hashes(ROOT))
+    real_call = repair.call
+
+    def local_call(*args, **kwargs):
+        if args == ('docker', 'pull', candidate['image']):
+            return ''
+        return real_call(*args, **kwargs)
+
+    with patch.object(repair, 'signed_release', return_value=release), patch.object(repair, 'call', local_call):
+        assert repair.repair(site.root, check=False, yes=True) == 0
+        assert repair.repair(site.root, check=True, yes=False) == 0
+    assert before == site.compose('ps', '-q', 'raypage')
+    assert all((site.root / name).read_bytes() == data for name, data in original.items())
+    diagnosis = site.cli('doctor')
+    assert 'Host files match' in diagnosis or legacy
+    print('Verified repair with unchanged deployment and configuration', flush=True)
+
+
 def exercise(profile, baseline, candidate, following):
     print(f'Starting {profile}', flush=True)
     source = {'minimum': MINIMUM, 'regression': BROKEN}.get(profile, baseline)
+    if profile == 'regression':
+        with project(BROKEN, profile) as old:
+            old.start()
+            expected = old.probe()
+            rehearse_repair(old, candidate, legacy=True)
+            assert 'owner@example.test' in old.cli('accounts', 'list')
+            old.probe(expected)
+            print('Verified command bootstrap on 0.2.13 with the tunnel enabled', flush=True)
     with project(source, profile) as site:
         site.start()
         expected = site.probe()
@@ -302,6 +357,8 @@ def exercise(profile, baseline, candidate, following):
             assert 'owner@example.test' in site.cli('accounts', 'list')
             print('Reproduced 0.2.13 rejection and verified one-file recovery', flush=True)
         backup = site.upgrade(candidate)
+        if profile == 'combined':
+            rehearse_repair(site, candidate)
         site.probe(expected)
         restore(candidate['image'], backup, expected, PASSWORD)
         assert 'owner@example.test' in site.cli('accounts', 'list')
@@ -348,7 +405,10 @@ def main():
         assert version_tuple(metadata(candidate)['version']) > previous, 'Candidate must be newer than the baseline'
         release = metadata(candidate)
         if args.manifest:
-            release = validate_manifest(json.loads(args.manifest.read_text()), release['version'])
+            manifest = json.loads(args.manifest.read_text())
+            release = validate_manifest(manifest, release['version'])
+            assert manifest['host_sha256'] == repair.command_hashes(ROOT)
+            check_previous_updater(args.baseline, manifest)
             assert release['image'] == candidate
             release['url'] = f"{SOURCE}/releases/tag/v{release['version']}"
         following = metadata(successor(candidate, stack))
