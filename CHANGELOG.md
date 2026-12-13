@@ -2,6 +2,7 @@
 
 ## 0.2.14
 
+- Scheduled backups, updates and tunnel management work with the optional Cloudflare Tunnel active. Affected 0.2.13 installations need a [one-time host script update](docs/UPDATES.md#updating-an-active-cloudflare-tunnel-from-0213) before upgrading.
 - Login entries in the application container log show the IP address used for rate limiting, the trusted proxy IP when present, and whether the login succeeded, failed, needs a second factor or was blocked. Blocked entries distinguish IP, email and second-factor limits.
 - These entries include IP addresses. Limit access and configure log retention. They omit email addresses, passwords, security codes and session tokens.
 - No configuration changes or database migration are required. PostgreSQL remains on schema 11.

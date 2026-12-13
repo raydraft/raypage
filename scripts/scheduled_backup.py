@@ -217,8 +217,12 @@ def snapshot_context(info, destination):
             or mounts[0]['Type'] not in ('volume', 'bind') or not environment.get('DATABASE_URL')):
         raise BackupError('Expected a Raypage Compose container with a mounted archive and health check.')
     networks = list(info['NetworkSettings']['Networks'])
+    project = config['Labels'].get('com.docker.compose.project')
+    # The optional tunnel adds an isolated proxy network. Only default reaches PostgreSQL.
+    if project and set(networks) == {f'{project}_default', f'{project}_tunnel_proxy'}:
+        networks = [f'{project}_default']
     if len(networks) != 1:
-        raise BackupError('This runner requires exactly one Docker network for the application.')
+        raise BackupError('Expected one application network or the Compose default and tunnel_proxy pair.')
     if ',' in str(destination):
         raise BackupError('Backup destination must not contain a comma (Docker mount syntax).')
     if mounts[0]['Type'] == 'bind' and destination.is_relative_to(Path(mounts[0]['Source']).resolve()):

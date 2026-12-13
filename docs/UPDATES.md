@@ -19,6 +19,30 @@ From then on, install the newest ready release with:
 
 The command shows the installed and the new version, asks for confirmation, checks that the backup directory can be used by the image user and by your account, and then runs the procedure described below with the registered files. Use `--version 0.2.1` for a specific release and `--yes` to skip the prompt. Update backups are stored in `.work/update-backups` inside the installation directory. On Linux the command usually needs `sudo`, because backups are written by the image user and verified by the host account. `./raypage` can be started from any directory; it manages the installation it is located in.
 
+## Updating an active Cloudflare Tunnel from 0.2.13
+
+The original 0.2.13 and first 0.2.14 host runners reject the second application network before downloading an update. This also blocks scheduled backups and disabling the tunnel. If you see `This runner requires exactly one Docker network for the application` with Raypage's Cloudflare Tunnel, leave the tunnel connected. Replace only the affected host script from the installation directory. The checks below stop if the local file was customized or the download differs from the corrected version.
+
+Run the block as the installation owner with write access to `scripts/`. If that directory is root-owned and unwritable, start `sudo -s` in the installation directory first and leave it with `exit` afterwards. On systems without `sha256sum`, use `shasum -a 256 -c -` in place of each `sha256sum -c -`.
+
+```sh
+(
+  set -eu
+  file=scripts/scheduled_backup.py
+  echo "8112cca2fa1baffd22cc607bd435b66670ede9694484e341c636afed715c4c4d  $file" | sha256sum -c -
+  tmp=$(mktemp scripts/.backup-runner.XXXXXX)
+  trap 'rm -f "$tmp"' EXIT
+  curl -fsSL https://raw.githubusercontent.com/raydraft/raypage/v0.2.14/scripts/scheduled_backup.py -o "$tmp"
+  echo "b4987373d1041ef1884afea32395323ea2108f9fb9a195aeb1f59d698609f54b  $tmp" | sha256sum -c -
+  chmod 644 "$tmp"
+  mv "$tmp" "$file"
+)
+```
+
+On 0.2.13, wait until the corrected release has finished publishing its image and metadata. After both checks pass and the file is replaced, run `sudo ./raypage update --version 0.2.14`. Running a plain update before publication can restore the old host script. The mandatory verified backup still runs. Check `sudo ./raypage doctor` and `sudo ./raypage tunnel status` afterwards. Check the last scheduled backup time and run a [backup](SCHEDULED_BACKUPS.md) if one was missed.
+
+If you already installed the first 0.2.14 image, the script replacement restores backup support. The updater skips same-version images and synchronizes host scripts from the running image. Wait for a newer version before running update again, otherwise the old script will return. Doctor can report this host file difference until then.
+
 ## Host files
 
 The release image carries the host-side files of its version: the `raypage` command, the scripts it runs on the host, the Compose files and the configuration examples. After the new version is running and verified, `./raypage update` copies them into the installation, so the host command always matches the installed release. Running `./raypage update` again when no newer release exists repeats only this step, and `./raypage doctor` reports host files that are older than the installed release.
