@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-FROM node:26.14.0-trixie-slim AS frontend-build
+FROM node:26.15.0-trixie-slim AS frontend-build
 WORKDIR /build/frontend
 RUN npm install --global npm@12.2.3 --no-audit --no-fund
 COPY frontend/package.json frontend/package-lock.json frontend/.npmrc ./
