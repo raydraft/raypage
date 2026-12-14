@@ -5,6 +5,7 @@ import json
 import pytest
 
 from backend import rag
+from backend.evidence import mentions
 from conftest import fresh_connection
 
 
@@ -84,9 +85,9 @@ def test_computed_numbers_require_verified_operands_and_relevant_result():
 
 
 def test_date_tokens_keep_full_year_and_reject_wrong_decade_digit():
-    from decimal import Decimal
-    assert rag._numbers('12.06.2025') == {Decimal(12),Decimal(6),Decimal(2025)}
-    assert Decimal(2029) not in rag._numbers('12.06.2025')
+    from datetime import date
+    value, = mentions('12.06.2025')
+    assert value.kind == "date" and value.value == date(2025, 6, 12)
     row=source('Rechnungsdatum: 12.06.2025. Kosten: 250,00 EUR.')
     row['title']='Rechnung'
     paragraph={'text':'Im Juni 2025 wurden 250,00 EUR berechnet.','sources':[{'id':'1','quote':'Rechnungsdatum: 12.06.2025.'}]}
@@ -97,12 +98,14 @@ def test_date_tokens_keep_full_year_and_reject_wrong_decade_digit():
 
 def test_ocr_numbers_touching_words_preserve_full_numbers_and_dates():
     from decimal import Decimal
-    numbers = rag._numbers('Über300Personen,davon50Kinder. den09.06.2026 '
-                           'Beitrag60,00Euro;unter16Jahren15,00Euro;Nummer54321.')
-    assert numbers == {Decimal(n) for n in ('300', '50', '9', '6', '2026', '60', '16', '15', '54321')}
-    assert not {Decimal(n) for n in ('3', '30', '5', '20', '202', '2025', '1096')} & numbers
-    assert Decimal(100) not in rag._numbers('1 00 Euro und 1O0 Euro')
-    assert Decimal(2026) not in rag._numbers('Kennung12026X')
+    from datetime import date
+    text = ('Über300Personen,davon50Kinder. den09.06.2026 '
+            'Beitrag60,00Euro;unter16Jahren15,00Euro;Nummer54321.')
+    values = list(mentions(text))
+    assert [v.value for v in values] == [300, 50, date(2026, 6, 9), 60, 16, 15, 54321]
+    assert all(text[v.start:v.end] for v in values)
+    assert Decimal(100) not in [v.value for v in mentions('1 00 Euro und 1O0 Euro')]
+    assert Decimal(2026) not in [v.value for v in mentions('Kennung12026X')]
 
 
 def test_ocr_spacing_does_not_discard_an_entire_grounded_answer():
@@ -151,11 +154,17 @@ def test_ocr_quote_maps_only_matching_lines():
 
 
 def test_sum_must_not_add_multiple_versions_of_one_document():
-    from decimal import Decimal
-    rows=[source('Kosten: 100,00 EUR.'),source('Kosten: 120,00 EUR.')]
-    rows[0]['version_id']='v1';rows[1]['version_id']='v2'
-    result=rag._calculations([{'operation':'sum','values':[{'source':1,'amount':'100'},{'source':2,'amount':'120'}]}],[1,2],rows,{Decimal(220)})
-    assert result == (set(),[])
+    rows = [source("Kosten: 100,00 EUR."), source("Kosten: 120,00 EUR.")]
+    rows[0]['version_id'] = 'v1'
+    rows[1]['version_id'] = 'v2'
+    paragraph = {
+        "text": "Zusammen 220 EUR.",
+        "sources": [{"id": n, "quote": r["text"]} for n, r in enumerate(rows, 1)],
+        "calculations": [{"operation": "sum", "values": [
+            {"source": 1, "amount": "100"}, {"source": 2, "amount": "120"}
+        ]}],
+    }
+    assert rag._parse_answer(json.dumps({"paragraphs": [paragraph]}), rows)["answer"] == rag.NO_EVIDENCE
 
 
 def test_answer_retains_actual_chat_usage_even_when_no_citation_is_accepted(monkeypatch):

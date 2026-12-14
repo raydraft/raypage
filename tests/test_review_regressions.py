@@ -255,7 +255,12 @@ def test_real_worker_detects_inbox_and_processes_without_manual_tick(setup_inbox
 
 @pytest.mark.parametrize('unit', [{}, [], None])
 def test_malformed_calculation_units_do_not_crash(unit):
-    assert real_rag._calculations([{'operation': 'sum', 'unit': unit}], [], [], set()) == (set(), [])
+    from backend.calculations import calculate
+    from backend.evidence import Source
+    text = "Kosten 15 EUR plus 20 EUR."
+    src = Source.cited(1, dict(text=text, document_id="a", version_id="b"), [text])
+    values = [{"source": 1, "amount": "15"}, {"source": 1, "amount": "20"}]
+    assert calculate({"operation": "sum", "unit": unit, "values": values}, {1: src}, "35 EUR") is None
 
 
 def test_chunked_body_limit_without_content_length(client):

@@ -7,14 +7,15 @@ from __future__ import annotations
 
 from collections import Counter
 from datetime import date
-from decimal import Decimal, InvalidOperation
 import json
 import math
 import re
 
 import httpx
 import numpy as np
+from .calculations import grounded_text
 from .document_lifecycle import CAPTURE_PENDING_SQL
+from .evidence import Source
 
 NO_EVIDENCE = "Dazu habe ich in den durchsuchten Dokumenten keine ausreichend belegte Antwort gefunden. Versuche eine genauere Frage oder lade die fehlenden Unterlagen hoch."
 
@@ -153,83 +154,6 @@ def _normalize(value):
     return " ".join(value.split()).casefold()
 
 
-def _numbers(text):
-    """Canonical German source numbers, including dates as numeric components."""
-    # OCR often joins words and numbers ("ueber300Personen", "den09.06.2026").
-    # Separate only letter/digit boundaries; never change digits or join tokens.
-    # Keep whole number matching so 300 cannot become evidence for 30 or 3.
-    text = re.sub(r"(?<=[^\W\d_])(?=\d)|(?<=\d)(?=[^\W\d_])", " ", text)
-    result = set()
-    def consume_date(match):
-        result.update(Decimal(part) for part in match.groups())
-        return " "
-    text = re.sub(r"(?<![\w.])(\d{1,2})\.(\d{1,2})\.(\d{4}|\d{2})(?!\d)", consume_date, text)
-    for token in re.findall(r"(?<!\w)\d+(?:\.\d{3})*(?:,\d+)?(?!\d)", text):
-        try:
-            result.add(Decimal(token.replace(".", "").replace(",", ".")))
-        except InvalidOperation:
-            pass
-    return result
-
-
-def _german_amount(value):
-    return f"{value:,.2f}".replace(",", "_").replace(".", ",").replace("_", ".")
-
-
-def _calculations(items, refs, rows, claimed_numbers):
-    """Verify operands against the cited source and compute with Decimal."""
-    values, lines = set(), []
-    if not isinstance(items, list) or len(items) > 5:
-        return values, lines
-    for item in items:
-        if not isinstance(item, dict) or item.get("operation") not in ("sum", "subtract"):
-            continue
-        unit = item.get("unit", "EUR")
-        if not isinstance(unit, str):
-            continue
-        unit_pattern = {"EUR": r"(?:EUR|Euro|€)", "kWh": r"kWh", "m³": r"(?:m3|m³)"}.get(unit)
-        if unit_pattern is None:
-            continue
-        operands = item.get("values", [])
-        if not isinstance(operands, list) or not 2 <= len(operands) <= 20:
-            continue
-        verified = []
-        versions = {}
-        for operand in operands:
-            if not isinstance(operand, dict):
-                break
-            sid = _source_id(operand.get("source"))
-            if sid not in refs:
-                break
-            try:
-                value = Decimal(str(operand.get("amount", "")))
-            except InvalidOperation:
-                break
-            row = rows[sid-1]
-            unit_values = set()
-            for token in re.findall(r"(?<!\w)(\d+(?:\.\d{3})*(?:,\d+)?)\s*" + unit_pattern, row["text"], re.I):
-                unit_values.update(_numbers(token))
-            if not value.is_finite() or value < 0 or value not in unit_values:
-                break
-            versions.setdefault(row["document_id"], set()).add(row["version_id"])
-            verified.append(value)
-        if len(verified) != len(operands):
-            continue
-        if item["operation"] == "subtract" and len(verified) != 2:
-            continue
-        if item["operation"] == "sum" and any(len(v) > 1 for v in versions.values()):
-            continue
-        result = sum(verified, Decimal(0)) if item["operation"] == "sum" else verified[0] - verified[1]
-        # Do not publish mathematically correct but unrelated model calculations.
-        # The result must actually be used in the paragraph it is supporting.
-        if abs(result) not in claimed_numbers:
-            continue
-        values.add(abs(result))
-        operator = " + " if item["operation"] == "sum" else " − "
-        lines.append("Berechnung: " + operator.join(_german_amount(v) for v in verified) + " = " + _german_amount(result) + " " + unit + ".")
-    return values, lines
-
-
 def _quote_boxes(row, quote):
     """Prefer the actual quoted lines; OCR falls back to extracted block boxes."""
     fallback = json.loads(row["boxes"])
@@ -322,17 +246,14 @@ def _parse_answer(raw, rows):
             warnings.append("Eine Aussage mit nicht überprüfbarem Quellenbeleg wurde ausgelassen.")
             continue
         text = re.sub(r"\[\d+\]", "", paragraph["text"]).strip()
-        computed, calculations = _calculations(paragraph.get("calculations", []), verified, rows, _numbers(text))
-        supported = set(computed)
-        for sid in verified:
-            row = rows[sid-1]
-            supported.update(_numbers(row["text"] + " " + row["title"]))
-            supported.add(Decimal(row["version"]))
-        if not _numbers(text).issubset(supported):
+        sources = {
+            sid: Source.cited(sid, rows[sid-1], [r["quote"] for r in refs if _source_id(r["id"]) == sid])
+            for sid in dict.fromkeys(verified)
+        }
+        text = grounded_text(text, paragraph.get("calculations", []), sources)
+        if text is None:
             warnings.append("Eine Aussage mit nicht belegten Zahlen wurde ausgelassen.")
             continue
-        if calculations:
-            text += "\n" + "\n".join(calculations)
         if text:
             paragraphs.append(text + " " + " ".join(f"[{sid}]" for sid in dict.fromkeys(verified)))
             for citation in pending.values():
@@ -356,7 +277,7 @@ Wähle für die Antwort nur Aussagen und Quellen, die die konkrete Frage beantwo
 Neueste hochgeladene Version bedeutet NICHT rechtlich gültige Fassung. Wenn historische Versionen vorliegen, unterscheide sie explizit. Addiere nie frühere und neuere Versionen derselben Rechnung. Bei Kosten unterscheide Abrechnungszeitraum, Rechnungsdatum, Abschläge, Gesamtkosten und Nachzahlung/Guthaben. Schreibe bei periodenübergreifenden Rechnungen dass keine eindeutige kalenderjährliche Zuordnung möglich ist. Behaupte keine vollständige Auswertung aller Unterlagen: Du siehst nur Suchtreffer. Bei Summen nenne die einzelnen belegten Werte und die Rechnung transparent. Bei fehlenden Belegen antworte insufficient:true. Widersprüche benennen, nicht stillschweigend auflösen. Für Fragen nach früheren Fassungen ohne bereitgestellte Historie erkläre diese Grenze nicht spekulativ.
 Antworte als JSON, ohne Markdown-Codeblock, exakt nach Schema:
 {{"insufficient":false,"paragraphs":[{{"text":"Kurze Antwort in ganzen deutschen Sätzen ohne Quellenmarker.","sources":[{{"id":1,"quote":"Wörtliche zusammenhängende Textstelle aus dem Auszug"}}],"calculations":[]}}]}}
-Jede Zahl im Absatz muss in den zitierten Auszügen vorkommen. Für berechnete Summen oder Differenzen gib zusätzlich calculations an: [{{"operation":"subtract","values":[{{"source":1,"amount":"1248.60"}},{{"source":2,"amount":"1198.60"}}]}}]. operation ist sum oder subtract, amounts sind positive EUR-Beträge als Dezimalstring mit Punkt und OHNE Tausendertrennzeichen. Diese Beträge müssen in den zugeordneten Quellen vorkommen, und diese Quellen müssen im selben Absatz unter sources zitiert sein. Die Anwendung rechnet selbst nach und ergänzt den Rechenweg. Verwende im Antworttext deutsche Zahlformatierung. Vergleiche nach Möglichkeit jede Version in einem eigenen Absatz und belege den Unterschied mit BEIDEN Versionen.
+Jede Zahl im Absatz muss in den zitierten Auszügen vorkommen. Für berechnete Summen oder Differenzen gib zusätzlich calculations an: [{{"operation":"subtract","values":[{{"source":1,"amount":"1248.60"}},{{"source":2,"amount":"1198.60"}}]}}]. operation ist sum oder subtract, amounts sind nichtnegative Zahlenwerte als Dezimalstring mit Punkt und OHNE Tausendertrennzeichen. Zitiere die Werte mit ihrer jeweiligen Einheit aus den zugeordneten Quellen, und diese Quellen müssen im selben Absatz unter sources zitiert sein. Die Anwendung rechnet selbst nach und ergänzt den Rechenweg. Verwende im Antworttext deutsche Zahlformatierung. Vergleiche nach Möglichkeit jede Version in einem eigenen Absatz und belege den Unterschied mit BEIDEN Versionen.
 JEDER Absatz benötigt mindestens einen Beleg. quote muss eine exakte, zusammenhängende Passage des zugehörigen Textauszugs sein (keine Auslassungen). Keine Quellennamen oder Seiten ausdenken: die Anwendung ergänzt sie. Keine Absätze ohne Beleg, keine Einleitung. Bei unzureichenden Belegen: {{"insufficient":true,"paragraphs":[]}}. Verwende mehrere Absätze für unterschiedliche Quellen oder Argumente, maximal 5 Absätze.
 Prüfe vor der Ausgabe für JEDEN Absatz: Beantwortet er die gestellte Frage? Wenn er lediglich einen unpassenden Suchtreffer beschreibt oder dessen Unpassendheit erklärt, streiche den gesamten Absatz samt Quellen. Ein gemeinsamer Personenname oder ein gemeinsames Jahr macht ein Dokument noch nicht relevant.
 Beispiel zur Antwortauswahl (keine Fakten für die aktuelle Antwort): Gefragt sind Vereinsmitgliedschaften. Die Auszüge enthalten eine Vereinsaufnahme und eine Unfallversicherung derselben Person. Die Antwort nennt ausschließlich die Vereinsaufnahme mit Beleg. Die Unfallversicherung wird weder erwähnt noch als Nicht-Mitgliedschaft abgegrenzt. Auch ein Satz wie „Ob die Versicherung als Vereinsmitgliedschaft gilt, ist nicht ersichtlich“ gehört NICHT in die Antwort. Sind ausschließlich Versicherungsunterlagen vorhanden, lautet die Antwort insufficient:true. Nur bei einer ausdrücklich nach beiden Themen fragenden Frage werden beide behandelt."""

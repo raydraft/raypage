@@ -87,10 +87,12 @@ frontend/src/locales/**
 !backend/api/schemas.py
 !backend/api/workspaces.py
 !backend/archive_lock.py
+!backend/calculations.py
 !backend/config.py
 !backend/db.py
 !backend/demo.py
 !backend/document_lifecycle.py
+!backend/evidence.py
 !backend/extraction.py
 !backend/inbox.py
 !backend/inference.py
@@ -245,6 +247,7 @@ frontend/src/locales/**
 !tests/test_database.py
 !tests/test_document_move.py
 !tests/test_documents.py
+!tests/test_evidence.py
 !tests/test_host_cli.py
 !tests/test_inbox.py
 !tests/test_inference.py
