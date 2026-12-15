@@ -20,7 +20,7 @@ The Docker image builds the client separately, installs locked Python dependenci
 
 OCR uses bundled recognition weights and RapidOCR's packaged detector/orientation models. PDF text is used directly where possible. Text chunks retain page coordinates for source highlights. Retrieval combines keyword ranking and embedding similarity using reciprocal rank fusion, after filtering workspace and version scope.
 
-The model produces structured answers and citations. The server verifies source IDs and quote text and checks numeric claims against source text or supported calculations. This does not prove semantic correctness or completeness. Document content can contain adversarial instructions; the model has no tools to browse, execute commands, or modify the archive.
+The model produces structured answers and citations. The server verifies source IDs and quote text and checks numeric claims against source text or supported calculations. A second request asks the chat model whether each paragraph that passed these rules follows from its own excerpts. Every paragraph is shown with the result: confirmed, unconfirmed or incorrect. A confirmed paragraph remains a model verdict. It does not prove correctness or completeness. Document content can contain adversarial instructions; the model has no tools to browse, execute commands, or modify the archive.
 
 ## Data compatibility
 

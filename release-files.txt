@@ -37,10 +37,12 @@ backend/api/documents.py
 backend/api/public.py
 backend/api/schemas.py
 backend/api/workspaces.py
+backend/calculations.py
 backend/config.py
 backend/db.py
 backend/demo.py
 backend/document_lifecycle.py
+backend/evidence.py
 backend/extraction.py
 backend/inference.py
 backend/ingest.py
@@ -127,6 +129,7 @@ tests/test_inference.py
 tests/test_mail.py
 tests/test_ocr_refresh.py
 tests/test_rag.py
+tests/test_evidence.py
 tests/test_release.py
 tests/test_scan.py
 tests/test_scan_capture.py

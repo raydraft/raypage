@@ -28,7 +28,8 @@ test("English navigation, dates and dialogs preserve document names and answer t
   await english(page);
   await archive(page);
   await page.route("**/api/chat", route => route.fulfill({ json: {
-    conversation_id: null, answer: "Abbrechen", citations: [], warnings: ["Eine Aussage mit nicht belegten Zahlen wurde ausgelassen."],
+    conversation_id: null, answer: "Abbrechen", citations: [], checks: [{ status: "unconfirmed", reason: "unchecked" }],
+    warnings: ["Die inhaltliche Prüfung der Antwort war nicht vollständig verfügbar. Bitte lies die markierten Aussagen in den Quellen nach."],
     message_id: "answer", chat_usage: { input_tokens: 1200, output_tokens: 30, total_tokens: 1230 },
   } }));
   await page.goto("/");
@@ -43,8 +44,9 @@ test("English navigation, dates and dialogs preserve document names and answer t
   await library.getByRole("button", { name: "Close", exact: true }).click();
   await page.getByRole("textbox", { name: "Question about your documents" }).fill("What does this document say?");
   await page.getByRole("button", { name: "Send question" }).click();
-  await expect(page.locator(".answer-text")).toHaveText("Abbrechen");
-  await expect(page.locator(".info-box")).toContainText("A statement containing unsupported numbers was omitted.");
+  await expect(page.locator(".answer-text p.unconfirmed")).toHaveText("Abbrechen The content of this statement was not checked.");
+  await expect(page.locator(".answer-label")).toHaveText("Not fully confirmed");
+  await expect(page.locator(".info-box")).toContainText("The content check of this answer was not fully available.");
   await expect(page.locator(".token-usage")).toContainText("1,230 total");
   await page.getByRole("button", { name: "Upload", exact: true }).click();
   await expect(page.getByRole("dialog", { name: "Add documents" })).toContainText("Open & print separator sheet");

@@ -6,7 +6,7 @@ Raypage runs on your own server, with local OCR and configurable model inference
 | --- | --- | --- |
 | Upload and OCR | Original files, rendered pages, recognized text and positions | Extracted text chunks for embedding/indexing |
 | Capture suggestions | Selected pages and editable metadata | Up to 8,000 characters from the first three selected pages for sender, description, date |
-| Ask a question | Retrieval limited to the active workspace and stored conversation | Query and retrieval context for embeddings; question, selected excerpts and recent chat context for the answer |
+| Ask a question | Retrieval limited to the active workspace and stored conversation | Query and retrieval context for embeddings; question, selected excerpts and recent chat context for the answer; question, answer paragraphs and their cited excerpts for the content check |
 | OCR refresh | Original rendered locally; old index retained until replacement | Newly recognized text for replacement embeddings |
 | Source viewing | Original PDF or rendered page served from Raypage | Nothing; the browser does not call model providers |
 

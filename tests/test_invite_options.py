@@ -92,6 +92,7 @@ def test_upgrade_and_restore_schema_10(app, client, tmp_path):
     with closing(connect(app.state.settings.database_url)) as conn:
         for table in ('workspace_members', 'workspace_invites'):
             conn.execute(f'ALTER TABLE {table} DROP COLUMN require_mfa')
+        conn.execute('ALTER TABLE messages DROP COLUMN checks')
         conn.execute('UPDATE raypage_schema SET version=10')
         directory = tmp_path / 'snapshot'
         directory.mkdir()
@@ -102,7 +103,9 @@ def test_upgrade_and_restore_schema_10(app, client, tmp_path):
                 (directory / (table + '.csv')).write_bytes(b''.join(copy))
             tables[table] = {'columns': fields, 'rows': conn.execute(f'SELECT count(*) FROM "{table}"').fetchone()[0]}
         postgres.initialize(conn)
-        assert conn.execute('SELECT version FROM raypage_schema').fetchone()[0] == 11
+        assert conn.execute('SELECT version FROM raypage_schema').fetchone()[0] == 12
+        assert conn.execute("SELECT column_default FROM information_schema.columns WHERE table_schema=current_schema() "
+                            "AND table_name='messages' AND column_name='checks'").fetchone()[0] == "'[]'::text"
         assert conn.execute('SELECT require_mfa FROM workspace_invites').fetchone()[0] is False
         conn.execute('BEGIN')
         conn.execute('TRUNCATE ' + ','.join(postgres.table_names()))
@@ -134,6 +137,9 @@ def test_restore_invitations_from_early_direct_schema_11_upgrade(app, client, tm
         postgres.initialize(target)
         for historical in (False, True):
             if historical:
+                # Only schema 11 wrote this order. Its messages had no checks yet.
+                metadata['schema_version'] = 11
+                metadata['tables']['messages']['columns'].remove('checks')
                 spec['columns'] = legacy
                 (directory / 'workspace_invites.csv').write_bytes(old_csv)
             target.execute('BEGIN')

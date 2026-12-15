@@ -18,7 +18,7 @@ import { ChatUsage, Version, Doc, Citation, DocumentAction, unavailable, sourceS
 import { Brand, Spinner, ReleaseLinks, Modal } from "./ui";
 import { UploadDialog } from "./upload-dialog";
 import { DocumentLibrary } from "./document-library";
-import { ConversationLibrary, AnswerText, TokenUsage } from "./conversations";
+import { ConversationLibrary, AnswerText, TokenUsage, answerLabel } from "./conversations";
 import { Viewer } from "./document-viewer";
 
 export function Workspace({ user, onLogout, workspaceControls, auditOpen, onAuditChange, auditRevision, settingsOpen }: {
@@ -163,6 +163,7 @@ export function Workspace({ user, onLogout, workspaceControls, auditOpen, onAudi
         conversation_id: string | null;
         answer: string;
         citations: Citation[];
+        checks?: Message["checks"];
         warnings: string[];
         message_id: string;
         chat_usage?: ChatUsage | null;
@@ -189,6 +190,7 @@ export function Workspace({ user, onLogout, workspaceControls, auditOpen, onAudi
           role: "assistant",
           content: result.answer,
           citations: result.citations,
+          checks: result.checks,
         },
       ]);
       setWarnings(result.warnings || []);
@@ -406,9 +408,7 @@ export function Workspace({ user, onLogout, workspaceControls, auditOpen, onAudi
                           </span>
                           Raypage
                           <span className="answer-label">
-                            {m.citations.some(unavailable) ? t("Quellen nicht mehr vollständig verfügbar") : m.citations.length
-                              ? t("Mit Quellen belegt")
-                              : t("Keine ausreichenden Belege")}
+                            {answerLabel(m)}
                           </span>
                         </div>
                         <AnswerText message={m} onCitation={openCitation} />
