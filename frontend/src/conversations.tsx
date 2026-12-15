@@ -5,7 +5,7 @@ import { ChevronRight, MessageSquare, Plus, Trash2 } from "lucide-react";
 
 import { errorText, useWorkspaceApi } from "./api";
 
-import { ChatUsage, Citation, unavailable, sourceStatusLabel, Message, Conversation, dateLabel } from "./models";
+import { ChatUsage, Check, Citation, paragraphChecks, unavailable, sourceStatusLabel, Message, Conversation, dateLabel } from "./models";
 import { Spinner, Modal } from "./ui";
 
 export function ConversationLibrary({ conversations, onClose, onNew, onOpen, onDeleted, onDeletedAll }: {
@@ -63,6 +63,31 @@ export function ConversationLibrary({ conversations, onClose, onNew, onOpen, onD
   </Modal>;
 }
 
+/** Why a paragraph has its colour. Unknown reasons from a newer server show the colour only. */
+function checkNote({ reason }: Check) {
+  switch (reason) {
+    case "supported": return t("Die Quelle bestätigt diese Aussage.");
+    case "unsupported": return t("Die Quelle belegt diese Aussage nicht.");
+    case "contradicted": return t("Die Quelle sagt etwas anderes.");
+    case "sources": return t("Der Quellenbeleg ließ sich nicht überprüfen.");
+    case "numbers": return t("Zahlen oder Daten stehen so nicht in der Quelle.");
+    case "calculation": return t("Die Berechnung ließ sich nicht überprüfen.");
+    case "miscalculated": return t("Die Berechnung ergibt einen anderen Wert.");
+    case "unchecked": return t("Diese Aussage wurde inhaltlich nicht geprüft.");
+    default: return "";
+  }
+}
+
+/** Summary beside the author. Stored answers without checks keep the earlier wording. */
+export function answerLabel(message: Message) {
+  if (message.citations.some(unavailable)) return t("Quellen nicht mehr vollständig verfügbar");
+  const checks = paragraphChecks(message);
+  if (checks.some(check => check.status === "incorrect")) return t("Widerspruch zur Quelle gefunden");
+  if (checks.some(check => check.status === "unconfirmed")) return t("Nicht vollständig bestätigt");
+  if (checks.length) return t("Von den Quellen bestätigt");
+  return message.citations.length ? t("Mit Quellen belegt") : t("Keine ausreichenden Belege");
+}
+
 export function AnswerText({
   message,
   onCitation,
@@ -70,10 +95,12 @@ export function AnswerText({
   message: Message;
   onCitation: (c: Citation) => void;
 }) {
+  const checks = paragraphChecks(message);
   return (
     <div className="answer-text">
-      {message.content.split("\n\n").map((para, i) => (
-        <p key={i}>
+      {message.content.split("\n\n").map((para, i) => {
+        const check = checks[i], note = check ? checkNote(check) : "";
+        return <p key={i} className={check ? "checked " + check.status : undefined}>
           {para.split(/(\[\d+\])/g).map((part, j) => {
             const match = part.match(/^\[(\d+)\]$/);
             const citation = match
@@ -94,8 +121,9 @@ export function AnswerText({
               <React.Fragment key={j}>{part}</React.Fragment>
             );
           })}
-        </p>
-      ))}
+          {note && <span className={check.status === "confirmed" ? "visually-hidden" : "check-note"}> {note}</span>}
+        </p>;
+      })}
     </div>
   );
 }

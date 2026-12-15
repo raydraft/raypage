@@ -117,29 +117,37 @@ def calculate(item, sources: dict[int, Source], text: str):
     return Calculation(tuple(operands), operation)
 
 
-def grounded_text(text: str, items, sources: dict[int, Source]) -> str | None:
-    """Verify direct claims and append only equations that substantiate a result."""
+def grounded_text(text: str, items, sources: dict[int, Source]) -> tuple[str, str | None]:
+    """Check direct claims and calculations. Return the text to display and, if
+    its numbers are not established, why: "calculation", "numbers" or
+    "miscalculated". Only independently checked equations are ever appended."""
     if "{" in text or "}" in text:
-        return None
+        return text, "calculation"  # A placeholder stands where a result belongs.
     if not isinstance(items, list) or len(items) > 5:
-        return None
-    if items:
-        # A model may repeat its equation after the answer. Only display
-        # the independently checked equation, never this duplicate.
-        text = text.partition("\nBerechnung:")[0].strip()
-    claims = list(mentions(text))
-    equations = []
+        return text, "calculation"
+    # A model may repeat its equation after the answer. Once every calculation
+    # is checked, display the independent equation and never this duplicate.
+    stated = text.partition("\nBerechnung:")[0].strip() if items else text
+    claims = list(mentions(stated))
+    equations, unstated = [], []
     for item in items:
-        calc = calculate(item, sources, text)
+        calc = calculate(item, sources, stated)
         if not calc:
             # A coincidentally identical number elsewhere in the excerpt
             # cannot repair a calculation with unverified inputs.
-            return None
+            return text, "calculation"
         for v in claims:
             if calc.supports(v):
                 equations.append(calc.equation())
                 claims.remove(v)
                 break
-    if not all(any(support(v, text, s) for s in sources.values()) for v in claims):
-        return None
-    return "\n".join([text, *equations])
+        else:
+            unstated.append(calc)
+    loose = [v for v in claims if not any(support(v, stated, s) for s in sources.values())]
+    if not loose:
+        return "\n".join([stated, *equations]), None
+    # Checked operands yield another result than the one the text states.
+    wrong = [c for c in unstated if any(v.kind == "quantity" and v.unit == c.unit for v in loose)]
+    if wrong:
+        return "\n".join([stated, *equations, *(c.equation() for c in wrong)]), "miscalculated"
+    return "\n".join([stated, *equations]), "numbers"

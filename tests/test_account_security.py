@@ -221,10 +221,10 @@ def test_restore_schema_one_postgres_backup(app, tmp_path):
             del metadata['sha256'][f'db/tables/{table}.csv']
         import csv, hashlib, io
         replacement = {}
-        for table in ('workspace_members', 'workspace_invites'):
+        for table in ('workspace_members', 'workspace_invites', 'messages'):
             name = f'db/tables/{table}.csv'
             fields = metadata['database']['tables'][table]['columns']
-            excluded = {'require_mfa', 'role'} if table == 'workspace_invites' else {'require_mfa'}
+            excluded = {'require_mfa', 'role'} if table == 'workspace_invites' else {'require_mfa', 'checks'}
             retained = [i for i, field in enumerate(fields) if field not in excluded]
             metadata['database']['tables'][table]['columns'] = [fields[i] for i in retained]
             output = io.StringIO(newline='')

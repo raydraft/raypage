@@ -33,6 +33,11 @@ def answer(text, *sources, operation=None, amounts=(), operands=None):
     return rag._parse_answer(json.dumps({"paragraphs": [p]}), rows)
 
 
+def accepted(result):
+    """Quotes and numbers hold, so only the content check remains."""
+    return [c["reason"] for c in result["checks"]] == ["unchecked"]
+
+
 @pytest.mark.parametrize(
     "claim",
     [
@@ -54,29 +59,29 @@ def answer(text, *sources, operation=None, amounts=(), operands=None):
 )
 def test_numbers_cannot_borrow_dates_metadata_identifiers_or_units(claim):
     source = "Am 04.12.2026 und 18.03.2025. Verbrauch 95 kWh, Preis W-99, Rechnung 24."
-    assert not answer(claim, source)["citations"]
+    assert not accepted(answer(claim, source))
 
 
 @pytest.mark.parametrize("day", ["04.12.26", "4.12.2026", "4. Dezember 2026", "2026-12-04"])
 def test_equivalent_dates(day):
-    assert answer(f"Termin am {day}.", "Sitzung am 04.12.2026.")["citations"]
+    assert accepted(answer(f"Termin am {day}.", "Sitzung am 04.12.2026."))
 
 
 def test_short_year_needs_century_evidence_and_range_requires_status():
-    assert not answer("Am 04.12.2026.", "Historische Akte vom 04.12.26.")["citations"]
-    assert answer("Am 04.12.2026.", "Zeitraum 2000 bis 2099. Akte vom 04.12.26.")["citations"]
+    assert not accepted(answer("Am 04.12.2026.", "Historische Akte vom 04.12.26."))
+    assert accepted(answer("Am 04.12.2026.", "Zeitraum 2000 bis 2099. Akte vom 04.12.26."))
     src = "Mitgliedschaft aktiv vom 01.01.2026 bis einschließlich 31.12.2026."
-    assert answer("Am 13.12.2026 aktiv.", src)["citations"]
-    assert not answer("Am 13.12.2025 aktiv.", src)["citations"]
-    assert not answer("Am 13.12.2026 bezahlt.", src)["citations"]
+    assert accepted(answer("Am 13.12.2026 aktiv.", src))
+    assert not accepted(answer("Am 13.12.2025 aktiv.", src))
+    assert not accepted(answer("Am 13.12.2026 bezahlt.", src))
 
 
 def test_occurrences_preserve_positions_and_typed_column_cells():
     text = "Einzel EUR\nBrutto EUR\n\n01\nSchrauben\n2 St.\n12,00\n24,00\n\nSumme 24,00 EUR."
     items = [v for v in mentions(text, document=True) if v.unit == "EUR" and v.value == 24]
     assert [text[i.start : i.end] for i in items] == ["24,00", "24,00 EUR"]
-    assert answer("Das kostet 24 €.", text)["citations"]
-    assert not answer("Das kostet 24 €.", "Nummer der Akte\n24,00")["citations"]
+    assert accepted(answer("Das kostet 24 €.", text))
+    assert not accepted(answer("Das kostet 24 €.", "Nummer der Akte\n24,00"))
 
 
 @pytest.mark.parametrize(
@@ -120,13 +125,13 @@ def test_operands_must_be_unambiguous_and_in_the_paragraphs_quotes():
     a = "Arbeitspreis 15 EUR. Grundpreis 20 EUR."
     b = "Anderer Betrag 4 EUR."
     kw = dict(operation="sum", amounts=("20", "4"))
-    assert answer("Gesamt 24 EUR.", a, b, **kw)["citations"]
-    assert not answer("Gesamt 24 EUR.", (a, "Arbeitspreis 15 EUR."), b, **kw)["citations"]
-    assert not answer("Gesamt 24 EUR.", "Kosten 20 EUR, Verbrauch 20 kWh.", b, **kw)["citations"]
-    assert not answer("Gesamt 24 EUR.", "Verbrauch 20 kWh", b, **kw)["citations"]
-    assert not answer("Gesamt 24 EUR.", "Verbrauch 20", b, **kw)["citations"]
-    assert not answer("Gesamt 24 kWh.", a, b, **kw)["citations"]
-    assert not answer("Gesamt 24 EUR.", a, operation="sum", amounts=("20", "4"))["citations"]
+    assert accepted(answer("Gesamt 24 EUR.", a, b, **kw))
+    assert not accepted(answer("Gesamt 24 EUR.", (a, "Arbeitspreis 15 EUR."), b, **kw))
+    assert not accepted(answer("Gesamt 24 EUR.", "Kosten 20 EUR, Verbrauch 20 kWh.", b, **kw))
+    assert not accepted(answer("Gesamt 24 EUR.", "Verbrauch 20 kWh", b, **kw))
+    assert not accepted(answer("Gesamt 24 EUR.", "Verbrauch 20", b, **kw))
+    assert not accepted(answer("Gesamt 24 kWh.", a, b, **kw))
+    assert not accepted(answer("Gesamt 24 EUR.", a, operation="sum", amounts=("20", "4")))
 
 
 @pytest.mark.parametrize("value", ["5", "50", "120", "700"])
@@ -138,15 +143,15 @@ def test_negative_or_ambiguous_values_cannot_inflate_totals(value, label):
     src = f"{label.format(v=value)}{value} EUR."
     r = answer(f"Summe {int(value) + 10} EUR.", src, "Rechnung 10 EUR.",
                operation="sum", amounts=(value, "10"))
-    assert not r["citations"]
+    assert not accepted(r)
 
 
 def test_only_explicit_debits_can_support_amounts_paid():
     a, b = "SEPA-Lastschrift\n- 52,80 EUR", "SEPA-Lastschrift\n- 10 EUR"
     kw = dict(operation="sum", amounts=("52.80", "10"))
-    assert answer("Zusammen 62,80 EUR abgebucht.", a, b, **kw)["citations"]
-    assert not answer("Der Saldo ist 62,80 EUR.", a, b, **kw)["citations"]
-    assert not answer("Zusammen 62,80 EUR abgebucht.", a, "Gutschrift -10 EUR", **kw)["citations"]
+    assert accepted(answer("Zusammen 62,80 EUR abgebucht.", a, b, **kw))
+    assert not accepted(answer("Der Saldo ist 62,80 EUR.", a, b, **kw))
+    assert not accepted(answer("Zusammen 62,80 EUR abgebucht.", a, "Gutschrift -10 EUR", **kw))
 
 
 @pytest.mark.parametrize("claim", [
@@ -154,7 +159,22 @@ def test_only_explicit_debits_can_support_amounts_paid():
 ])
 def test_no_placeholder_or_unverified_result(claim):
     r = answer(claim, "Rechnung A 10 €", "Rechnung B 20 €", operation="sum", amounts=("10", "20"))
-    assert not r["citations"]
+    assert not accepted(r)
+
+
+@pytest.mark.parametrize(("claim", "status", "reason", "equation"), [
+    ("Zusammen 31 EUR.", "incorrect", "miscalculated", True),
+    ("Zusammen -30 EUR.", "incorrect", "miscalculated", True),
+    ("Zusammen 30 EUR und 99 €.", "unconfirmed", "numbers", True),
+    ("Zusammen 30 kWh.", "unconfirmed", "numbers", False),
+    ("Zusammen {result}.", "unconfirmed", "calculation", False),
+])
+def test_only_a_checked_calculation_with_another_result_is_incorrect(claim, status, reason, equation):
+    r = answer(claim, "Rechnung A 10 €", "Rechnung B 20 €", operation="sum", amounts=("10", "20"))
+    assert r["checks"] == [{"status": status, "reason": reason}]
+    assert r["answer"].startswith(claim) and r["answer"].endswith(" [1] [2]")
+    # A wrong result is shown next to the equation the application checked.
+    assert ("\nBerechnung: 10,00 + 20,00 = 30,00 EUR." in r["answer"]) == equation
 
 
 @pytest.mark.parametrize(
@@ -170,24 +190,24 @@ def test_no_placeholder_or_unverified_result(claim):
 )
 def test_ambiguous_decimals_and_non_additive_units(a, b, amounts, result):
     r = answer(result, "Beleg A: " + a + ".", "Beleg B: " + b + ".", operation="sum", amounts=amounts)
-    assert not r["citations"]
+    assert not accepted(r)
 
 
 def test_bullets_are_not_debits_and_month_can_prove_year():
     r = answer("Summe 200 EUR.", "- 120,00 EUR Grundpreis", "- 80,00 EUR Arbeitspreis",
                operation="sum", amounts=("120", "80"))
     assert r["answer"].startswith("Summe 200 EUR.\nBerechnung: ")
-    assert answer("Ab 2024: 85 EUR.", "Ab März 2024: 85 EUR.")["citations"]
-    assert answer("Ab Januar 2026.", "Ende 31.12.2025. Ab Januar keine Beiträge.")["citations"]
+    assert accepted(answer("Ab 2024: 85 EUR.", "Ab März 2024: 85 EUR."))
+    assert accepted(answer("Ab Januar 2026.", "Ende 31.12.2025. Ab Januar keine Beiträge."))
 
 
 def test_repetition_requires_separate_occurrences_or_explicit_schedule():
     p = "Von März bis einschließlich Mai 2026 ist jeweils am Monatsersten ein Abschlag von 95,00 EUR fällig."
     ops = [{"source": 1, "amount": "95"}] * 3
-    assert answer("Summe 285 EUR.", p, operation="sum", operands=ops)["citations"]
-    assert not answer("Summe 190 EUR.", p, operation="sum", operands=ops[:2])["citations"]
-    assert not answer("Summe 190 EUR.", "Kosten 95 EUR.", operation="sum", operands=ops[:2])["citations"]
-    assert answer("Summe 190 EUR.", "A 95 EUR, B 95 EUR.", operation="sum", operands=ops[:2])["citations"]
+    assert accepted(answer("Summe 285 EUR.", p, operation="sum", operands=ops))
+    assert not accepted(answer("Summe 190 EUR.", p, operation="sum", operands=ops[:2]))
+    assert not accepted(answer("Summe 190 EUR.", "Kosten 95 EUR.", operation="sum", operands=ops[:2]))
+    assert accepted(answer("Summe 190 EUR.", "A 95 EUR, B 95 EUR.", operation="sum", operands=ops[:2]))
 
 
 @pytest.mark.parametrize("src", [
@@ -195,26 +215,26 @@ def test_repetition_requires_separate_occurrences_or_explicit_schedule():
 ])
 def test_ambiguous_signs_never_become_positive_operands(src):
     r = answer("Summe 60 EUR.", src, "Rechnung 10 EUR.", operation="sum", amounts=("50", "10"))
-    assert not r["citations"]
+    assert not accepted(r)
 
 
 @pytest.mark.parametrize("rate", ["pro Quartal", "je Woche", "pro Person", "/Stück", "pro Palette"])
 def test_periods_and_unrecognized_rates_do_not_become_plain_amounts(rate):
     r = answer("240 EUR", f"Beleg A: 120 EUR {rate}.", "Beleg B: 120 EUR.",
                operation="sum", amounts=("120", "120"))
-    assert not r["citations"]
+    assert not accepted(r)
 
 
 def test_one_time_fee_does_not_inherit_the_repetition_of_a_monthly_charge():
     src = "Von Januar bis Dezember 2026 monatlich 50,00 EUR Abschlag. Einmalige Gebühr 95,00 EUR."
     ops = [{"source": 1, "amount": "95"}] * 12
-    assert not answer("Summe 1.140 EUR.", src, operation="sum", operands=ops)["citations"]
+    assert not accepted(answer("Summe 1.140 EUR.", src, operation="sum", operands=ops))
 
 
 def test_invalid_sum_cannot_be_authorized_by_a_coincidental_total():
     src = "Verbrauch 20 kWh. Rabatt 24 EUR."
     r = answer("Gesamt 24 EUR.", src, "Anderer Betrag 4 EUR.", operation="sum", amounts=("20", "4"))
-    assert not r["citations"]
+    assert not accepted(r)
 
 
 def test_model_equation_is_replaced_by_one_checked_equation():

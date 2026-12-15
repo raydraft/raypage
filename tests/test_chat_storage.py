@@ -118,3 +118,24 @@ def test_chat_returns_usage_for_saved_and_temporary_answers(client,fake_rag,save
     result=client.post('/api/chat',json={'question':'Fiktive Frage','save_chat':save_chat})
     assert result.status_code==200
     assert result.json()['chat_usage']==usage
+
+
+def test_paragraph_checks_are_returned_and_stored_with_the_answer(client, fake_rag):
+    original = fake_rag.answer_question
+    checks = [{'status': 'confirmed', 'reason': 'supported'}, {'status': 'incorrect', 'reason': 'contradicted'}]
+    fake_rag.answer_question = lambda *args: {**original(*args), 'answer': 'Erste Aussage [1]\n\nZweite Aussage [1]',
+                                              'checks': [dict(c, detail='not stored') for c in checks]}
+    result = client.post('/api/chat', json={'question': 'Fiktive Frage'}).json()
+    assert result['checks'] == checks
+    stored = client.get(f"/api/conversations/{result['conversation_id']}/messages").json()
+    assert [m.get('checks') for m in stored] == [[], checks]
+
+
+@pytest.mark.parametrize('checks', [None, 'confirmed', [{'status': 'green', 'reason': 'supported'}],
+                                    [{'status': 'confirmed', 'reason': '<b>'}], [{'status': 'confirmed'}]])
+def test_unknown_check_values_are_never_stored_or_returned(client, fake_rag, checks):
+    original = fake_rag.answer_question
+    fake_rag.answer_question = lambda *args: {**original(*args), 'checks': checks}
+    result = client.post('/api/chat', json={'question': 'Fiktive Frage'}).json()
+    assert result['checks'] == []
+    assert client.get(f"/api/conversations/{result['conversation_id']}/messages").json()[1]['checks'] == []

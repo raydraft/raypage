@@ -38,11 +38,17 @@ export type DocumentAction = "trash" | "restore" | "permanent";
 export const unavailable = (citation: Citation) => !!citation.source_status && citation.source_status !== "active";
 export const sourceStatusLabel = (citation: Citation) => citation.source_status === "trashed"
   ? t("Dokument im Papierkorb") : citation.source_status === "processing" ? t("Dokument in Erfassung") : t("Dokument gelöscht");
+/** Result of checking one answer paragraph against its sources. */
+export type Check = { status: "confirmed" | "unconfirmed" | "incorrect"; reason: string };
+/** One check per paragraph. Answers stored before this check have none. */
+export const paragraphChecks = (message: { content: string; checks?: Check[] }) =>
+  message.checks?.length === message.content.split("\n\n").length ? message.checks : [];
 export type Message = {
   id: string;
   role: string;
   content: string;
   citations: Citation[];
+  checks?: Check[];
   created_at?: string;
 };
 export type Conversation = { id: string; title: string; created_at: string };

@@ -13,6 +13,22 @@ from .dependencies import DEFAULT_CONV_TITLE, NO_STORE, get_conn, get_ctx, log, 
 from .schemas import ChatIn, DeleteConversationIn
 
 
+STATUSES = ("confirmed", "unconfirmed", "incorrect")
+
+
+def paragraph_checks(value):
+    """One status and reason code per answer paragraph, or nothing at all."""
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except ValueError:
+            return []
+    if not isinstance(value, list) or not all(
+            isinstance(c, dict) and c.get("status") in STATUSES and isinstance(c.get("reason"), str)
+            and c["reason"].isascii() and c["reason"].isalpha() and len(c["reason"]) <= 32 for c in value):
+        return []
+    return [{"status": c["status"], "reason": c["reason"]} for c in value]
+
 
 def register_routes(app):
     # ---------- Unterhaltungen ----------
@@ -98,7 +114,7 @@ def register_routes(app):
                 if latest and latest["number"] is not None:
                     citation["is_latest"] = citation.get("version") == latest["number"]
             out.append({"id": r["id"], "role": r["role"], "content": r["content"], "citations": cites,
-                        "created_at": r["created_at"]})
+                        "checks": paragraph_checks(r["checks"]), "created_at": r["created_at"]})
         return out
 
     @app.post("/api/chat")
@@ -146,6 +162,7 @@ def register_routes(app):
                 result = rag.answer_question(conn, workspace_id, question, body.include_history, history)
             answer = str(result["answer"])
             citations = list(result.get("citations") or [])
+            checks = paragraph_checks(result.get("checks"))
             warnings = [str(w) for w in (result.get("warnings") or [])]
             if context_warning:
                 warnings.append(context_warning)
@@ -187,13 +204,14 @@ def register_routes(app):
                                      (" ".join(question.split())[:70], cid))
                 conn.execute("INSERT INTO messages(id,conversation_id,role,content,citations,created_at) "
                              "VALUES(?,?,?,?,?,?)", (new_id(), cid, "user", question, "[]", created))
-                conn.execute("INSERT INTO messages(id,conversation_id,role,content,citations,created_at) "
-                             "VALUES(?,?,?,?,?,?)", (mid, cid, "assistant", answer, json.dumps(citations), now_iso()))
+                conn.execute("INSERT INTO messages(id,conversation_id,role,content,citations,checks,created_at) "
+                             "VALUES(?,?,?,?,?,?,?)", (mid, cid, "assistant", answer, json.dumps(citations),
+                                                       json.dumps(checks), now_iso()))
             conn.execute("COMMIT")
         except BaseException:
             if conn.in_transaction:
                 conn.execute("ROLLBACK")
             raise
         return JSONResponse({"conversation_id": cid, "answer": answer, "citations": citations,
-                             "warnings": warnings, "message_id": mid, "chat_usage": result.get("chat_usage")}, headers=NO_STORE)
+                             "checks": checks, "warnings": warnings, "message_id": mid, "chat_usage": result.get("chat_usage")}, headers=NO_STORE)
 

@@ -59,6 +59,7 @@ Der vorhandene Hetzner-Token wird serverseitig aus `.token` gelesen. Unterstütz
 1. Lade deine PDFs, JPGs oder PNGs über **Hochladen** hoch und schließe die Dokumenterfassung ab.
 2. Stelle im Chat eine Frage zu deinen Unterlagen.
 3. Klicke einen Quellenbeleg an. Rechts erscheint die Originalseite mit markierten Textstellen. Bei OCR wird gegebenenfalls ein größerer verwendeter Textblock markiert.
+   Jeder Absatz der Antwort ist farbig markiert: **Grün** bedeutet, dass die Prüfung die Aussage in der Quelle bestätigt hat. **Gelb** bedeutet unbestätigt, mit dem Grund unter dem Absatz. **Rot** bedeutet, dass die Quelle etwas anderes sagt oder eine Berechnung einen anderen Wert ergibt. Raypage lässt keine Aussage weg. Lies gelbe und rote Absätze in der Quelle nach.
 4. Für eine neue Fassung wähle beim Upload das vorhandene Dokument oder im Dokumentverlauf **Neue Version**. Ein gleicher Dateiname allein verbindet keine Dokumente.
 5. Aktiviere **Frühere Versionen einbeziehen**, wenn du auch ältere Fassungen durchsuchen möchtest.
 
@@ -178,7 +179,9 @@ Gespeicherte Chatantworten und ihre damaligen Zitattexte bleiben als Verlauf erh
 
 Dokumente werden seitenweise in Textabschnitte mit Positionen zerlegt. Die Suche kombiniert BM25-artige Stichwortsuche mit Embedding-Ähnlichkeit über Reciprocal Rank Fusion. Workspace und Versionsumfang werden vor dem Ranking gefiltert. Jeder Archiv-Endpunkt prüft die Mitgliedschaft; der Browser sendet den Workspace explizit mit (bei PDF-/Bild-URLs als Query-Parameter). Die Vektoren liegen in PostgreSQL und werden im Prozess verglichen; eine große Firmenablage braucht einen dafür ausgelegten Index.
 
-Das Modell liefert strukturierte Absätze mit Quellen-IDs und wörtlichen Zitaten. Der Server prüft, ob die IDs zu den Suchtreffern gehören und die zitierten Passagen tatsächlich vorkommen. Zahlen müssen im zugeordneten Quelltext vorkommen oder aus einer überprüften Decimal-Berechnung stammen. Die Quellenmetadaten werden aus der Datenbank erzeugt. Eine technisch korrekte Quellenangabe beweist trotzdem nicht, dass jede sprachliche Schlussfolgerung richtig ist.
+Das Modell liefert strukturierte Absätze mit Quellen-IDs und wörtlichen Zitaten. Der Server prüft, ob die IDs zu den Suchtreffern gehören und die zitierten Passagen tatsächlich vorkommen, und ob Zahlen und Daten im zugeordneten Quelltext stehen oder aus einer nachgerechneten Decimal-Berechnung stammen. Absätze, die diese Regeln bestehen, legt Raypage in einer zweiten Anfrage dem Chatmodell zusammen mit genau ihren Auszügen vor. Es urteilt je Absatz: belegt, nicht belegt oder widersprochen. Jeder Absatz wird angezeigt und erhält daraus seinen Status: bestätigt, unbestätigt oder nicht korrekt. Die Quellenmetadaten werden aus der Datenbank erzeugt.
+
+Die zweite Anfrage zählt zum Tokenverbrauch der Antwort. Fällt sie aus oder ist das Budget erschöpft, bleibt die Antwort sichtbar und unbestätigt. Auch ein bestätigter Absatz ist ein Modellurteil und kein Beweis. Die Referenz ist immer die Originalseite. Antworten aus früheren Versionen haben keinen Status.
 
 ## Entwicklung und Tests
 

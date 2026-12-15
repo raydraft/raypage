@@ -686,5 +686,16 @@
   "„{0}“ in einen anderen Workspace verschieben": "Move “{0}” to another workspace",
   "Dokument in anderen Workspace verschoben": "Document moved to another workspace",
   "Dokument aus anderem Workspace übernommen": "Document received from another workspace",
-  "Verschobenes Dokument": "Moved document"
+  "Verschobenes Dokument": "Moved document",
+  "Von den Quellen bestätigt": "Confirmed by the sources",
+  "Nicht vollständig bestätigt": "Not fully confirmed",
+  "Widerspruch zur Quelle gefunden": "Conflicts with a source",
+  "Die Quelle bestätigt diese Aussage.": "The source confirms this statement.",
+  "Die Quelle belegt diese Aussage nicht.": "The source does not support this statement.",
+  "Die Quelle sagt etwas anderes.": "The source says something else.",
+  "Der Quellenbeleg ließ sich nicht überprüfen.": "The citation could not be verified.",
+  "Zahlen oder Daten stehen so nicht in der Quelle.": "The source does not contain these numbers or dates.",
+  "Die Berechnung ließ sich nicht überprüfen.": "The calculation could not be verified.",
+  "Die Berechnung ergibt einen anderen Wert.": "The calculation gives a different result.",
+  "Diese Aussage wurde inhaltlich nicht geprüft.": "The content of this statement was not checked."
 }

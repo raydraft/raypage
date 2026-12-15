@@ -208,7 +208,7 @@ def test_host_grant_revokes_sessions_and_protects_last_operator(app, client, sec
     assert second_client.get('/api/admin/accounts').status_code == 200
 
 
-@pytest.mark.parametrize('version', [2, 3, 4, 5, 6, 7, 8, 9, 10, 11])
+@pytest.mark.parametrize('version', [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])
 def test_backup_restore_administration_and_old_schema(app, tmp_path, version):
     from scripts.backup import create_backup, restore_backup
     from scripts.manage_accounts import manage
@@ -217,9 +217,14 @@ def test_backup_restore_administration_and_old_schema(app, tmp_path, version):
     with TestClient(app, base_url='http://localhost') as client:
         client.post('/api/auth/setup', json={'email': 'a@example.org', 'password': PASSWORD})
     assert manage(settings.data_dir, settings.database_url, 'list')[0]['is_operator']
+    checks = '[{"status": "confirmed", "reason": "supported"}]'
+    with closing(connect(settings.database_url)) as conn:
+        owner, workspace = conn.execute('SELECT user_id,workspace_id FROM workspace_members').fetchone()
+        conn.execute("INSERT INTO conversations(id,user_id,title,created_at,workspace_id) VALUES('c',?,'T','2026',?)", (owner, workspace))
+        conn.execute("INSERT INTO messages(id,conversation_id,role,content,checks,created_at) VALUES('m','c','assistant','A',?,'2026')", (checks,))
     source = tmp_path / 'current.zip'
     create_backup(settings.data_dir, source, settings.database_url)
-    if version < 11:
+    if version < 12:
         previous = tmp_path / 'previous.zip'
         with zipfile.ZipFile(source) as src, zipfile.ZipFile(previous, 'w') as dst:
             metadata = json.loads(src.read('backup.json'))
@@ -236,13 +241,15 @@ def test_backup_restore_administration_and_old_schema(app, tmp_path, version):
                     del metadata['database']['tables'][table]
                     del metadata['sha256'][f'db/tables/{table}.csv']
             import csv, hashlib, io
-            for table in ('admin_events', 'workspace_invites', 'workspace_members'):
+            for table in ('admin_events', 'workspace_invites', 'workspace_members', 'messages'):
                 if table not in metadata['database']['tables']:
                     continue
                 name = f'db/tables/{table}.csv'
                 fields = metadata['database']['tables'][table]['columns']
-                excluded = {'require_mfa'} if table != 'admin_events' else set()
-                if version < 7 and table != 'workspace_members':
+                excluded = {'checks'} if table == 'messages' else set()
+                if version < 11 and table in ('workspace_invites', 'workspace_members'):
+                    excluded.add('require_mfa')
+                if version < 7 and table in ('admin_events', 'workspace_invites'):
                     excluded.update({'previous_role', 'new_role'} if table == 'admin_events' else {'role'})
                 if table == 'admin_events' and version < 5:
                     excluded.update(('document_id', 'version_id', 'version_number', 'changed_fields', 'origin'))
@@ -265,6 +272,7 @@ def test_backup_restore_administration_and_old_schema(app, tmp_path, version):
         with closing(connect(url)) as conn:
             assert conn.execute('SELECT COUNT(*) FROM account_controls WHERE is_operator').fetchone()[0] == (1 if version >= 3 else 0)
             assert conn.execute('SELECT COUNT(*) FROM admin_events').fetchone()[0] == (1 if version >= 3 else 0)
+            assert conn.execute('SELECT checks FROM messages').fetchone()[0] == (checks if version == 12 else '[]')
         assert manage(restored, url, 'grant-operator', 'a@example.org')['ok']
 
 

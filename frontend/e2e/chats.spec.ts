@@ -69,7 +69,8 @@ test("chat saving defaults on and temporary follow-ups stay in tab memory", asyn
   }] }));
   await page.route("**/api/chat", async route => {
     const request = route.request().postDataJSON(); requests.push(request);
-    await route.fulfill({ json: { conversation_id: null, answer: "Fiktive temporäre Antwort", citations: [], warnings: [], message_id: `fixture-${requests.length}`,
+    await route.fulfill({ json: { conversation_id: null, answer: "Fiktive temporäre Antwort\n\nUnbelegter Betrag\n\nFalsche Summe", citations: [], warnings: [], message_id: `fixture-${requests.length}`,
+      checks: [{ status: "confirmed", reason: "supported" }, { status: "unconfirmed", reason: "numbers" }, { status: "incorrect", reason: "miscalculated" }],
       chat_usage: requests.length === 1 ? { input_tokens: 1200, output_tokens: 80, total_tokens: 1280 } : null,
     } });
   });
@@ -82,6 +83,12 @@ test("chat saving defaults on and temporary follow-ups stay in tab memory", asyn
   await page.getByLabel("Frage an deine Dokumente").fill("Erste temporäre Frage");
   await page.getByRole("button", { name: "Frage senden" }).click();
   await expect(page.locator(".answer-text")).toHaveCount(1);
+  // Every paragraph stays visible. Colour is backed by text, hidden only for confirmed statements.
+  await expect(page.locator(".answer-text p.confirmed")).toHaveText("Fiktive temporäre Antwort Die Quelle bestätigt diese Aussage.");
+  await expect(page.locator(".answer-text p.confirmed .visually-hidden")).toHaveCount(1);
+  await expect(page.locator(".answer-text p.unconfirmed .check-note")).toHaveText("Zahlen oder Daten stehen so nicht in der Quelle.");
+  await expect(page.locator(".answer-text p.incorrect .check-note")).toHaveText("Die Berechnung ergibt einen anderen Wert.");
+  await expect(page.locator(".answer-label")).toHaveText("Widerspruch zur Quelle gefunden");
   await expect(page.locator(".token-usage")).toHaveText("Chat-Tokens, letzte Antwort: 1.280 gesamt · 1.200 Eingabe · 80 Ausgabe");
   await expect(page.locator(".token-usage")).toHaveAttribute("title", /Ohne Suchvektoren/);
   await page.getByLabel("Frage an deine Dokumente").fill("Und davor?");
@@ -90,7 +97,7 @@ test("chat saving defaults on and temporary follow-ups stay in tab memory", asyn
   await expect(page.locator(".token-usage")).toHaveText("Chat-Tokens: keine Angaben verfügbar.");
   expect(requests[0].save_chat).toBe(false);
   expect(requests[0].history).toEqual([]);
-  expect(requests[1].history?.map(item => item.content)).toEqual(["Erste temporäre Frage", "Fiktive temporäre Antwort"]);
+  expect(requests[1].history?.map(item => item.content)).toEqual(["Erste temporäre Frage", "Fiktive temporäre Antwort\n\nUnbelegter Betrag\n\nFalsche Summe"]);
   expect((await (await page.request.get("/api/conversations", { headers: { "X-Workspace-ID": workspace.id } })).json())).toEqual([]);
   // Enabling storage starts fresh only after confirming loss of temporary context.
   await toggle.click();
