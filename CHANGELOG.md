@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.0
+
+- Chat answers keep every paragraph and mark each one. Green means the check confirmed the statement in its cited source. Yellow means unconfirmed, with the reason shown below the paragraph. Red means the source says something else or a checked calculation gives another result. Earlier versions omitted paragraphs that failed a check. Read yellow and red paragraphs in the source.
+- After the quote and number rules, a second request asks the chat model whether each paragraph follows from its own excerpts. It sends the question, the answer paragraphs and their cited excerpts to the configured chat service. If the request fails or the budget is exhausted, the answer stays visible and unconfirmed. A confirmed paragraph is a model verdict, not proof. The original page remains the reference.
+- The second request counts toward the answer's chat tokens and the workspace budget. In a test with 140 questions it added about one fifth to the chat tokens. Unconfirmed paragraphs stay part of the conversation context for follow-up questions.
+- Number checks are more precise. A date must match as a whole date, an amount needs the unit stated in the source, and calculation inputs must be quoted and unambiguous. If checked inputs give another result than the text states, the paragraph is marked red and shows the checked equation.
+- PostgreSQL upgrades from schema 11 to 12 on first start and stores the status per paragraph. Existing answers stay unchanged and show no status. Backups from schemas 1–11 remain restorable. No configuration changes are required. To roll back, use the previous release with the verified pre-update backup.
+
 ## 0.2.15
 
 - `./raypage repair` restores missing or damaged host commands from a release image pinned by signed metadata. It backs up changed commands first and leaves the application, archive and local configuration in place. Repair requires GitHub CLI. See the [verified bootstrap](docs/UPDATES.md#repair-host-commands) for older installations or a broken launcher.
