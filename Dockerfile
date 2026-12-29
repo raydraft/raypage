@@ -8,7 +8,7 @@ COPY frontend/index.html frontend/tsconfig.json frontend/vite.config.ts ./
 COPY frontend/src ./src
 RUN npm run build
 
-FROM python:3.14.10-slim-trixie AS python-build
+FROM python:3.15.3-slim-trixie AS python-build
 COPY --from=ghcr.io/astral-sh/uv:0.13.13 /uv /usr/local/bin/uv
 ENV UV_PYTHON_DOWNLOADS=never UV_LINK_MODE=copy UV_COMPILE_BYTECODE=1
 WORKDIR /app
@@ -25,12 +25,12 @@ COPY . .
 ENV PATH="/app/.venv/bin:$PATH" PYTHONDONTWRITEBYTECODE=1
 CMD ["python", "-m", "pytest", "-q"]
 
-FROM python:3.14.10-slim-trixie AS build-check
+FROM python:3.15.3-slim-trixie AS build-check
 WORKDIR /source
 COPY . .
 RUN python scripts/check_release.py --build-context
 
-FROM python:3.14.10-slim-trixie AS runtime
+FROM python:3.15.3-slim-trixie AS runtime
 # OpenCV and ONNX Runtime are used by local OCR, including on Apple Silicon.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends libgomp1 \
